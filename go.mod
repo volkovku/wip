@@ -6,6 +6,7 @@ require (
 	github.com/adrg/xdg v0.5.3
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/spf13/cobra v1.10.2
+	github.com/yuin/goldmark v1.8.8
 	golang.org/x/sys v0.50.0
 	modernc.org/sqlite v1.64.0
 )

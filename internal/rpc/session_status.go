@@ -13,6 +13,8 @@ import (
 )
 
 type SessionMethods struct {
+	ReadPlan   PlanReader
+	ImportPlan PlanImporter
 	FinishStep StepFinisher
 	StartStep  StepStarter
 	Now        func() time.Time

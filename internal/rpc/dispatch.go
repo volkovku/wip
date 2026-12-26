@@ -52,6 +52,12 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = sessionStatus(ctx, params, sessions)
 	case "step.finish":
 		reply.Result, reply.Error = stepFinish(ctx, params, sessions.FinishStep, started, id)
+	case "plan.export":
+		reply.Result, reply.Error = planExport(ctx, params, sessions.ReadPlan)
+	case "plan.preview":
+		reply.Result, reply.Error = planPreview(ctx, params, sessions.ReadPlan)
+	case "plan.import":
+		reply.Result, reply.Error = planImport(ctx, params, sessions.ImportPlan, started, id)
 	case "step.start":
 		reply.Result, reply.Error = stepStart(ctx, params, sessions.StartStep, started, id)
 	case "session.start":

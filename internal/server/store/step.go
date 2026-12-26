@@ -11,13 +11,13 @@ import (
 )
 
 // An immediate transaction serializes the scope check, change and history with competing writers.
-func transition(ctx context.Context, db *sql.DB, now func() time.Time, started time.Time, id json.RawMessage, session, command, kind string, change func(*sql.Tx, *rpc.StepIdentity, int64) (any, error)) (json.RawMessage, error) {
+func transition(ctx context.Context, db *sql.DB, now func() time.Time, started time.Time, id json.RawMessage, session, command, kind string, change func(*sql.Tx, *transitionScope, int64) (any, error)) (json.RawMessage, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	step := rpc.StepIdentity{SessionID: session}
+	step := transitionScope{StepIdentity: rpc.StepIdentity{SessionID: session}}
 	var finished sql.NullInt64
 	err = tx.QueryRowContext(ctx, "SELECT project_id,finished_at FROM sessions WHERE session_id=?", session).Scan(&step.ProjectID, &finished)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -44,11 +44,11 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	end := now()
 	var invocation int64
 	err = tx.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,task_id,step_id,command,started_at,finished_at,duration_ms,origin,outcome,response_bytes)
- VALUES (?,?,?,?,?,?,?,'server','succeeded',?) RETURNING invocation_id`, session, step.TaskID, step.StepID, command, started.UnixMicro(), end.UnixMicro(), end.Sub(started).Milliseconds(), len(result)).Scan(&invocation)
+ VALUES (?,?,?,?,?,?,?,'server','succeeded',?) RETURNING invocation_id`, session, step.TaskID, step.stepID(), command, started.UnixMicro(), end.UnixMicro(), end.Sub(started).Milliseconds(), len(result)).Scan(&invocation)
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO events(session_id,task_id,step_id,invocation_id,recorded_at,kind) VALUES (?,?,?,?,?,?)`, session, step.TaskID, step.StepID, invocation, at, kind)
+	_, err = tx.ExecContext(ctx, `INSERT INTO events(session_id,task_id,step_id,invocation_id,recorded_at,kind,revision) VALUES (?,?,?,?,?,?,?)`, session, step.TaskID, step.stepID(), invocation, at, kind, step.revision)
 	if err != nil {
 		return nil, err
 	}
@@ -56,4 +56,16 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 		return nil, err
 	}
 	return result, nil
+}
+
+type transitionScope struct {
+	rpc.StepIdentity
+	revision *int64
+}
+
+func (s transitionScope) stepID() any {
+	if s.StepID == 0 {
+		return nil
+	}
+	return s.StepID
 }

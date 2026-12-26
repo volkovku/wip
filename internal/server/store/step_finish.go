@@ -12,7 +12,7 @@ import (
 
 func FinishStep(db *sql.DB, now func() time.Time) rpc.StepFinisher {
 	return func(ctx context.Context, params rpc.StepFinishParams, started time.Time, id json.RawMessage) (json.RawMessage, error) {
-		return transition(ctx, db, now, started, id, params.SessionID, "step-finish", "step-finished", func(tx *sql.Tx, step *rpc.StepIdentity, at int64) (any, error) {
+		return transition(ctx, db, now, started, id, params.SessionID, "step-finish", "step-finished", func(tx *sql.Tx, step *transitionScope, at int64) (any, error) {
 			step.StepID = params.StepID
 			observed := params.Outcome == "interrupted"
 			err := tx.QueryRowContext(ctx, `UPDATE steps SET finished_at=?,outcome=?,finish_observed=?
@@ -31,7 +31,7 @@ func FinishStep(db *sql.DB, now func() time.Time) rpc.StepFinisher {
 			if err != nil {
 				return nil, err
 			}
-			return rpc.StepFinishResult{StepIdentity: *step, FinishedAt: time.UnixMicro(at).UTC().Format(time.RFC3339Nano), Outcome: params.Outcome, FinishObserved: observed}, nil
+			return rpc.StepFinishResult{StepIdentity: step.StepIdentity, FinishedAt: time.UnixMicro(at).UTC().Format(time.RFC3339Nano), Outcome: params.Outcome, FinishObserved: observed}, nil
 		})
 	}
 }

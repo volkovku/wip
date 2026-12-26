@@ -35,7 +35,7 @@ func stepServer(t *testing.T, now func() time.Time) (http.Handler, *sql.DB) {
  INSERT INTO tasks VALUES (?,3,'open')`, stepSession, stepSession); err != nil {
 		t.Fatal(err)
 	}
-	methods := rpc.SessionMethods{Now: now, StartStep: store.StartStep(db, now), FinishStep: store.FinishStep(db, now), Status: store.SessionStatus(db)}
+	methods := rpc.SessionMethods{Now: now, ImportPlan: store.ImportPlan(db, now), ReadPlan: store.ReadPlan(db), StartStep: store.StartStep(db, now), FinishStep: store.FinishStep(db, now), Status: store.SessionStatus(db)}
 	return rpc.Handler(endpoint, credential, func() {}, methods), db
 }
 

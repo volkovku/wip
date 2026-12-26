@@ -14,6 +14,8 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
+	PlanFile    string
+	Revision    *int64
 	StepID      int64
 	Outcome     string
 	Name        string
@@ -81,7 +83,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 			if strings.HasPrefix(args[i], "-test.") {
 				return fmt.Errorf("unknown flag %q", args[i])
 			}
-			if step {
+			if step || strings.HasPrefix(cmd.Name(), "plan-") {
 				name, _, _ := strings.Cut(args[i], "=")
 				if name == "-h" {
 					name = "--help"
@@ -192,7 +194,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 	open.Use = "step-start <name>"
 	open.Flags().StringVar(&step.SessionID, "session-id", "", "Session UUID")
 	open.Flags().String("task-id", "", "Open task ID in the selected session")
-	stepArgs := func(cmd *cobra.Command, args []string) error {
+	oneArgument := func(cmd *cobra.Command, args []string) error {
 		if err := validateFlags(cmd); err != nil {
 			return err
 		}
@@ -202,7 +204,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		}
 		return nil
 	}
-	open.Args = stepArgs
+	open.Args = oneArgument
 	open.PreRunE = func(cmd *cobra.Command, args []string) error {
 		if err := validateSessionID(step.SessionID); err != nil {
 			return err
@@ -221,12 +223,42 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		}
 		return nil
 	}
+
+	for _, view := range []string{"export", "preview"} {
+		op := &Operation{}
+		show := command("plan-"+view, "plan."+view, "Read the plan "+view, op)
+		show.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
+		show.Flags().String("revision", "", "Positive revision number (default latest)")
+		show.PreRunE = func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("revision") {
+				raw, _ := cmd.Flags().GetString("revision")
+				id, err := positiveID(raw)
+				if err != nil {
+					return fmt.Errorf("--revision must be a positive decimal integer")
+				}
+				op.Revision = &id
+			}
+			return validateSessionID(op.SessionID)
+		}
+	}
+	plan := &Operation{}
+	importPlan := command("plan-import", "plan.import", "Import a Markdown plan", plan)
+	importPlan.Use = "plan-import <file>"
+	importPlan.Flags().StringVar(&plan.SessionID, "session-id", "", "Session UUID")
+	importPlan.Args = oneArgument
+	importPlan.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if strings.TrimSpace(args[0]) == "" {
+			return fmt.Errorf("plan file is required")
+		}
+		plan.PlanFile = args[0]
+		return validateSessionID(plan.SessionID)
+	}
 	closeStep := &Operation{}
 	finish := command("step-finish", "step.finish", "Finish an open step", closeStep)
 	finish.Use = "step-finish <step_id>"
 	finish.Flags().StringVar(&closeStep.SessionID, "session-id", "", "Session UUID")
 	finish.Flags().StringVar(&closeStep.Outcome, "outcome", "", "Outcome (succeeded, failed, cancelled or interrupted)")
-	finish.Args = stepArgs
+	finish.Args = oneArgument
 	finish.PreRunE = func(cmd *cobra.Command, args []string) error {
 		if err := validateSessionID(closeStep.SessionID); err != nil {
 			return err

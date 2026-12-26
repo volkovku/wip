@@ -371,7 +371,7 @@ func TestAtomicUpgrade(t *testing.T) {
 	exec(t, db, insertStep, session, nil, "review", start, nil, nil, false)
 	closeStore(t, db)
 	db = openStore(t)
-	scalar(t, db, "0,1,2,3,4,5,6", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
+	scalar(t, db, "0,1,2,3,4,5,6,7", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
 	scalar(t, db, session, "SELECT session_id FROM steps WHERE finished_at IS NULL")
 	scalar(t, db, 0, "SELECT count(*) FROM events")
 }
@@ -382,7 +382,7 @@ func TestInitializedStore(t *testing.T) {
 	scalar(t, db, 0, "SELECT version_id FROM goose_db_version")
 	closeStore(t, db)
 	db = openStore(t)
-	scalar(t, db, "0,1,2,3,4,5,6", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
+	scalar(t, db, "0,1,2,3,4,5,6,7", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
 }
 
 func TestIncompatibleStore(t *testing.T) {
@@ -490,4 +490,22 @@ func TestTasksUpgrade(t *testing.T) {
 	db = openStore(t)
 	scalar(t, db, 1, "SELECT count(*) FROM tasks WHERE task_id=3 AND state='open'")
 	scalar(t, db, 1, "SELECT count(*) FROM steps JOIN events USING(session_id,step_id,task_id) WHERE name='legacy' AND outcome='failed'")
+}
+
+func TestPlanUpgrade(t *testing.T) {
+	path := isolate(t, t.TempDir())
+	db := oldStore(t, path, 6)
+	addSession(t, db, session)
+	exec(t, db, "INSERT INTO tasks VALUES (?,3,'closed')", session)
+	exec(t, db, insertStep, session, 3, "legacy", start, start+1, "failed", false)
+	exec(t, db, insertStep, session, 4, "other", start, start+1, "failed", false)
+	closeStore(t, db)
+	for range 2 {
+		db = openStore(t)
+		scalar(t, db, 7, "SELECT max(version_id) FROM goose_db_version")
+		scalar(t, db, 1, "SELECT count(*) FROM tasks WHERE state='closed' AND task_id=3")
+		scalar(t, db, 2, "SELECT count(*) FROM steps WHERE task_id IN (3,4)")
+		scalar(t, db, 1, "SELECT count(*) FROM tasks")
+		closeStore(t, db)
+	}
 }

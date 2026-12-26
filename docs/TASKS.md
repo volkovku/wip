@@ -20,7 +20,7 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
 
 - [x] [WIP-05 — Record steps and transitions](tasks/WIP-05-step-tracking.md)
   - `step-start`, `step-finish`
-- [ ] [WIP-06 — Store revisioned plans](tasks/WIP-06-plan-revisions.md)
+- [x] [WIP-06 — Store revisioned plans](tasks/WIP-06-plan-revisions.md)
   - `plan-import`, `plan-export`, `plan-preview`
 - [ ] [WIP-17 — Edit individual tasks and their order](tasks/WIP-17-task-editing.md)
   - `task-add`, `task-edit`, `task-delete`, `task-move`

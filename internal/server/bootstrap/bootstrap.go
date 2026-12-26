@@ -183,6 +183,8 @@ func Serve() error {
 		Handler: rpc.Handler(current.Endpoint, current.Credential, func() { close(stopping) }, rpc.SessionMethods{
 			Start:      store.StartSession(db),
 			Status:     store.SessionStatus(db),
+			ImportPlan: store.ImportPlan(db, time.Now),
+			ReadPlan:   store.ReadPlan(db),
 			StartStep:  store.StartStep(db, time.Now),
 			FinishStep: store.FinishStep(db, time.Now),
 		}),

@@ -1,0 +1,98 @@
+package plan
+
+import (
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"strings"
+
+	"github.com/volkovku/wip/internal/rpc"
+)
+
+const closure = "Closed by import from a legacy checkbox without check reports."
+
+// A closing marker keeps literal trailing hashes in the heading text.
+func headingText(value string) string {
+	if strings.HasSuffix(value, "#") {
+		return value + " #"
+	}
+	return value
+}
+
+func (def Definition) Render(revision rpc.PlanRevision) (string, string, error) {
+	var md strings.Builder
+	fmt.Fprintf(&md, "<!-- wip: revision %d, approval %s -->\n\n# %s\n", revision.Revision, revision.Approval, headingText(def.Goal))
+	body := func(value string) {
+		if value != "" {
+			fmt.Fprintf(&md, "%s\n", value)
+		}
+	}
+	body(def.Context)
+	for _, section := range def.Shared {
+		fmt.Fprintf(&md, "\n## %s\n", section.Title)
+		body(section.Body)
+	}
+	for _, task := range def.Tasks {
+		fmt.Fprintf(&md, "\n## Task %d %s\n", task.ID, headingText(task.Summary))
+		if task.ImportedClosed {
+			fmt.Fprintf(&md, "<!-- %s -->\n", closure)
+		}
+		body(task.Details)
+		for _, section := range task.Sections {
+			fmt.Fprintf(&md, "\n### %s\n", section.Title)
+			body(section.Body)
+		}
+	}
+	var html strings.Builder
+	err := preview.Execute(&html, struct {
+		Definition
+		rpc.PlanRevision
+	}{def, revision})
+	return md.String(), html.String(), err
+}
+
+var preview = template.Must(template.New("plan").Parse(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{.Goal}}</title>
+<style>
+body { max-width: 52rem; margin: 3rem auto; padding: 0 1.5rem; color: #17283d; font: 1rem/1.6 system-ui, sans-serif; overflow-wrap: anywhere; }
+header { border-bottom: 2px solid #29746b; }
+section { margin: 2rem 0; border-top: 1px solid #cbd6db; }
+pre { white-space: pre-wrap; font: inherit; }
+h3 { color: #245c55; }
+</style>
+</head>
+<body>
+<header><h1>{{.Goal}}</h1><p>Revision {{.Revision}} · Approval {{.Approval}}</p></header>
+{{with .Context}}<pre>{{.}}</pre>{{end}}
+{{range .Shared}}<h2>{{.Title}}</h2><pre>{{.Body}}</pre>{{end}}
+{{range .Tasks}}<section>
+<h2>Task {{.ID}} {{.Summary}}</h2>
+ {{if .ImportedClosed}}<p>Closed by import from a legacy checkbox without check reports.</p>{{end}}
+{{with .Details}}<pre>{{.}}</pre>{{end}}
+{{range .Sections}}<h3>{{.Title}}</h3><pre>{{.Body}}</pre>{{end}}
+</section>{{end}}
+</body>
+</html>
+`))
+
+// Both views must fit a normal CLI response with its quoted UUID and newline.
+func (def Definition) CheckSize(revision rpc.PlanRevision) error {
+	markdown, html, err := def.Render(revision)
+	if err != nil {
+		return err
+	}
+	const id = `"00000000-0000-0000-0000-000000000000"`
+	for _, view := range []any{rpc.PlanExportResult{PlanRevision: revision, Markdown: markdown}, rpc.PlanPreviewResult{PlanRevision: revision, HTML: html}} {
+		raw, err := json.Marshal(view)
+		if err != nil {
+			return err
+		}
+		if !rpc.ResultFits(json.RawMessage(id), raw) {
+			return rpc.ErrPlanTooLarge
+		}
+	}
+	return nil
+}

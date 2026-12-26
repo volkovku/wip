@@ -22,6 +22,15 @@ func TestRPCErrorCodes(t *testing.T) {
 		{"CodeStepNotFound", rpc.CodeStepNotFound, -32003},
 		{"CodeStepFinished", rpc.CodeStepFinished, -32004},
 		{"CodeScopeClosed", rpc.CodeScopeClosed, -32005},
+		{"CodeInvalidPlan", rpc.CodeInvalidPlan, -32006},
+		{"CodePlanNotFound", rpc.CodePlanNotFound, -32007},
+		{"CodeRevisionNotFound", rpc.CodeRevisionNotFound, -32008},
+		{"CodeDuplicatePlanID", rpc.CodeDuplicatePlanID, -32009},
+		{"CodeActiveTask", rpc.CodeActiveTask, -32010},
+		{"CodeRetiredTask", rpc.CodeRetiredTask, -32011},
+		{"CodeLegacyPlan", rpc.CodeLegacyPlan, -32012},
+		{"CodePlanTooLarge", rpc.CodePlanTooLarge, -32013},
+		{"CodeLegacyTaskConflict", rpc.CodeLegacyTaskConflict, -32014},
 	} {
 		if tc.code != tc.wire {
 			t.Errorf("%s = %d, want %d", tc.name, tc.code, tc.wire)

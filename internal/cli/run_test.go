@@ -149,7 +149,7 @@ func TestCanonicalHelp(t *testing.T) {
 		}
 		commands = append(commands, fields[0])
 	}
-	want := []string{"project-list", "server-start", "server-state", "server-stop", "session-list", "session-start", "session-status", "step-finish", "step-start"}
+	want := []string{"plan-export", "plan-import", "plan-preview", "project-list", "server-start", "server-state", "server-stop", "session-list", "session-start", "session-status", "step-finish", "step-start"}
 	if !slices.Equal(commands, want) {
 		t.Errorf("commands: %q", commands)
 	}
@@ -276,6 +276,27 @@ func TestStepHelpAndFlagNames(t *testing.T) {
 		for _, suffix := range [][]string{{}, {"--help"}} {
 			checkUsageError(t, append([]string{"step-start", name, "--session-id=" + id, "--session-id=" + id}, suffix...)...)
 			checkUsageError(t, append([]string{"step-start", name, "-test.verbose", "--session-id=" + id}, suffix...)...)
+		}
+	}
+}
+
+func TestPlanUsage(t *testing.T) {
+	const id = "51a935b3-1f24-4832-92e4-712ce2504917"
+	for _, cmd := range []string{"plan-import", "plan-preview", "plan-export"} {
+		args := []string{cmd, "--session-id", id}
+		if cmd == "plan-import" {
+			args = append(args, "plan.md")
+			checkUsageError(t, cmd, "--session-id", id)
+		}
+		checkUsageError(t, cmd)
+		checkUsageError(t, append(args, "--session-id", id)...)
+		checkUsageError(t, append(args, "--json", "--json")...)
+		checkUsageError(t, append(args, "extra")...)
+		if cmd != "plan-import" {
+			for _, value := range []string{"0", "-1", "1.5", "+1", "9223372036854775808", ""} {
+				checkUsageError(t, append(args, "--revision="+value)...)
+			}
+			checkUsageError(t, append(args, "--revision=1", "--revision=2")...)
 		}
 	}
 }
