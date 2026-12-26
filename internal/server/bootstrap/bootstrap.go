@@ -1,0 +1,238 @@
+// Package bootstrap starts and discovers the local service.
+package bootstrap
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"syscall"
+	"time"
+
+	"github.com/volkovku/wip/internal/rpc"
+	"github.com/volkovku/wip/internal/server/store"
+	"golang.org/x/sys/unix"
+)
+
+func State(ctx context.Context) rpc.State {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	owner, err := probe(ctx, 0)
+	if err == nil && owner.fingerprint == "" {
+		return rpc.State{State: "stopped"}
+	}
+	if err == nil {
+		if state, err := verify(ctx, owner.fingerprint); err == nil {
+			return state
+		}
+	}
+	return rpc.State{State: "unavailable"}
+}
+
+func verify(ctx context.Context, id string) (rpc.State, error) {
+	current, err := discover(id)
+	if err != nil {
+		return rpc.State{}, err
+	}
+	return rpc.Query(ctx, current.Endpoint, current.Credential)
+}
+
+func Start(ctx context.Context) (rpc.State, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	switch state := State(ctx); state.State {
+	case "running":
+		return state, nil
+	case "unavailable":
+		return waitForOwner(ctx)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return rpc.State{}, err
+	}
+	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return rpc.State{}, err
+	}
+	parent := os.NewFile(uintptr(pair[0]), "parent")
+	child := os.NewFile(uintptr(pair[1]), "child")
+	defer child.Close()
+	conn, err := net.FileConn(parent)
+	parent.Close()
+	if err != nil {
+		return rpc.State{}, err
+	}
+	defer conn.Close()
+	deadline, _ := ctx.Deadline()
+	conn.SetDeadline(deadline)
+	cmd := exec.Command(executable, "__serve")
+	cmd.ExtraFiles = []*os.File{child}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return rpc.State{}, err
+	}
+	child.Close()
+	// Until readiness is confirmed, only this invocation may terminate its child.
+	confirmed := false
+	defer func() {
+		if !confirmed {
+			cmd.Process.Kill()
+			cmd.Wait()
+		}
+	}()
+	reader := bufio.NewReader(io.LimitReader(conn, 4096))
+	message, err := reader.ReadString('\n')
+	if err != nil {
+		return rpc.State{}, errors.New("server startup failed before readiness")
+	}
+	switch message {
+	case "busy\n":
+		cmd.Wait()
+		confirmed = true
+		return waitForOwner(ctx)
+	case "failed\n":
+		return rpc.State{}, errors.New("server store initialization failed")
+	}
+	var current record
+	if err := json.Unmarshal([]byte(message), &current); err != nil {
+		return rpc.State{}, errors.New("invalid startup reply")
+	}
+	state, err := rpc.Query(ctx, current.Endpoint, current.Credential)
+	if err != nil {
+		return rpc.State{}, fmt.Errorf("verify server readiness: %w", err)
+	}
+	if _, err := io.WriteString(conn, "ready\n"); err != nil {
+		return rpc.State{}, err
+	}
+	ack, err := reader.ReadString('\n')
+	if ack == "runtime\n" {
+		return rpc.State{}, errors.New("could not publish private runtime record")
+	}
+	if err != nil || ack != "started\n" {
+		return rpc.State{}, errors.New("server did not confirm startup")
+	}
+	confirmed = true
+	cmd.Process.Release()
+	return state, nil
+}
+
+func waitForOwner(ctx context.Context) (rpc.State, error) {
+	for {
+		if state := State(ctx); state.State == "running" {
+			return state, nil
+		}
+		select {
+		case <-ctx.Done():
+			return rpc.State{}, errors.New("could not verify the existing server")
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// Serve runs only in the detached child. Descriptor 3 is the startup channel.
+func Serve() error {
+	file := os.NewFile(3, "startup")
+	conn, err := net.FileConn(file)
+	file.Close()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	owner, err := acquire()
+	if errors.Is(err, unix.EADDRINUSE) {
+		_, err = io.WriteString(conn, "busy\n")
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	defer owner.Close()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	db, err := store.Open(ctx)
+	if err != nil {
+		io.WriteString(conn, "failed\n")
+		return err
+	}
+	var id string
+	defer func() {
+		db.Close()
+		if id != "" {
+			removeRecord(id)
+		}
+	}()
+	current := record{Endpoint: "http://" + listener.Addr().String() + "/rpc", Credential: rand.Text()}
+	stopping := make(chan struct{})
+	server := &http.Server{Handler: rpc.Handler(current.Endpoint, current.Credential, func() { close(stopping) }), ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
+	defer server.Close()
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(listener) }()
+	// Only the launching parent receives the credential until it verifies the HTTP reply.
+	if err := json.NewEncoder(conn).Encode(current); err != nil {
+		return err
+	}
+	ack, err := bufio.NewReader(io.LimitReader(conn, 6)).ReadString('\n')
+	if err != nil || ack != "ready\n" {
+		return errors.New("startup was not confirmed")
+	}
+	id, err = publish(current)
+	if err != nil {
+		io.WriteString(conn, "runtime\n")
+		return err
+	}
+	if _, err := io.WriteString(conn, "started\n"); err != nil {
+		return err
+	}
+	conn.Close()
+	go announce(owner, id)
+	select {
+	case err := <-done:
+		return err
+	case <-stopping:
+		shutdown, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+		defer cancel()
+		return server.Shutdown(shutdown)
+	}
+}
+
+func Stop(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	owner, err := probe(ctx, 0)
+	if err != nil {
+		return err
+	}
+	if owner.fingerprint == "" {
+		return errors.New("server is stopped. Run wip server-start")
+	}
+	current, err := discover(owner.fingerprint)
+	if err != nil {
+		return err
+	}
+	fd, err := unix.PidfdOpen(owner.pid, 0)
+	if err == nil {
+		defer unix.Close(fd)
+	} else if !errors.Is(err, unix.ENOSYS) && !errors.Is(err, unix.EPERM) && !errors.Is(err, unix.EACCES) {
+		return fmt.Errorf("track server shutdown: %w", err)
+	}
+	if err := rpc.Stop(ctx, current.Endpoint, current.Credential); err != nil {
+		return err
+	}
+	if err == nil {
+		return waitForExit(ctx, fd)
+	}
+	return waitForRelease(ctx, owner)
+}

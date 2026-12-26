@@ -134,7 +134,7 @@ func TestSessionStatus(t *testing.T) {
 
 func TestCanonicalHelp(t *testing.T) {
 	help := invoke("--help")
-	if !strings.Contains(help.stdout, "pending") {
+	if !strings.Contains(help.stdout, "Project and session commands are pending") {
 		t.Errorf("missing execution warning: %q", help.stdout)
 	}
 	var commands []string
@@ -155,7 +155,7 @@ func TestCanonicalHelp(t *testing.T) {
 	}
 	for _, name := range want {
 		got := invoke(name, "--help")
-		if got.code != 0 || got.stderr != "" || len(got.calls) != 0 || !strings.Contains(got.stdout, "wip "+name) || !strings.Contains(got.stdout, "--json") || !strings.Contains(got.stdout, "pending") {
+		if got.code != 0 || got.stderr != "" || len(got.calls) != 0 || !strings.Contains(got.stdout, "wip "+name) || !strings.Contains(got.stdout, "--json") || strings.Contains(got.stdout, "pending") == strings.HasPrefix(name, "server-") {
 			t.Errorf("%s help: %+v", name, got)
 		}
 	}

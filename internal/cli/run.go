@@ -36,7 +36,7 @@ Flags:
 func Run(args []string, out, diagnostics io.Writer, execute func(Operation) error) int {
 	root := &cobra.Command{
 		Use:           "wip",
-		Short:         "Track agent work. Command execution is pending in this build.",
+		Short:         "Track agent work. Project and session commands are pending in this build.",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE:          func(cmd *cobra.Command, args []string) error { return cmd.Help() },
@@ -107,7 +107,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		cmd := &cobra.Command{
 			Use:   name,
 			Short: description,
-			Long:  description + ". Command execution is pending in this build.",
+			Long:  description + ".",
 			Args: func(cmd *cobra.Command, positionals []string) error {
 				if err := validateFlags(cmd); err != nil {
 					return err
@@ -118,6 +118,9 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 				code = 1
 				return execute(*op)
 			},
+		}
+		if !strings.HasPrefix(name, "server-") {
+			cmd.Long += " Command execution is pending in this build."
 		}
 		cmd.Flags().BoolVar(&op.JSON, "json", false, "Print JSON output")
 		root.AddCommand(cmd)

@@ -1,10 +1,10 @@
 # wip — Work in progress
 
-`wip` helps agents resume work without reading the whole plan or the previous conversation. The current build provides a local CLI for help and argument validation. The server package can open and migrate the [local SQLite store](docs/STACK.md#persistence).
+`wip` helps agents resume work without reading the whole plan or the previous conversation. The Linux build starts, inspects and stops a local HTTP JSON-RPC server. The server opens and migrates the [local SQLite store](docs/STACK.md#persistence). Project and session commands currently support local help and validation.
 
 ## Planned service
 
-The first release will use a local server to handle HTTP JSON-RPC requests, store state in SQLite and serve a read-only dashboard.
+The first release will add project and session operations and a read-only dashboard to the local server.
 
 Agents will provide the project ID, issue, branch, worktree, progress and check results. `wip` will store these records without contacting supplied URLs, accessing Git, inspecting source files or running checks.
 
@@ -20,16 +20,27 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip session-start --help
 ```
 
-Both help commands exit with code 0 and print usage to stdout. Root help lists seven commands. The CLI works offline without a server or a database.
+Both help commands exit with code 0 and print usage to stdout. Root help lists seven commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status
 ./wip project-list --json
 ```
 
-The first command exits with code 2 because it needs `--session-id`. The second passes validation and exits with code 1 because execution is unavailable in this build. Both write diagnostics to stderr and leave stdout empty.
+The first command exits with code 2 because it needs `--session-id`. With the server stopped, the second exits with code 1 and suggests `wip server-start`. Both write diagnostics to stderr and leave stdout empty.
 
-The CLI also reports execution as unavailable for `./wip server-start --json` and exits with code 1. It leaves stdout empty and creates no database. The [local service](docs/tasks/WIP-03-local-service.md) will open the store before reporting readiness. See the [current CLI behavior](docs/WORKFLOW.md#current-cli).
+Run this check on a machine with no running wip server.
+
+```sh
+./wip server-state
+./wip server-start
+./wip server-start
+./wip server-state --json
+./wip server-stop
+./wip server-state
+```
+
+Expect `stopped`, the same loopback RPC URL on both starts, a JSON report with `state` set to `running` and that endpoint, then `stopped` twice. Both starts wait for authenticated readiness. See [local operation](docs/WORKFLOW.md#local-operation) for discovery and failures.
 
 ## Planned CLI
 

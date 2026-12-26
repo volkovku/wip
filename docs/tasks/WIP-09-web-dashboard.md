@@ -1,6 +1,6 @@
 # WIP-09 — Show progress in a local browser
 
-Serve a read-only project and session index, a session detail page, full plan preview and a timeline with task filters from the running wip server. Show current work, blockers, review state and localized start and finish times. Embed templates, CSS and vanilla JavaScript in the executable.
+Add separate browser authentication and serve the dashboard at the root path on the existing loopback listener. Serve a read-only project and session index, a session detail page, full plan preview and a timeline with task filters from the running wip server. Show current work, blockers, review state and localized start and finish times. Embed templates, CSS and vanilla JavaScript in the executable.
 
 ## Acceptance criteria
 

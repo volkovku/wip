@@ -12,9 +12,9 @@ The [Linux build](../README.md#linux-build-and-smoke-test) supports local help a
 - `session-start` requires `--project-id`, `--issue`, `--branch` and `--working-tree`. The CLI preserves the supplied text and labels.
 - `session-status` requires a UUID in `--session-id`. The CLI checks syntax locally.
 
-Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. Valid operations exit with code 1 while execution is pending. All seven commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
+Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All seven commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
 
-The [server store](STACK.md#persistence) is available to Go callers. The remaining sections describe the planned first release, including startup and command execution.
+The three server commands work now. Project and session commands are pending. Valid requests for those commands exit with code 1. If the server is absent, the CLI suggests `wip server-start`. The remaining sections describe the planned first release.
 
 ## Command names
 
@@ -26,9 +26,9 @@ See the [server lifecycle](ARCHITECTURE.md#server-lifecycle), [discovery command
 
 ## Local operation
 
-Start the local server with `wip server-start`. Run `wip server-state` to see its state and live JSON-RPC endpoint. All project and session operations require this server. The CLI reports a connection error if the server is unavailable.
+Start the local server with `wip server-start`. Both the first start and a repeat print the same live RPC URL after authenticated readiness. The server runs in the background. Use `wip server-stop` to wait for shutdown and print `stopped`. Stopping an absent server exits with code 1.
 
-The same server provides the read-only dashboard. Closing a browser has no effect on work. Use `wip server-stop` to shut down the server for all projects. The [server lifecycle](ARCHITECTURE.md#server-lifecycle) describes startup, shutdown and discovery.
+Run `wip server-state` to see `running` and the RPC URL, `stopped` when no process owns the service, or `unavailable` when the owner cannot be verified. All three reports exit with code 0. With `--json`, each lifecycle command returns `state` and `endpoint`. Only a running server supplies an endpoint. The [server lifecycle](ARCHITECTURE.md#server-lifecycle) describes startup, shutdown and discovery.
 
 The server stores `wip.db` in its owner's private application data directory. It applies pending migrations before reporting readiness. If an upgrade fails, the server rolls back the entire batch and reports the error. A later startup can retry the upgrade.
 

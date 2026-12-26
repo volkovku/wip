@@ -1,14 +1,63 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"time"
 
 	"github.com/volkovku/wip/internal/cli"
+	"github.com/volkovku/wip/internal/rpc"
+	"github.com/volkovku/wip/internal/server/bootstrap"
 )
 
 func main() {
-	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr, func(cli.Operation) error {
-		return errors.New("unavailable in this build")
-	}))
+	if len(os.Args) == 2 && os.Args[1] == "__serve" {
+		if bootstrap.Serve() != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr, execute))
+}
+
+func execute(op cli.Operation) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var state rpc.State
+	switch op.Command {
+	case "server-start":
+		var err error
+		state, err = bootstrap.Start(ctx)
+		if err != nil {
+			return err
+		}
+	case "server-stop":
+		if err := bootstrap.Stop(ctx); err != nil {
+			return err
+		}
+		state = rpc.State{State: "stopped"}
+	case "server-state":
+		state = bootstrap.State(ctx)
+	default:
+		if bootstrap.State(ctx).State != "running" {
+			return errors.New("server unavailable. Run wip server-start")
+		}
+		return errors.New("command execution is pending in this build")
+	}
+	if op.JSON {
+		return json.NewEncoder(os.Stdout).Encode(state)
+	}
+	if op.Command == "server-start" {
+		_, err := fmt.Fprintln(os.Stdout, *state.Endpoint)
+		return err
+	}
+	if state.Endpoint != nil {
+		_, err := fmt.Fprintln(os.Stdout, state.State, *state.Endpoint)
+		return err
+	}
+	_, err := fmt.Fprintln(os.Stdout, state.State)
+	return err
 }

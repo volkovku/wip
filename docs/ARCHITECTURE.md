@@ -24,10 +24,10 @@ The CLI validates arguments, sends requests and formats responses. Only the serv
 | `wip server-state` | Discover the server and call `server.state`. Print the state and the current endpoint when running. |
 | `wip server-stop` | Call `server.stop` on the running instance and wait for shutdown. |
 
-1. Acquire exclusive ownership for the machine before opening SQLite. The lock must work across different working directories and data directories. A second start reports an existing instance and leaves it untouched.
-2. Bind an HTTP listener on loopback, open the owner's data directory and migrate the database. Publish the endpoint in a private runtime record once ready. Confirm readiness with an authenticated `server.state` call before returning from `server-start`. Release resources if startup fails.
-3. Use owner-only credentials for CLI access. Keep secrets out of endpoint URLs, logs and command output. Authenticate browser access separately and restrict it to read-only views. The browser cannot invoke administrative or mutating RPC methods.
-4. On stop, acknowledge the request, reject new requests and drain active writes. Close the store, remove this instance's runtime record and release ownership. A server restart can change the endpoint. It preserves session IDs and leaves open agent steps unchanged.
+1. The Linux child acquires an abstract Unix socket shared by users in the machine network namespace. The kernel releases it on process death. The socket is independent of working and data directories. A competing start waits for authenticated readiness and returns the existing URL.
+2. Bind a loopback listener, open the owner’s data directory and migrate the database. The launching CLI receives the endpoint and credential over a private startup channel. It verifies `server.state` before the child publishes `wip/server.json` atomically under `$XDG_RUNTIME_DIR` or `/run/user/<uid>`. A failed handshake releases ownership.
+3. The live owner supplies a fingerprint of the private record. The CLI verifies the owner and fingerprint before sending a signed request. Keep credentials out of endpoint URLs, logs and output. Reject browser requests at the RPC boundary. The root path returns 404 until [WIP-09](tasks/WIP-09-web-dashboard.md) adds the separately authenticated dashboard.
+4. On stop, acknowledge the request, reject new requests and drain active writes. Close the store, remove this instance’s runtime record and release ownership. The CLI waits for the original process using a Linux pidfd when available. On older kernels or when access is restricted, it checks the socket peer before reading any announcement. A server restart can change the endpoint. It preserves session IDs and leaves open agent steps unchanged.
 
 Startup and discovery are local bootstrap operations. Help and argument validation also work locally. Every command that reads or changes application state requires a live server. If it is unavailable, exit nonzero with a diagnostic suggesting `wip server-start`. Never auto-start, read SQLite locally or guess a different server.
 
@@ -41,14 +41,14 @@ With no instance, return `{"state":"stopped","endpoint":null}`. When another pro
 
 ## HTTP JSON-RPC
 
-Send authenticated [JSON-RPC 2.0](https://www.jsonrpc.org/specification) calls to the discovered endpoint using HTTP `POST` and `Content-Type: application/json`. Each RPC request carries an ID and named parameters. The response echoes the request ID and contains either `result` or `error`. The request ID correlates one exchange. A `session_id` identifies persistent work across exchanges and restarts. It grants no access by itself.
+Send authenticated [JSON-RPC 2.0](https://www.jsonrpc.org/specification) calls to the discovered endpoint using HTTP `POST /rpc` and `Content-Type: application/json`. The CLI signs each request body with HMAC-SHA256 using the private credential. Each request carries a string or numeric ID and named parameters. The response echoes the request ID and contains either `result` or `error`. The request ID correlates one exchange. A `session_id` identifies persistent work across exchanges and restarts. It grants no access by itself.
 
 Use the [canonical command name](WORKFLOW.md#command-names) in help, examples and suggested actions. The CLI accepts `start-session` as an alias for `session-start` and `servser-stop` as an alias for `server-stop`. Resolve aliases before validating arguments and dispatching to the same RPC method.
 
 | Command | Method | Required parameters |
 | --- | --- | --- |
-| `server-state` | `server.state` | None |
-| `server-stop` | `server.stop` | None |
+| `server-state` | `server.state` | Empty object `{}` |
+| `server-stop` | `server.stop` | Empty object `{}` |
 | `project-list` | `project.list` | None |
 | `session-list` | `session.list` | None. Optional `project_id` filter |
 | `session-start` | `session.start` | `project_id`, `issue`, `branch`, `working_tree` |
