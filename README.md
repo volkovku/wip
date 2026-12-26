@@ -1,10 +1,35 @@
 # wip — Work in progress
 
-`wip` is a local data store that helps agents resume work without reading the whole plan or the previous conversation. One server handles HTTP JSON-RPC requests, stores state in SQLite and serves a read-only dashboard.
+`wip` helps agents resume work without reading the whole plan or the previous conversation. The current build provides a local CLI for help and argument validation.
 
-Agents provide the project ID, issue, branch, worktree, progress and check results. `wip` stores these records without contacting supplied URLs, accessing Git, inspecting source files or running checks.
+## Planned service
 
-Every session command leaves a [local record](docs/WORKFLOW.md#retrospective-analysis) of its timing, outcome and response size. Inspect the records in the dashboard or with `wip session-history --session-id "$session_id" --commands` to identify repeated queries and failed attempts.
+The first release will use a local server to handle HTTP JSON-RPC requests, store state in SQLite and serve a read-only dashboard.
+
+Agents will provide the project ID, issue, branch, worktree, progress and check results. `wip` will store these records without contacting supplied URLs, accessing Git, inspecting source files or running checks.
+
+Every session command will leave a [local record](docs/WORKFLOW.md#retrospective-analysis) of its timing, outcome and response size. Inspect the records in the dashboard or with `wip session-history --session-id "$session_id" --commands` to identify repeated queries and failed attempts.
+
+## Linux build and smoke test
+
+With Go 1.27 or later, build from the repository root and check local help.
+
+```sh
+CGO_ENABLED=0 go build ./cmd/wip
+./wip --help
+./wip session-start --help
+```
+
+Both help commands exit with code 0 and print usage to stdout. Root help lists seven commands. The CLI works offline without a server or a database.
+
+```sh
+./wip session-status
+./wip project-list --json
+```
+
+The first command exits with code 2 because it needs `--session-id`. The second passes validation and exits with code 1 because execution is unavailable in this build. Both write diagnostics to stderr and leave stdout empty.
+
+This build provides help, argument validation and dispatch only. The server, JSON-RPC client, storage and issue file imports are planned. See the [current CLI behavior](docs/WORKFLOW.md#current-cli).
 
 ## Planned CLI
 

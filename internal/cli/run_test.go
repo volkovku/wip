@@ -1,0 +1,225 @@
+package cli_test
+
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/volkovku/wip/internal/cli"
+)
+
+type result struct {
+	code           int
+	stdout, stderr string
+	calls          []cli.Operation
+}
+
+func invoke(args ...string) result {
+	var out, diagnostics bytes.Buffer
+	var calls []cli.Operation
+	code := cli.Run(args, &out, &diagnostics, func(op cli.Operation) error {
+		calls = append(calls, op)
+		return nil
+	})
+	return result{code, out.String(), diagnostics.String(), calls}
+}
+
+func TestLocalHelpAndState(t *testing.T) {
+	help := invoke("--help")
+	if help.code != 0 || !strings.Contains(help.stdout, "server-state") || help.stderr != "" || len(help.calls) != 0 {
+		t.Fatalf("help: %+v", help)
+	}
+	if empty := invoke(); empty.stdout != help.stdout || empty.code != 0 || empty.stderr != "" || len(empty.calls) != 0 {
+		t.Fatalf("no arguments: %+v", empty)
+	}
+	if bad := invoke("server-state", "--unknown"); bad.code != 2 || bad.stdout != "" || !strings.Contains(bad.stderr, "--unknown") || len(bad.calls) != 0 {
+		t.Fatalf("unknown flag: %+v", bad)
+	}
+	got := invoke("server-state", "--json")
+	want := cli.Operation{Command: "server-state", Method: "server.state", JSON: true}
+	if got.code != 0 || got.stderr != "" || got.stdout != "" || len(got.calls) != 1 || got.calls[0] != want {
+		t.Fatalf("server-state: %+v", got)
+	}
+}
+
+func checkCall(t *testing.T, want cli.Operation, args ...string) {
+	t.Helper()
+	got := invoke(args...)
+	if got.code != 0 || got.stdout != "" || got.stderr != "" || len(got.calls) != 1 || got.calls[0] != want {
+		t.Errorf("%q: got %+v, want one call %+v", args, got, want)
+	}
+}
+
+func checkUsageError(t *testing.T, args ...string) {
+	t.Helper()
+	got := invoke(args...)
+	if got.code != 2 || got.stdout != "" || got.stderr == "" || len(got.calls) != 0 {
+		t.Errorf("%q: got %+v, want usage error only", args, got)
+	}
+}
+
+func TestLifecycleAndDiscovery(t *testing.T) {
+	checkCall(t, cli.Operation{Command: "server-start"}, "server-start")
+	checkCall(t, cli.Operation{Command: "server-state", Method: "server.state"}, "server-state")
+	stop := cli.Operation{Command: "server-stop", Method: "server.stop"}
+	checkCall(t, stop, "server-stop")
+	checkCall(t, stop, "servser-stop")
+	checkCall(t, cli.Operation{Command: "project-list", Method: "project.list"}, "project-list")
+	checkCall(t, cli.Operation{Command: "session-list", Method: "session.list", ProjectID: "ader", JSON: true}, "session-list", "--project-id", "ader", "--json")
+	checkCall(t, cli.Operation{Command: "session-list", Method: "session.list"}, "session-list")
+	checkCall(t, cli.Operation{Command: "session-list", Method: "session.list", ProjectID: " ader "}, "session-list", "--project-id= ader ")
+
+	for _, name := range []string{"server-start", "server-state", "server-stop", "project-list", "session-list"} {
+		checkUsageError(t, name, "--session-id", "test")
+		checkUsageError(t, name, "extra")
+		if name != "session-list" {
+			checkUsageError(t, name, "--project-id", "ader")
+		}
+	}
+	checkUsageError(t, "session-list", "--project-id=")
+	checkUsageError(t, "session-list", "--project-id", " \t ")
+	checkUsageError(t, "--project-id=ader", "session-list")
+}
+
+func TestSessionStart(t *testing.T) {
+	want := cli.Operation{
+		Command: "session-start", Method: "session.start", ProjectID: "ader",
+		Issue: "Preserve link selection across resize", Branch: "issue/link-navigation", WorkingTree: "/src/ader-links",
+	}
+	flags := []string{"--project-id", want.ProjectID, "--issue", want.Issue, "--branch", want.Branch, "--working-tree", want.WorkingTree}
+	for _, name := range []string{"session-start", "start-session"} {
+		checkCall(t, want, append([]string{name}, flags...)...)
+	}
+	for i := 0; i < len(flags); i += 2 {
+		missing := append([]string{"session-start"}, flags[:i]...)
+		checkUsageError(t, append(missing, flags[i+2:]...)...)
+		for _, blank := range []string{"", " \t "} {
+			args := append([]string{"session-start"}, flags...)
+			args[i+2] = blank
+			checkUsageError(t, args...)
+		}
+	}
+	checkUsageError(t, append([]string{"session-start", "--session-id", "test"}, flags...)...)
+}
+
+func TestInertSessionInputs(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests.Add(1) }))
+	defer server.Close()
+	tree := filepath.Join(t.TempDir(), "missing")
+	for _, issue := range []string{server.URL, "./missing-issue.md"} {
+		want := cli.Operation{Command: "session-start", Method: "session.start", ProjectID: " ader ", Issue: issue, Branch: " feature ", WorkingTree: tree}
+		checkCall(t, want, "session-start", "--project-id", " ader ", "--issue", issue, "--branch", " feature ", "--working-tree", tree)
+	}
+	if requests.Load() != 0 {
+		t.Error("the CLI fetched the issue URL")
+	}
+}
+
+func TestSessionStatus(t *testing.T) {
+	const id = "51a935b3-1f24-4832-92e4-712ce2504917"
+	checkCall(t, cli.Operation{Command: "session-status", Method: "session.status", SessionID: id}, "session-status", "--session-id", id)
+	checkUsageError(t, "session-status")
+	for _, invalid := range []string{"", " \t ", "malformed"} {
+		checkUsageError(t, "session-status", "--session-id", invalid)
+	}
+	checkUsageError(t, "session-status", "--session-id", id, "--project-id", "ader")
+}
+
+func TestCanonicalHelp(t *testing.T) {
+	help := invoke("--help")
+	if !strings.Contains(help.stdout, "pending") {
+		t.Errorf("missing execution warning: %q", help.stdout)
+	}
+	var commands []string
+	_, list, ok := strings.Cut(help.stdout, "Available Commands:\n")
+	if !ok {
+		t.Fatalf("missing command list: %q", help.stdout)
+	}
+	for _, line := range strings.Split(list, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			break
+		}
+		commands = append(commands, fields[0])
+	}
+	want := []string{"project-list", "server-start", "server-state", "server-stop", "session-list", "session-start", "session-status"}
+	if !slices.Equal(commands, want) {
+		t.Errorf("commands: %q", commands)
+	}
+	for _, name := range want {
+		got := invoke(name, "--help")
+		if got.code != 0 || got.stderr != "" || len(got.calls) != 0 || !strings.Contains(got.stdout, "wip "+name) || !strings.Contains(got.stdout, "--json") || !strings.Contains(got.stdout, "pending") {
+			t.Errorf("%s help: %+v", name, got)
+		}
+	}
+	for alias, name := range map[string]string{"servser-stop": "server-stop", "start-session": "session-start"} {
+		canonical := invoke(name, "--help")
+		if strings.Contains(canonical.stdout, alias) || invoke(alias, "--help").stdout != canonical.stdout || invoke("help", alias).stdout != canonical.stdout {
+			t.Errorf("help should use only %s: %q", name, canonical.stdout)
+		}
+	}
+}
+
+func TestCanonicalErrors(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		hint string
+	}{
+		{[]string{"server-stte", "--json"}, "server-state"},
+		{[]string{"start-session", "--json"}, "wip session-start --help"},
+		{[]string{"servser-stop", "extra", "--json"}, "wip server-stop --help"},
+		{[]string{"session-status", "--json"}, "wip session-status --help"},
+		{[]string{"session-list", "--json", "--project-id="}, "wip session-list --help"},
+		{[]string{"project-list", "--json", "--issue=value"}, "wip project-list --help"},
+		{[]string{""}, "wip --help"},
+		{[]string{"help", ""}, "wip --help"},
+		{[]string{"help", "-test.v"}, "wip --help"},
+		{[]string{"help", "unknown"}, "wip --help"},
+		{[]string{"completion"}, "wip --help"},
+		{[]string{"__complete", ""}, "wip --help"},
+		{[]string{"__completeNoDesc", "session"}, "wip --help"},
+		{[]string{"--json", "server-start"}, "wip --help"},
+		{[]string{"server-state", "-test.verbose"}, "wip server-state --help"},
+	} {
+		got := invoke(tc.args...)
+		if got.code != 2 || got.stdout != "" || len(got.calls) != 0 || !strings.Contains(got.stderr, tc.hint) || strings.Contains(got.stderr, "start-session") || strings.Contains(got.stderr, "servser-stop") {
+			t.Errorf("%q: %+v", tc.args, got)
+		}
+	}
+}
+
+func TestNilArgsAreLocal(t *testing.T) {
+	saved := os.Args
+	t.Cleanup(func() { os.Args = saved })
+	os.Args = []string{"wip", "server-state"}
+	got := invoke()
+	if got.code != 0 || got.stdout != invoke("--help").stdout || got.stderr != "" || len(got.calls) != 0 {
+		t.Errorf("nil args: %+v", got)
+	}
+}
+
+func TestHelpArgumentStructure(t *testing.T) {
+	for _, flag := range []string{"--help", "-h"} {
+		checkUsageError(t, "server-state", "extra", flag)
+		checkUsageError(t, "server-state", "-test.verbose", flag)
+		checkUsageError(t, flag, "--json", "server-state")
+		checkUsageError(t, "help", "invalid", flag)
+		checkUsageError(t, "help", "session-start", "extra", flag)
+		checkUsageError(t, "session-start", flag, "--bad")
+		for _, args := range [][]string{{flag}, {"session-start", flag}, {"start-session", flag}, {"session-start", "--issue", "-test.verbose", flag}} {
+			got := invoke(args...)
+			if got.code != 0 || got.stdout == "" || got.stderr != "" || len(got.calls) != 0 {
+				t.Errorf("%q: got %+v, want help only", args, got)
+			}
+		}
+	}
+	const issue = "-test.verbose"
+	checkCall(t, cli.Operation{Command: "session-start", Method: "session.start", ProjectID: "ader", Issue: issue, Branch: "main", WorkingTree: "/src/ader"}, "session-start", "--project-id", "ader", "--issue", issue, "--branch", "main", "--working-tree", "/src/ader")
+}

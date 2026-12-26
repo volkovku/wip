@@ -4,6 +4,18 @@
 
 This document defines the first release behavior for the [implementation tasks](TASKS.md). See the [architecture](ARCHITECTURE.md) for the JSON-RPC contract, the [technology stack](STACK.md) for implementation choices and the [original proposal](../README.md#original-proposal) for background.
 
+## Current CLI
+
+The [Linux build](../README.md#linux-build-and-smoke-test) supports local help and validation for `server-start`, `server-state`, `server-stop`, `project-list`, `session-list`, `session-start` and `session-status`. Use `wip --help` or add `--help` to a command for its flags. Help exits with code 0.
+
+- `session-list` accepts an optional `--project-id` filter. Omit it for all projects.
+- `session-start` requires `--project-id`, `--issue`, `--branch` and `--working-tree`. The CLI preserves the supplied text and labels.
+- `session-status` requires a UUID in `--session-id`. The CLI checks syntax locally.
+
+Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. Valid operations exit with code 1 while execution is pending. All seven commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
+
+The remaining sections describe the planned first release.
+
 ## Command names
 
 Use `wip <resource>-<action>` with a singular resource name. For example, `session-start` creates a session, `task-start` claims a task and `step-start` opens a named step. Use `session-next` to ask what to do next, since the answer can be a plan decision, a task or a final review.
