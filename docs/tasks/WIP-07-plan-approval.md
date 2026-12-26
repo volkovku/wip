@@ -1,10 +1,11 @@
 # WIP-07 — Bind approval to the plan
 
-Record the approving actor, revision, time and decision. Provide CLI actions to approve, request changes and resolve outstanding questions.
+Implement `approve --revision <n>` and `plan-reject --revision <n> --reason <text>`. Record the actor, revision, time, decision and requested changes in history.
 
 ## Acceptance criteria
 
-- Reject approval of a revision superseded after preview. A requirement edit requires fresh approval. Updating progress preserves approval.
-- Prevent task execution while the required approval is missing. Keep earlier decisions available in history.
+- Reject either action on a revision superseded after preview. Require a nonblank reason for rejection. A requirement edit requires fresh approval. Updating progress preserves approval.
+- Reject a plan with specific feedback. Verify that `next` requests corrections, the preview shows the feedback and a later approval preserves the rejection in history.
+- Reject a task start transition while the required approval is missing. Keep earlier decisions available in history.
 
-[Implementation plan](../TASKS.md) · [Decisions and evidence](../WORKFLOW.md#decisions-and-evidence)
+[Implementation plan](../TASKS.md) · [Plan revisions](../WORKFLOW.md#plan-revisions) · [Decisions and evidence](../WORKFLOW.md#decisions-and-evidence)

@@ -1,10 +1,34 @@
 # wip — Work in progress
 
-See the [technology stack](docs/STACK.md), [workflow](docs/WORKFLOW.md) and [implementation plan](docs/TASKS.md) for the first release.
+`wip` is a local data store that helps agents resume work without reading the whole plan or the previous conversation. One server handles HTTP JSON-RPC requests, stores state in SQLite and serves a read-only dashboard.
+
+Agents provide the project ID, issue, branch, worktree, progress and check results. `wip` stores these records without contacting supplied URLs, accessing Git, inspecting source files or running checks.
+
+## Planned CLI
+
+Start the server once per machine. Pass the same `--project-id` for all sessions of a project, even across branches and worktrees. The worktree directory can be absent.
+
+```sh
+wip server-start
+wip server-state
+
+session_id=$(wip start-session \
+  --project-id ader \
+  --issue "Preserve link selection across resize" \
+  --branch issue/link-navigation \
+  --working-tree /src/ader-links)
+
+wip session-status --session-id "$session_id"
+wip next --session-id "$session_id"
+```
+
+Use `wip server-stop` to shut down the server for all sessions. The same session IDs work after restart.
+
+See the [architecture](docs/ARCHITECTURE.md), [technology stack](docs/STACK.md), [workflow](docs/WORKFLOW.md) and [implementation plan](docs/TASKS.md) for the first release.
 
 ## Original proposal
 
-The goal is to help an agent resume a feature without reading the whole plan or the previous conversation. The examples below use the provisional command name `work`. The current design uses `wip`, stores state in SQLite and includes an optional local dashboard.
+The historical examples below use the provisional command name `work`. See the [current command table](docs/WORKFLOW.md#session-commands) for the planned interface.
 
 ### Why this might help
 
@@ -45,7 +69,7 @@ Select the second of two links with the same target. Resize the terminal.
 
 - Keep task IDs stable when inserting corrections or reordering work.
 - Make `next` read-only. Repeating it should give the same answer until the state changes. After the last task, surface outstanding verification or review before declaring the feature complete.
-- Tie check results to a checkout, starting revision and source digest. Detect stale results before accepting completion. Editing the plan alone should leave the source digest unchanged.
+- Keep each check result with the source information reported by the agent. Preserve superseded results in history.
 - Record transitions automatically. Keep routine output short and show history only on request. Link to detailed evidence when a failure or replay warrants it.
 - Keep one authoritative representation of the current plan. A preview should show the exact requirements awaiting approval.
 

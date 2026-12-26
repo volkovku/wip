@@ -1,10 +1,14 @@
-# WIP-04 — Register projects and sessions
+# WIP-04 — Store a session with agent-supplied metadata
 
-Add project creation, checkout registration, session start, lookup and listing. Generate project and session IDs with Go's `uuid` package. Persist the goal, starting revision and both IDs. Introduce compact text and JSON responses.
+Implement `wip start-session --project-id <project_id> --issue <prompt|url|file> --branch <name> --working-tree <label>` through `session.start`. Find or create the project by the exact supplied ID. Generate the session ID with Go's `uuid` package. Add `wip session-status --session-id <session_id>` through `session.status`.
 
 ## Acceptance criteria
 
-- Create two worktrees for one project and a separate project with the same display name. Resolve each session without relying on the current directory or branch.
-- Remove one worktree and confirm its history is readable from a new CLI process with the dashboard offline. Flag the missing checkout before running further checks.
+- Exercise prompt, URL and explicit file inputs. Preserve the issue, branch, worktree label and UTC start time. Read explicit files on the client and store their contents.
+- Reject missing flags or an unreadable explicit issue file without creating partial records. Accept unreachable URLs and nonexistent worktree paths. Test with Git unavailable and assert that no external lookup occurs.
+- Reject missing or blank `project_id` in direct RPC requests as well as CLI calls. Neither failure creates a project or session.
+- Group sessions under the same supplied project ID across different worktrees. Keep different project IDs separate even when branch and worktree match.
+- Verify that every successful start returns a fresh bare session UUID on stdout. With `--json`, verify the result includes that UUID and the unchanged project ID.
+- Use the returned ID after a server restart. Reject missing, malformed and unknown IDs. Confirm status and history remain available regardless of external file or branch changes.
 
-[Implementation plan](../TASKS.md) · [Identity and time](../WORKFLOW.md#identity-and-time) · [Agent workflow](../WORKFLOW.md#agent-workflow)
+[Implementation plan](../TASKS.md) · [Session identity](../ARCHITECTURE.md#session-identity) · [Agent workflow](../WORKFLOW.md#agent-workflow)

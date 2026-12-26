@@ -1,6 +1,6 @@
 # WIP-14 — Measure a fresh agent's ability to resume
 
-Use the same feature snapshots with the existing shell queries and with `wip`. Include duplicate link targets, a stale check and a pending final review. Give each worker only the checkout and the plan location or session ID.
+Use the same recorded feature states with the existing shell queries and with `wip`. Include duplicate link targets, a check marked stale by an agent and a pending final review. Give each worker only the plan location or session ID.
 
 ## Acceptance criteria
 

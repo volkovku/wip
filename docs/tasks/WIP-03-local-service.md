@@ -1,11 +1,13 @@
-# WIP-03 — Run one optional dashboard server per machine
+# WIP-03 — Start, inspect and stop the local JSON-RPC server
 
-Implement the optional `wip serve` command with `net/http`, owner authentication and graceful shutdown. Limit the dashboard to one server per machine independently of the working directory and user data path. Keep the database accessible to concurrent CLI processes.
+Implement `server-start`, `server-state` and `server-stop` with the `servser-stop` alias. Add the authenticated HTTP JSON-RPC 2.0 endpoint and client using `net/http` and `encoding/json`. The server owns the SQLite store and serves the dashboard on the same loopback listener.
 
 ## Acceptance criteria
 
-- Race two server starts with different working and data directories. Only one succeeds. Verify recovery after a forced exit.
-- Confirm CLI access to the same store before, during and after a dashboard run.
-- Reject requests from another user and browser requests without credentials. Listen only on loopback.
+- Race two starts from different working and data directories. Only one process can open SQLite. Return success after migrations and an authenticated readiness check.
+- Check that `server-state` returns the live RPC endpoint, detects a stale discovery record and reports a stopped server without opening SQLite.
+- Test valid requests, matching response IDs, invalid parameters, malformed JSON, unknown methods and authentication failures. Reject browser access to mutation and shutdown methods.
+- Exercise both stop spellings and forced exit. Confirm that open sessions and agent steps survive shutdown and recovery.
+- With the server down, verify a session command fails without starting a process or accessing the store. Test the client against `httptest` independently of the database.
 
-[Implementation plan](../TASKS.md) · [Process boundaries](../STACK.md#process-boundaries) · [Local operation](../WORKFLOW.md#local-operation)
+[Implementation plan](../TASKS.md) · [Server lifecycle](../ARCHITECTURE.md#server-lifecycle) · [HTTP JSON-RPC](../ARCHITECTURE.md#http-json-rpc)

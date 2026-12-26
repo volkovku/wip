@@ -6,20 +6,21 @@
 
 - Write all project documentation in English, including this file, task descriptions, examples and command help.
 - Open the task linked from [docs/TASKS.md](docs/TASKS.md). Read its acceptance criteria and the linked sections of [docs/WORKFLOW.md](docs/WORKFLOW.md) before changing behavior.
-- Follow [docs/STACK.md](docs/STACK.md) when choosing libraries or build tools. Keep it current when a technology choice changes.
+- Follow [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for process boundaries, JSON-RPC and session identity. Use [docs/STACK.md](docs/STACK.md) for library and build choices.
 - Keep one file per task in `docs/tasks/`. Use the stable ID and a short descriptive suffix, as in `WIP-01-go-executable.md`. Track completion in `docs/TASKS.md` and check off a task only after verifying its acceptance criteria.
 - Update the workflow and examples when behavior changes.
 - Keep the implementation focused on the requested task. Preserve unrelated work in the checkout.
 
 ## Implementation rules
 
-- Build one executable under `cmd/wip` with Go 1.27 or later. Share workflow decisions between the CLI and web interface. Keep formatting, transport and SQLite access separate from those decisions.
-- Let the CLI access SQLite directly, even when the optional `wip serve` dashboard is offline. Allow at most one dashboard server per machine. Store the database and private evidence in the user's local data directory. Keep runtime files out of project checkouts.
+- Build one executable under `cmd/wip` with Go 1.27 or later. Run one local server per machine. Only the server opens SQLite and runs migrations. Keep its database in the owner's local data directory.
+- Keep the [storage boundary](docs/ARCHITECTURE.md#storage-boundary) in all application components. The running application must never fetch supplied URLs, consult Git, inspect worktrees or execute submitted commands. Render references as inert text, including in Markdown previews. Only the CLI reads files explicitly provided for import.
+- Route CLI operations through authenticated HTTP JSON-RPC 2.0. Keep startup and discovery local. Never start the server implicitly or fall back to direct storage access. The read-only dashboard uses the same server application logic.
 - Use SQLite as the source of truth. Version schema changes. Write each transition and its history event in one transaction. Render previews and exports from the same plan revision.
-- Scope every session to a project. Preserve `project_id`, `session_id` and task IDs across restarts, reordering and worktree changes.
+- Require the agent's `--project-id` on `start-session`. Store it unchanged and generate a new `session_id`. Never infer the project from the branch or worktree. Allow `project-list` and `session-list` before selecting a session. Require `--session-id` on every command targeting an existing session. See [session identity](docs/ARCHITECTURE.md#session-identity).
 - Record UTC start and finish times for every step. Only open steps may lack a finish time. Preserve failed attempts and create a new step for each retry.
-- Keep `status`, `list`, `next` and `show` read-only and deterministic. Keep routine output short. Expose history and full evidence on demand. Send diagnostics to stderr and keep `--json` output machine-readable.
-- Check plan approval and source freshness separately. Never close a session while required checks or review are outstanding.
+- Keep all list and history queries, `session-status`, `next` and `show` read-only and deterministic. Keep routine output short. Expose history and full evidence on demand. Send diagnostics to stderr and keep `--json` output machine-readable.
+- Derive progress, pending checks and review status solely from stored records. Label results as agent reports. Never claim independent verification of the source.
 
 ## Verification
 
@@ -33,6 +34,6 @@ go vet ./...
 CGO_ENABLED=0 go build ./cmd/wip
 ```
 
-Use temporary data directories and disposable Git checkouts for tests. Keep tests isolated from the user's running service and database. Exercise concurrent changes with `go test -race ./...` where supported. For interface changes, verify the affected CLI output or browser flow against the same session state.
+Use temporary data directories and synthetic session data for tests. Include nonexistent worktree paths and assert that supplied URLs cause no network requests. Keep tests isolated from the user's running service and database. Exercise concurrent changes with `go test -race ./...` where supported. For interface changes, verify the affected CLI output or browser flow against the same session state.
 
 Report what you verified and identify any checks you could not run.
