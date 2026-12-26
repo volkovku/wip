@@ -5,8 +5,9 @@
 ## Start here
 
 - Write all project documentation in English, including this file, task descriptions, examples and command help.
-- Find the relevant task in [docs/TASKS.md](docs/TASKS.md). Read the matching section of [docs/WORKFLOW.md](docs/WORKFLOW.md) before changing behavior. The [README](README.md) records the original proposal.
-- Keep task IDs stable. Check off a task only after verifying its acceptance criteria. Update the workflow and examples when behavior changes.
+- Open the task linked from [docs/TASKS.md](docs/TASKS.md). Read its acceptance criteria and the linked sections of [docs/WORKFLOW.md](docs/WORKFLOW.md) before changing behavior. The [README](README.md) records the original proposal.
+- Keep one file per task in `docs/tasks/`. Use the stable ID and a short descriptive suffix, as in `WIP-01-go-executable.md`. Track completion in `docs/TASKS.md` and check off a task only after verifying its acceptance criteria.
+- Update the workflow and examples when behavior changes.
 - Keep the implementation focused on the requested task. Preserve unrelated work in the checkout.
 
 ## Implementation rules
