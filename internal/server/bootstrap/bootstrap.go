@@ -29,19 +29,22 @@ func State(ctx context.Context) rpc.State {
 		return rpc.State{State: "stopped"}
 	}
 	if err == nil {
-		if state, err := verify(ctx, owner.fingerprint); err == nil {
-			return state
+		if current, err := verify(ctx, owner.fingerprint); err == nil {
+			return rpc.State{State: "running", Endpoint: &current.Endpoint}
 		}
 	}
 	return rpc.State{State: "unavailable"}
 }
 
-func verify(ctx context.Context, id string) (rpc.State, error) {
+func verify(ctx context.Context, id string) (record, error) {
 	current, err := discover(id)
 	if err != nil {
-		return rpc.State{}, err
+		return record{}, err
 	}
-	return rpc.Query(ctx, current.Endpoint, current.Credential)
+	if _, err := rpc.Query(ctx, current.Endpoint, current.Credential); err != nil {
+		return record{}, err
+	}
+	return current, nil
 }
 
 func Start(ctx context.Context) (rpc.State, error) {
@@ -176,7 +179,10 @@ func Serve() error {
 	}()
 	current := record{Endpoint: "http://" + listener.Addr().String() + "/rpc", Credential: rand.Text()}
 	stopping := make(chan struct{})
-	server := &http.Server{Handler: rpc.Handler(current.Endpoint, current.Credential, func() { close(stopping) }), ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second}
+	server := &http.Server{
+		Handler:     rpc.Handler(current.Endpoint, current.Credential, func() { close(stopping) }, rpc.SessionMethods{Start: store.StartSession(db), Status: store.SessionStatus(db)}),
+		ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second,
+	}
 	defer server.Close()
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()

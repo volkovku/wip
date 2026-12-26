@@ -10,7 +10,7 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
 - [x] [WIP-02 — Create the local SQLite store](tasks/WIP-02-sqlite-store.md)
 - [x] [WIP-03 — Start, inspect and stop the local JSON-RPC server](tasks/WIP-03-local-service.md)
   - `server-start`, `server-state`, `server-stop`
-- [ ] [WIP-04 — Store a session with agent-supplied metadata](tasks/WIP-04-projects-and-sessions.md)
+- [x] [WIP-04 — Store a session with agent-supplied metadata](tasks/WIP-04-projects-and-sessions.md)
   - `session-start`, `session-status`
 - [ ] [WIP-22 — Track every session command for retrospective analysis](tasks/WIP-22-command-tracking.md)
 - [ ] [WIP-16 — Find projects and sessions](tasks/WIP-16-session-discovery.md)

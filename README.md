@@ -1,10 +1,10 @@
 # wip — Work in progress
 
-`wip` helps agents resume work without reading the whole plan or the previous conversation. The Linux build starts, inspects and stops a local HTTP JSON-RPC server. The server opens and migrates the [local SQLite store](docs/STACK.md#persistence). Project and session commands currently support local help and validation.
+`wip` helps agents resume work without reading the whole plan or the previous conversation. The Linux build starts, inspects and stops a local HTTP JSON-RPC server. The server opens and migrates the [local SQLite store](docs/STACK.md#persistence). Agents can start a session, save the returned UUID and read the original issue and labels after a server restart.
 
 ## Planned service
 
-The first release will add project and session operations and a read-only dashboard to the local server.
+The first release will add project and session discovery, progress tracking and a read-only dashboard to the local server.
 
 Agents will provide the project ID, issue, branch, worktree, progress and check results. `wip` will store these records without contacting supplied URLs, accessing Git, inspecting source files or running checks.
 
@@ -42,7 +42,7 @@ Run this check on a machine with no running wip server.
 
 Expect `stopped`, the same loopback RPC URL on both starts, a JSON report with `state` set to `running` and that endpoint, then `stopped` twice. Both starts wait for authenticated readiness. See [local operation](docs/WORKFLOW.md#local-operation) for discovery and failures.
 
-## Planned CLI
+## Start and inspect a session
 
 Commands follow the [`wip <resource>-<action>` convention](docs/WORKFLOW.md#command-names). Start the server once per machine. Pass the same `--project-id` for all sessions of a project, even across branches and worktrees. The worktree directory can be absent.
 
@@ -57,10 +57,12 @@ session_id=$(wip session-start \
   --working-tree /src/ader-links)
 
 wip session-status --session-id "$session_id"
-wip session-next --session-id "$session_id"
+wip session-status --session-id "$session_id" --json
 ```
 
-Use `wip server-stop` to shut down the server for all sessions. The same session IDs work after restart.
+The text report shows the goal, state, project, branch, worktree and UTC timestamps. JSON also includes the full issue and both identifiers. Use `wip server-stop` to shut down the server for all sessions. Start it again and repeat the status command with the same UUID.
+
+Use `--issue ./issue.md` to import a regular UTF-8 file of up to 1 MiB. The CLI reads explicit paths starting with `./`, `../` or `/`. A bare filename is a prompt. HTTP(S) URLs stay references. See [session identity](docs/ARCHITECTURE.md#session-identity) for details.
 
 See the [glossary](GLOSSARY.md), [architecture](docs/ARCHITECTURE.md), [technology stack](docs/STACK.md), [workflow](docs/WORKFLOW.md) and [implementation plan](docs/TASKS.md) for the first release.
 

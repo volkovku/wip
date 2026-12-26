@@ -95,7 +95,9 @@ The next request needs only the new session ID to locate the work.
 }
 ```
 
-Use the standard JSON-RPC errors for malformed requests and invalid parameters. Return a distinct application error for an unknown session. Keep transport failures distinguishable from server rejections. Never automatically retry a mutation after losing its response.
+The current build supports lifecycle methods, `session.start` and `session.status`. The table also includes planned methods. Session exchanges allow up to 8 MiB per encoded body, including the envelope. The server rejects an oversized request with HTTP 413 and checks that a new session's encoded status fits before committing. The discovery record retains its separate 4 KiB limit.
+
+Use the standard JSON-RPC errors for malformed requests and invalid parameters. Reject invalid parameters with -32602 and an unknown session with -32001. Keep transport failures distinguishable from server rejections. Never automatically retry a mutation after losing its response.
 
 ## Session identity
 
@@ -110,17 +112,23 @@ Use the standard JSON-RPC errors for malformed requests and invalid parameters. 
 
 Classify `--issue` in this order and keep the original issue separate from later plan revisions.
 
-1. An HTTP(S) URL becomes `url`. Store the exact reference without fetching, resolving or checking it at any stage.
-2. An explicit file path such as `./issue.md` becomes `file`. The CLI reads the file once and sends its text as `value`. Report unreadable input before creating a session. Never probe arbitrary prompt text for a matching file.
+1. An HTTP(S) URL becomes `url`. Recognize the scheme case-insensitively and store the exact reference without network access.
+2. An explicit path starting with `./`, `../` or `/` becomes `file`. The CLI opens a regular file once and sends its text as `value`, preserving line endings and trailing whitespace. Report unreadable input before creating a session. Never probe arbitrary prompt text for a matching file.
 3. Other nonempty text becomes `prompt`. Preserve it verbatim.
+
+The CLI and server require nonblank UTF-8 issue values of at most 1 MiB (1,048,576 bytes). The CLI reads at most one byte beyond this limit to detect oversize files. The server validates the decoded value and treats file contents as text.
 
 Find or create the project by the exact supplied `project_id`. Sessions with the same ID belong to one project across branches and worktrees. Different project IDs remain separate even when every other input matches. Preserve branch and worktree labels verbatim as session metadata.
 
 In one transaction, store the project association, new session UUID, issue, branch, worktree label, UTC start time, initial event and first command invocation. Each successful start creates a distinct session, even on the same branch. The default CLI output is the bare `session_id` followed by a newline. With `--json`, print the result object.
 
+The `session.status` result contains `session_id`, `project_id`, `goal`, `state`, `branch`, `working_tree`, `started_at`, nullable `finished_at` and the complete typed `issue`. The server derives state from the finish time and reports UTC timestamps in RFC 3339. Equivalent UUID spellings select the same canonical ID.
+
 The [discovery commands](WORKFLOW.md#finding-a-session) query collections without selecting a session. Every command targeting an existing session requires `--session-id`. Resolve task, requirement, criterion and step IDs inside that session. Reject missing, malformed and unknown selectors even when only one session exists.
 
 ## Command tracking
+
+The current build stores the successful `session-start` invocation and its linked `session-started` event in the same transaction as the session. Status reads leave all four tables unchanged. [WIP-22](tasks/WIP-22-command-tracking.md) will implement the remaining tracking rules below.
 
 The server records one row per invocation in a separate SQLite `command_invocations` table for [retrospective analysis](WORKFLOW.md#retrospective-analysis). Capture the successful creation of a session and every authenticated command targeting that session. Use the same dispatcher for the CLI and direct RPC clients. Exclude server lifecycle calls, discovery, browser traffic and requests that cannot be attributed to an existing or newly created session.
 

@@ -1,16 +1,17 @@
 package rpc
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
-	"unicode/utf8"
 )
 
-func Handler(endpoint, credential string, stop func()) http.Handler {
+func Handler(endpoint, credential string, stop func(), sessions SessionMethods) http.Handler {
 	host := strings.TrimSuffix(strings.TrimPrefix(endpoint, "http://"), "/rpc")
 	var stopping atomic.Bool
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -28,50 +29,47 @@ func Handler(endpoint, credential string, stop func()) http.Handler {
 				return
 			}
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "RPC request exceeds 8 MiB", http.StatusRequestEntityTooLarge)
+			return
+		}
 		if err != nil || !hmac.Equal([]byte(r.Header.Get("Authorization")), []byte(authorization(credential, body))) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		reply := dispatch(body, endpoint)
-		shutdown := reply.Result != nil && reply.Result.State == "stopped"
-		if stopping.Load() || (shutdown && !stopping.CompareAndSwap(false, true)) {
+		// Admit authenticated requests before dispatch. HTTP shutdown drains admitted handlers.
+		if stopping.Load() {
 			http.Error(w, "server shutting down", http.StatusServiceUnavailable)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(reply)
-		if shutdown {
-			stop()
+		reply, shutdown, status := dispatch(r.Context(), body, endpoint, sessions, &stopping)
+		if status == http.StatusRequestEntityTooLarge {
+			http.Error(w, "RPC response exceeds 8 MiB", status)
+			return
 		}
+		if status == http.StatusServiceUnavailable {
+			http.Error(w, "server shutting down", http.StatusServiceUnavailable)
+			return
+		}
+		if shutdown {
+			defer stop()
+		}
+		var bodyOut bytes.Buffer
+		enc := json.NewEncoder(&bodyOut)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(reply); err != nil || bodyOut.Len() > maxBodyBytes {
+			http.Error(w, "RPC response exceeds 8 MiB", http.StatusRequestEntityTooLarge)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(bodyOut.Bytes())
 	})
 }
 
-func dispatch(body []byte, endpoint string) response {
-	reply := response{Version: "2.0", ID: json.RawMessage("null")}
-	if !utf8.Valid(body) || !json.Valid(body) {
-		reply.Error = &Error{-32700, "Parse error"}
-		return reply
-	}
-	fields := object(body)
-	id := fields["id"]
-	var method string
-	if !matchesString(fields["jsonrpc"], "2.0") || len(id) == 0 || !strings.ContainsRune(`"-0123456789`, rune(id[0])) ||
-		json.Unmarshal(fields["method"], &method) != nil || method == "" {
-		reply.Error = &Error{-32600, "Invalid request"}
-		return reply
-	}
-	reply.ID = id
-	params := object(fields["params"])
-	switch {
-	case method != "server.state" && method != "server.stop":
-		reply.Error = &Error{-32601, "Method not found"}
-	case params == nil || len(params) != 0:
-		reply.Error = &Error{-32602, "Invalid params"}
-	case method == "server.state":
-		reply.Result = &State{"running", &endpoint}
-	default:
-		reply.Result = &State{State: "stopped"}
-	}
-	return reply
+// The encoder preserves raw IDs and appends one newline. Both fragments are already JSON encoded.
+func resultFits(id, result json.RawMessage) bool {
+	const envelope = `{"jsonrpc":"2.0","id":,"result":}` + "\n"
+	return len(envelope)+len(id)+len(result) <= maxBodyBytes
 }

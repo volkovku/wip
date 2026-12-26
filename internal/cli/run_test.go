@@ -95,14 +95,14 @@ func TestSessionStart(t *testing.T) {
 	flags := []string{"--project-id", want.ProjectID, "--issue", want.Issue, "--branch", want.Branch, "--working-tree", want.WorkingTree}
 	for _, name := range []string{"session-start", "start-session"} {
 		checkCall(t, want, append([]string{name}, flags...)...)
-	}
-	for i := 0; i < len(flags); i += 2 {
-		missing := append([]string{"session-start"}, flags[:i]...)
-		checkUsageError(t, append(missing, flags[i+2:]...)...)
-		for _, blank := range []string{"", " \t "} {
-			args := append([]string{"session-start"}, flags...)
-			args[i+2] = blank
-			checkUsageError(t, args...)
+		for i := 0; i < len(flags); i += 2 {
+			missing := append([]string{name}, flags[:i]...)
+			checkUsageError(t, append(missing, flags[i+2:]...)...)
+			for _, blank := range []string{"", " \t "} {
+				args := append([]string{name}, flags...)
+				args[i+2] = blank
+				checkUsageError(t, args...)
+			}
 		}
 	}
 	checkUsageError(t, append([]string{"session-start", "--session-id", "test"}, flags...)...)
@@ -134,7 +134,7 @@ func TestSessionStatus(t *testing.T) {
 
 func TestCanonicalHelp(t *testing.T) {
 	help := invoke("--help")
-	if !strings.Contains(help.stdout, "Project and session commands are pending") {
+	if !strings.Contains(help.stdout, "Project and session discovery commands are pending") {
 		t.Errorf("missing execution warning: %q", help.stdout)
 	}
 	var commands []string
@@ -155,7 +155,7 @@ func TestCanonicalHelp(t *testing.T) {
 	}
 	for _, name := range want {
 		got := invoke(name, "--help")
-		if got.code != 0 || got.stderr != "" || len(got.calls) != 0 || !strings.Contains(got.stdout, "wip "+name) || !strings.Contains(got.stdout, "--json") || strings.Contains(got.stdout, "pending") == strings.HasPrefix(name, "server-") {
+		if got.code != 0 || got.stderr != "" || len(got.calls) != 0 || !strings.Contains(got.stdout, "wip "+name) || !strings.Contains(got.stdout, "--json") || strings.Contains(got.stdout, "pending") != (name == "project-list" || name == "session-list") {
 			t.Errorf("%s help: %+v", name, got)
 		}
 	}

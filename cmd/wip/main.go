@@ -28,6 +28,10 @@ func execute(op cli.Operation) error {
 	defer cancel()
 	var state rpc.State
 	switch op.Command {
+	case "session-status":
+		return sessionStatus(ctx, op)
+	case "session-start":
+		return sessionStart(ctx, op)
 	case "server-start":
 		var err error
 		state, err = bootstrap.Start(ctx)

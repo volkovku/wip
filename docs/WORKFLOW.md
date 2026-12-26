@@ -14,7 +14,7 @@ The [Linux build](../README.md#linux-build-and-smoke-test) supports local help a
 
 Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All seven commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
 
-The three server commands work now. Project and session commands are pending. Valid requests for those commands exit with code 1. If the server is absent, the CLI suggests `wip server-start`. The remaining sections describe the planned first release.
+The three server commands, `session-start` and `session-status` work now. Discovery commands `project-list` and `session-list` are pending. If the server is absent, the CLI suggests `wip server-start`. Runtime failures, including an unknown session or an unreadable issue file, exit with code 1. The remaining sections also describe commands planned for the first release.
 
 ## Command names
 
@@ -57,6 +57,8 @@ Failed, cancelled and interrupted attempts retain both timestamps. If the end of
 
 ## Finding a session
 
+[WIP-16](tasks/WIP-16-session-discovery.md) will add these discovery commands.
+
 These read-only queries run against the local server before the agent selects a session. Neither takes `--session-id`. Use the returned UUID explicitly on subsequent session commands.
 
 | CLI command | JSON-RPC method | Result |
@@ -83,11 +85,19 @@ session_id=$(wip session-start \
   --working-tree /src/ader-links)
 
 wip session-status --session-id "$session_id"
+wip session-status --session-id "$session_id" --json
+```
+
+The `--issue` flag also accepts a URL such as `https://example.org/issues/42` or an explicit file such as `./issue.md`. A URL stays a reference. A file path starts with `./`, `../` or `/`. The CLI sends the file contents to the server. Each issue must contain nonblank UTF-8 text of at most 1 MiB. See [session identity](ARCHITECTURE.md#session-identity) for details.
+
+The text report shows the first nonblank line of the issue, trimmed and abbreviated after 120 Unicode characters, followed by the state, project, branch, worktree and UTC timestamps. The JSON result includes the full original issue and both identifiers. Reads leave the session and its history unchanged. Keep the UUID to retrieve the same data after a restart.
+
+The rest of this example uses planned commands for importing and approving a plan.
+
+```sh
 wip plan-import --session-id "$session_id" currentwork.md
 wip plan-preview --session-id "$session_id"
 ```
-
-The `--issue` flag also accepts a URL such as `https://example.org/issues/42` or an explicit file such as `./issue.md`. A URL stays a reference. For explicit issue files and plan imports, the CLI sends the file contents to the server. See [session identity](ARCHITECTURE.md#session-identity) for input handling.
 
 The owner reviews the preview and approves its exact revision with `wip plan-approve --session-id "$session_id" --revision 1`. After two tasks are complete, a fresh agent receives only the session ID.
 
@@ -106,6 +116,8 @@ Check the highlight and counter through the reader UI.
 ```
 
 ## Session commands
+
+The tables describe the planned first release. The current build supports `session-status` for stored session metadata. [WIP-08](tasks/WIP-08-agent-queries.md) will add workflow summaries.
 
 Every command below requires `--session-id <session_id>`. The CLI passes this value as `params.session_id` on every call. Task numbers are local to that session. Examples use task 3. Use `--json` for machine-readable output with both `project_id` and `session_id`. Reject missing or unknown session IDs even if only one session is open.
 
@@ -223,6 +235,8 @@ Agents run checks outside `wip`. The `task-check` and `session-verify` commands 
 Only an agent can report an external source change. An edit outside `wip` alone never changes a session's status.
 
 ## Retrospective analysis
+
+The current build records successful session creation. [WIP-22](tasks/WIP-22-command-tracking.md) will add tracking for other session commands, including reads.
 
 Track every command within a session automatically, starting with the successful `session-start`. Include reads, rejected attempts, errors, retries and commands issued while paused or after completion. Keep the [invocation log](ARCHITECTURE.md#command-tracking) available across restarts. Recording a call never advances work, changes approval or influences `session-next`.
 

@@ -36,7 +36,7 @@ Flags:
 func Run(args []string, out, diagnostics io.Writer, execute func(Operation) error) int {
 	root := &cobra.Command{
 		Use:           "wip",
-		Short:         "Track agent work. Project and session commands are pending in this build.",
+		Short:         "Track agent work. Project and session discovery commands are pending in this build.",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE:          func(cmd *cobra.Command, args []string) error { return cmd.Help() },
@@ -119,7 +119,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 				return execute(*op)
 			},
 		}
-		if !strings.HasPrefix(name, "server-") {
+		if name == "project-list" || name == "session-list" {
 			cmd.Long += " Command execution is pending in this build."
 		}
 		cmd.Flags().BoolVar(&op.JSON, "json", false, "Print JSON output")
@@ -145,7 +145,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 	create := command("session-start", "session.start", "Start a session", start)
 	create.Aliases = []string{"start-session"}
 	create.Flags().StringVar(&start.ProjectID, "project-id", "", "Project ID")
-	create.Flags().StringVar(&start.Issue, "issue", "", "Issue text, URL or file path")
+	create.Flags().StringVar(&start.Issue, "issue", "", "Issue text, HTTP(S) URL or explicit file path (up to 1 MiB)")
 	create.Flags().StringVar(&start.Branch, "branch", "", "Branch name")
 	create.Flags().StringVar(&start.WorkingTree, "working-tree", "", "Worktree label")
 	create.PreRunE = func(cmd *cobra.Command, args []string) error {

@@ -31,7 +31,7 @@ func signed(body string) *http.Request {
 
 func TestHTTPBoundary(t *testing.T) {
 	stops := 0
-	handler := rpc.Handler(endpoint, credential, func() { stops++ })
+	handler := rpc.Handler(endpoint, credential, func() { stops++ }, rpc.SessionMethods{})
 	for _, tc := range []struct {
 		name, body string
 		modify     func(*http.Request)
@@ -61,7 +61,7 @@ func TestHTTPBoundary(t *testing.T) {
 
 func TestRequestValidation(t *testing.T) {
 	stops := 0
-	handler := rpc.Handler(endpoint, credential, func() { stops++ })
+	handler := rpc.Handler(endpoint, credential, func() { stops++ }, rpc.SessionMethods{})
 	for _, tc := range []struct {
 		body, id string
 		code     int
