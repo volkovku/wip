@@ -6,15 +6,17 @@ This document defines the first release behavior for the [implementation tasks](
 
 ## Current CLI
 
-The [Linux build](../README.md#linux-build-and-smoke-test) supports local help and validation for `server-start`, `server-state`, `server-stop`, `project-list`, `session-list`, `session-start` and `session-status`. Use `wip --help` or add `--help` to a command for its flags. Help exits with code 0.
+The [Linux build](../README.md#linux-build-and-smoke-test) supports local help and validation for `server-start`, `server-state`, `server-stop`, `project-list`, `session-list`, `session-start`, `session-status`, `step-start` and `step-finish`. Use `wip --help` or add `--help` to a command for its flags. Help exits with code 0.
 
 - `session-list` accepts an optional `--project-id` filter. Omit it for all projects.
 - `session-start` requires `--project-id`, `--issue`, `--branch` and `--working-tree`. The CLI preserves the supplied text and labels.
 - `session-status` requires a UUID in `--session-id`. The CLI checks syntax locally.
+- `step-start` requires a name and `--session-id`. Use `--task-id` for an existing open task.
+- `step-finish` requires a step ID, `--session-id` and `--outcome`.
 
-Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All seven commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
+Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All nine commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
 
-The three server commands, `session-start` and `session-status` work now. Discovery commands `project-list` and `session-list` are pending. If the server is absent, the CLI suggests `wip server-start`. Runtime failures, including an unknown session or an unreadable issue file, exit with code 1. The remaining sections also describe commands planned for the first release.
+The three server commands, session creation, status and both step commands work now. Discovery commands `project-list` and `session-list` are pending. If the server is absent, the CLI suggests `wip server-start`. Runtime failures, including an unknown session or an unreadable issue file, exit with code 1. The remaining sections also describe commands planned for the first release.
 
 ## Command names
 
@@ -90,7 +92,7 @@ wip session-status --session-id "$session_id" --json
 
 The `--issue` flag also accepts a URL such as `https://example.org/issues/42` or an explicit file such as `./issue.md`. A URL stays a reference. A file path starts with `./`, `../` or `/`. The CLI sends the file contents to the server. Each issue must contain nonblank UTF-8 text of at most 1 MiB. See [session identity](ARCHITECTURE.md#session-identity) for details.
 
-The text report shows the first nonblank line of the issue, trimmed and abbreviated after 120 Unicode characters, followed by the state, project, branch, worktree and UTC timestamps. The JSON result includes the full original issue and both identifiers. Reads leave the session and its history unchanged. Keep the UUID to retrieve the same data after a restart.
+The text report shows the first nonblank line of the issue, trimmed and abbreviated after 120 Unicode characters, followed by the state, project, branch, worktree and UTC timestamps. Activity starts at session creation and advances on successful step transitions. Reads, rejected commands and restarts leave it unchanged. The JSON result includes the full original issue and both identifiers. Keep the UUID to retrieve the same data after a restart.
 
 The rest of this example uses planned commands for importing and approving a plan.
 
@@ -117,7 +119,7 @@ Check the highlight and counter through the reader UI.
 
 ## Session commands
 
-The tables describe the planned first release. The current build supports `session-status` for stored session metadata. [WIP-08](tasks/WIP-08-agent-queries.md) will add workflow summaries.
+The tables describe the planned first release. The current build supports `session-status` for stored session metadata and both step commands. [WIP-08](tasks/WIP-08-agent-queries.md) will add workflow summaries.
 
 Every command below requires `--session-id <session_id>`. The CLI passes this value as `params.session_id` on every call. Task numbers are local to that session. Examples use task 3. Use `--json` for machine-readable output with both `project_id` and `session_id`. Reject missing or unknown session IDs even if only one session is open.
 
@@ -199,7 +201,18 @@ Requirement and criterion IDs are stable within the session. A change to task de
 | `comment-add <text> [--task-id 3]` | `comment.add` | Append a comment to the session or task timeline |
 | `decision-add <text> [--task-id 3] [--reason <text>]` | `decision.add` | Record a decision and optional rationale in history |
 
-Use `succeeded`, `failed`, `cancelled` or `interrupted` for a step outcome. The server timestamps both transitions. A named step records agent activity without running a command or closing the task. Comments and decisions preserve the current approval.
+A new session accepts named steps immediately. Each start creates a fresh ID, even when another step has the same name. The CLI preserves surrounding spaces and treats names as inert text. Use `--` before a name starting with a dash. IDs are positive decimal integers up to 9223372036854775807.
+
+```sh
+step_id=$(wip step-start "Check links" --session-id "$session_id")
+wip step-finish "$step_id" --outcome failed --session-id "$session_id"
+retry_id=$(wip step-start "Check links" --session-id "$session_id")
+wip step-finish "$retry_id" --outcome succeeded --session-id "$session_id"
+```
+
+Start prints the step ID. Finish prints the ID and outcome. Use `succeeded`, `failed`, `cancelled` or `interrupted`. Reporting a failed attempt is a successful command. The server timestamps both transitions and marks an interruption time as observed. Open steps survive restarts. Finish each step once in its original session.
+
+Use `wip step-start "Review" --session-id "$session_id" --task-id 3 --json` only when task 3 already exists and is open in that session. Task creation is pending. Starting or finishing a step leaves the task unchanged. Both JSON results include `session_id`, `project_id`, `step_id` and nullable `task_id`. Start adds `started_at`. Finish adds `finished_at`, `outcome` and `finish_observed`. Comments and decisions preserve the current approval.
 
 ### Report input
 
@@ -236,7 +249,7 @@ Only an agent can report an external source change. An edit outside `wip` alone 
 
 ## Retrospective analysis
 
-The current build records successful session creation. [WIP-22](tasks/WIP-22-command-tracking.md) will add tracking for other session commands, including reads.
+The current build records successful session creation and step transitions. [WIP-22](tasks/WIP-22-command-tracking.md) will add tracking for reads, rejections and failures.
 
 Track every command within a session automatically, starting with the successful `session-start`. Include reads, rejected attempts, errors, retries and commands issued while paused or after completion. Keep the [invocation log](ARCHITECTURE.md#command-tracking) available across restarts. Recording a call never advances work, changes approval or influences `session-next`.
 

@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 	"uuid"
+
+	"github.com/volkovku/wip/internal/rpc"
 )
 
 func sessionServer(t *testing.T) (func(...string) *exec.Cmd, *sql.DB) {
@@ -137,7 +139,7 @@ func TestSessionStartAliases(t *testing.T) {
 			case 3:
 				fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"session_id":"%s","project_id":" ader ","extra":true}}`, req.ID, id)
 			case 4:
-				fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"Invalid params"}}`, req.ID)
+				fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":"Invalid params"}}`, req.ID, rpc.CodeInvalidParams)
 			case 5:
 				conn, _, err := w.(http.Hijacker).Hijack()
 				if err != nil {

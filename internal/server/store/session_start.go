@@ -26,8 +26,8 @@ func StartSession(db *sql.DB) rpc.SessionStarter {
 			return nil, err
 		}
 		now := time.Now()
-		if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(session_id,project_id,issue_kind,issue_value,branch,working_tree,started_at)
-VALUES (?,?,?,?,?,?,?)`, id, params.ProjectID, params.Issue.Kind, params.Issue.Value, params.Branch, params.WorkingTree, now.UnixMicro()); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(session_id,project_id,issue_kind,issue_value,branch,working_tree,started_at,last_activity_at)
+VALUES (?,?,?,?,?,?,?,?)`, id, params.ProjectID, params.Issue.Kind, params.Issue.Value, params.Branch, params.WorkingTree, now.UnixMicro(), now.UnixMicro()); err != nil {
 			return nil, err
 		}
 		finished := time.Now()

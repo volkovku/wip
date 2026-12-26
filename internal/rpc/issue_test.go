@@ -43,7 +43,7 @@ func TestSessionRPCBoundaries(t *testing.T) {
 		{strings.Repeat("\x01", (cap-256)/6), "x"},
 	} {
 		rec := send(tc.project, tc.value)
-		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"code":-32602`) {
+		if rec.Code != 200 || !hasErrorCode(rec.Body.String(), rpc.CodeInvalidParams) {
 			t.Errorf("invalid size: %d, %d response bytes", rec.Code, rec.Body.Len())
 		}
 	}
@@ -116,5 +116,54 @@ func TestResponseSizeAndMutation(t *testing.T) {
 	rec := send("session.start", params, limit-len(resultEnd)+len(requestEnd))
 	if rec.Code != http.StatusOK || rec.Body.Len() != limit || !strings.HasSuffix(rec.Body.String(), strings.Repeat(`\u0026`, 128)+`"}}`+"\n") {
 		t.Fatalf("fitting response: status %d, size %d", rec.Code, rec.Body.Len())
+	}
+}
+
+func TestStatusActivityLimit(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	xdg.Reload()
+	t.Cleanup(xdg.Reload)
+	db, err := store.Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := rpc.Handler(endpoint, credential, func() {}, rpc.SessionMethods{Start: store.StartSession(db), Status: store.SessionStatus(db)})
+	const id = "51a935b3-1f24-4832-92e4-712ce2504917"
+	const limit = 8 << 20
+	const body = `{"jsonrpc":"2.0","id":"` + id + `","result":{"session_id":"` + id + `","project_id":"ader","goal":"goal","state":"open","branch":"","working_tree":"/tree","started_at":"2026-01-01T00:00:00.123456Z","finished_at":null,"issue":{"kind":"prompt","value":"goal"}}}` + "\n"
+	branch := strings.Repeat("x", limit-len(body))
+	if _, err := db.Exec(`INSERT INTO projects VALUES ('ader');
+ INSERT INTO sessions VALUES (?,'ader','prompt','goal',?,'/tree',1767225600123456,NULL,1767225600123456)`, id, branch); err != nil {
+		t.Fatal(err)
+	}
+	send := func(method, params string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, signed(`{"jsonrpc":"2.0","method":"`+method+`","id":"`+id+`","params":`+params+`}`))
+		return rec
+	}
+	read := func() *httptest.ResponseRecorder { return send("session.status", `{"session_id":"`+id+`"}`) }
+	if rec := read(); rec.Code != 200 || rec.Body.Len() != limit+49 {
+		t.Fatalf("legacy status %d, bytes %d", rec.Code, rec.Body.Len())
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = endpoint[len("http://") : len(endpoint)-len("/rpc")]
+		handler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	if status, err := rpc.GetSessionStatus(t.Context(), server.URL+"/rpc", credential, id); err != nil || status.Branch != branch {
+		t.Fatalf("read legacy row: %v", err)
+	}
+	if _, err := db.Exec("UPDATE sessions SET branch=branch||'x'"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := read(); rec.Code != 413 {
+		t.Errorf("overflow %d", rec.Code)
+	}
+	for extra := range 2 {
+		rec := send("session.start", `{"project_id":"ader","issue":{"kind":"prompt","value":"goal"},"branch":"`+branch+strings.Repeat("x", extra)+`","working_tree":"/tree"}`)
+		if rec.Code != 200 || hasErrorCode(rec.Body.String(), rpc.CodeInvalidParams) != (extra == 1) {
+			t.Errorf("creation extra %d, %d %q", extra, rec.Code, rec.Body.String())
+		}
 	}
 }

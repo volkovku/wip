@@ -53,6 +53,8 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `session-list` | `session.list` | None. Optional `project_id` filter |
 | `session-start` | `session.start` | `project_id`, `issue`, `branch`, `working_tree` |
 | `session-status` | `session.status` | `session_id` |
+| `step-start` | `step.start` | `session_id`, `name`, optional integer `task_id` |
+| `step-finish` | `step.finish` | `session_id`, integer `step_id`, `outcome` |
 | Every other session operation | See the [command table](WORKFLOW.md#session-commands) | `session_id` plus operation-specific parameters |
 
 For example, the CLI sends this request for a new session.
@@ -95,7 +97,7 @@ The next request needs only the new session ID to locate the work.
 }
 ```
 
-The current build supports lifecycle methods, `session.start` and `session.status`. The table also includes planned methods. Session exchanges allow up to 8 MiB per encoded body, including the envelope. The server rejects an oversized request with HTTP 413 and checks that a new session's encoded status fits before committing. The discovery record retains its separate 4 KiB limit.
+The current build supports lifecycle, session and step methods. The table also includes planned methods. Requests and mutation responses allow up to 8 MiB per encoded body, including the envelope. The server checks the encoded mutation result, echoed ID and newline before commit. Oversized bodies return HTTP 413. Only successful `session.status` replies allow an extra 49 bytes for `last_activity_at`, preserving access to existing sessions at the old limit. Session creation checks the expanded status against that limit. The discovery record retains its separate 4 KiB limit.
 
 Use the standard JSON-RPC errors for malformed requests and invalid parameters. Reject invalid parameters with -32602 and an unknown session with -32001. Keep transport failures distinguishable from server rejections. Never automatically retry a mutation after losing its response.
 
@@ -122,13 +124,21 @@ Find or create the project by the exact supplied `project_id`. Sessions with the
 
 In one transaction, store the project association, new session UUID, issue, branch, worktree label, UTC start time, initial event and first command invocation. Each successful start creates a distinct session, even on the same branch. The default CLI output is the bare `session_id` followed by a newline. With `--json`, print the result object.
 
-The `session.status` result contains `session_id`, `project_id`, `goal`, `state`, `branch`, `working_tree`, `started_at`, nullable `finished_at` and the complete typed `issue`. The server derives state from the finish time and reports UTC timestamps in RFC 3339. Equivalent UUID spellings select the same canonical ID.
+The `session.status` result contains `session_id`, `project_id`, `goal`, `state`, `branch`, `working_tree`, `started_at`, `last_activity_at`, nullable `finished_at` and the complete typed `issue`. The server derives state from the finish time and reports UTC timestamps in RFC 3339. Equivalent UUID spellings select the same canonical ID.
 
 The [discovery commands](WORKFLOW.md#finding-a-session) query collections without selecting a session. Every command targeting an existing session requires `--session-id`. Resolve task, requirement, criterion and step IDs inside that session. Reject missing, malformed and unknown selectors even when only one session exists.
 
+## Step transitions
+
+The server validates named parameters and resolves the canonical session UUID. A task step requires an existing open task in that session. The server derives task scope from the stored step on finish. A conditional update closes only an open step. Both operations reject finished sessions.
+
+An immediate SQLite transaction serializes competing writes. Each successful transition advances `last_activity_at` to the later of its previous value and the transition time. It records a successful server invocation and a linked `step-started` or `step-finished` event at that instant. An error rolls back all changes. The activity migration backfills the latest session, step or event timestamp. Older step references survive without creating tasks.
+
+Step errors use -32002 for a missing task, -32003 for a missing step, -32004 for an already finished step and -32005 for a closed scope. IDs outside the selected session report missing. Storage failures use -32603. See [steps and notes](WORKFLOW.md#steps-and-notes) for the result fields.
+
 ## Command tracking
 
-The current build stores the successful `session-start` invocation and its linked `session-started` event in the same transaction as the session. Status reads leave all four tables unchanged. [WIP-22](tasks/WIP-22-command-tracking.md) will implement the remaining tracking rules below.
+The current build stores successful `session-start`, `step-start` and `step-finish` invocations with their linked events. Status reads and rejected attempts leave the store unchanged. [WIP-22](tasks/WIP-22-command-tracking.md) will implement the remaining tracking rules below.
 
 The server records one row per invocation in a separate SQLite `command_invocations` table for [retrospective analysis](WORKFLOW.md#retrospective-analysis). Capture the successful creation of a session and every authenticated command targeting that session. Use the same dispatcher for the CLI and direct RPC clients. Exclude server lifecycle calls, discovery, browser traffic and requests that cannot be attributed to an existing or newly created session.
 

@@ -59,7 +59,11 @@ func Handler(endpoint, credential string, stop func(), sessions SessionMethods) 
 		var bodyOut bytes.Buffer
 		enc := json.NewEncoder(&bodyOut)
 		enc.SetEscapeHTML(false)
-		if err := enc.Encode(reply); err != nil || bodyOut.Len() > maxBodyBytes {
+		limit := maxBodyBytes
+		if reply.status && reply.Result != nil {
+			limit = maxStatusBytes
+		}
+		if err := enc.Encode(reply); err != nil || bodyOut.Len() > limit {
 			http.Error(w, "RPC response exceeds 8 MiB", http.StatusRequestEntityTooLarge)
 			return
 		}
@@ -68,8 +72,12 @@ func Handler(endpoint, credential string, stop func(), sessions SessionMethods) 
 	})
 }
 
-// The encoder preserves raw IDs and appends one newline. Both fragments are already JSON encoded.
-func resultFits(id, result json.RawMessage) bool {
+// ResultFits checks the encoded envelope. The encoder preserves raw IDs and appends one newline. Both fragments are already JSON encoded.
+func ResultFits(id, result json.RawMessage) bool {
+	return resultSize(id, result) <= maxBodyBytes
+}
+
+func resultSize(id, result json.RawMessage) int {
 	const envelope = `{"jsonrpc":"2.0","id":,"result":}` + "\n"
-	return len(envelope)+len(id)+len(result) <= maxBodyBytes
+	return len(envelope) + len(id) + len(result)
 }

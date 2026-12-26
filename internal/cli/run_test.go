@@ -149,7 +149,7 @@ func TestCanonicalHelp(t *testing.T) {
 		}
 		commands = append(commands, fields[0])
 	}
-	want := []string{"project-list", "server-start", "server-state", "server-stop", "session-list", "session-start", "session-status"}
+	want := []string{"project-list", "server-start", "server-state", "server-stop", "session-list", "session-start", "session-status", "step-finish", "step-start"}
 	if !slices.Equal(commands, want) {
 		t.Errorf("commands: %q", commands)
 	}
@@ -222,4 +222,60 @@ func TestHelpArgumentStructure(t *testing.T) {
 	}
 	const issue = "-test.verbose"
 	checkCall(t, cli.Operation{Command: "session-start", Method: "session.start", ProjectID: "ader", Issue: issue, Branch: "main", WorkingTree: "/src/ader"}, "session-start", "--project-id", "ader", "--issue", issue, "--branch", "main", "--working-tree", "/src/ader")
+}
+
+func TestStepUsage(t *testing.T) {
+	const id = "51a935b3-1f24-4832-92e4-712ce2504917"
+	for cmd, position := range map[string]string{"step-start": "<name>", "step-finish": "<step_id>"} {
+		help := invoke(cmd, "--help")
+		if help.code != 0 || !strings.Contains(help.stdout, "wip "+cmd+" "+position) || len(help.calls) != 0 {
+			t.Errorf("help %+v", help)
+		}
+		checkUsageError(t, cmd, "--help=false", "--session-id", id)
+		checkUsageError(t, cmd, "1", "2", "--session-id", id)
+		checkUsageError(t, cmd, "1", "--session-id", "bad")
+		checkUsageError(t, cmd, "1", "--session-id", id, "--session-id", id)
+		checkUsageError(t, cmd, "1")
+	}
+	checkUsageError(t, "step-finish", "1", "--session-id", id)
+	for _, value := range []string{"", "0", "-1", "+1", "1.0", "1e3", "0x1", "1_0", " 1", "9223372036854775808"} {
+		checkUsageError(t, "step-start", "x", "--session-id", id, "--task-id="+value)
+		checkUsageError(t, "step-finish", "--session-id", id, "--outcome=succeeded", "--", value)
+	}
+	for _, name := range []string{"", " \t ", "\u2003", "\xff", "  \x00x", "-", "-test.verbose"} {
+		checkUsageError(t, "step-start", name, "--session-id", id)
+	}
+	for _, value := range []string{"", "failed ", "success", "canceled", "FAILED", "interrupted\x1b"} {
+		checkUsageError(t, "step-finish", "1", "--session-id", id, "--outcome="+value)
+	}
+	checkUsageError(t, "step-start", "x", "--session-id", id, "--task-id=3", "--task-id=4")
+	checkUsageError(t, "step-finish", "1", "--session-id", id, "--outcome=failed", "--outcome=succeeded")
+	task := int64(9223372036854775807)
+	got := invoke("step-start", "--session-id", id, "--task-id=9223372036854775807", "--", "-test.verbose")
+	if got.code != 0 || len(got.calls) != 1 || got.calls[0].Name != "-test.verbose" || got.calls[0].TaskID == nil || *got.calls[0].TaskID != task {
+		t.Errorf("task %+v", got)
+	}
+	checkCall(t, cli.Operation{Command: "step-finish", Method: "step.finish", SessionID: id, StepID: task, Outcome: "failed"}, "step-finish", "9223372036854775807", "--session-id", id, "--outcome", "failed")
+	for _, flag := range []string{"--\x1b[2J", "--session-id=\x1b[2J", "--task-id=\xff", "--bad\nnext", "--bad\u202e"} {
+		bad := invoke("step-start", "x", flag, "--json")
+		if bad.code != 2 || bad.stdout != "" || strings.ContainsAny(bad.stderr, "\x1b\xff\u202e") || strings.Contains(bad.stderr, "\nnext") {
+			t.Errorf("unsafe diagnostic %q", bad.stderr)
+		}
+	}
+}
+
+func TestStepHelpAndFlagNames(t *testing.T) {
+	const id = "51a935b3-1f24-4832-92e4-712ce2504917"
+	for _, cmd := range []string{"step-start", "step-finish"} {
+		if canonical, alternate := invoke(cmd, "--help"), invoke("help", cmd); alternate.code != 0 || canonical.stdout != alternate.stdout || alternate.stderr != "" || len(alternate.calls) != 0 {
+			t.Errorf("%s help: %+v", cmd, alternate)
+		}
+	}
+	for _, name := range []string{"task-id", "session-id"} {
+		checkCall(t, cli.Operation{Command: "step-start", Method: "step.start", SessionID: id, Name: name}, "step-start", name, "--session-id", id)
+		for _, suffix := range [][]string{{}, {"--help"}} {
+			checkUsageError(t, append([]string{"step-start", name, "--session-id=" + id, "--session-id=" + id}, suffix...)...)
+			checkUsageError(t, append([]string{"step-start", name, "-test.verbose", "--session-id=" + id}, suffix...)...)
+		}
+	}
 }

@@ -30,6 +30,10 @@ func execute(op cli.Operation) error {
 	switch op.Command {
 	case "session-status":
 		return sessionStatus(ctx, op)
+	case "step-finish":
+		return stepFinish(ctx, op)
+	case "step-start":
+		return stepStart(ctx, op)
 	case "session-start":
 		return sessionStart(ctx, op)
 	case "server-start":

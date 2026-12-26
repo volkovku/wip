@@ -1,14 +1,14 @@
 # wip — Work in progress
 
-`wip` helps agents resume work without reading the whole plan or the previous conversation. The Linux build starts, inspects and stops a local HTTP JSON-RPC server. The server opens and migrates the [local SQLite store](docs/STACK.md#persistence). Agents can start a session, save the returned UUID and read the original issue and labels after a server restart.
+`wip` helps agents resume work without reading the whole plan or the previous conversation. The Linux build starts, inspects and stops a local HTTP JSON-RPC server. The server opens and migrates the [local SQLite store](docs/STACK.md#persistence). Agents can start a session, save the returned UUID, record named steps and check the last activity time after a server restart.
 
 ## Planned service
 
-The first release will add project and session discovery, progress tracking and a read-only dashboard to the local server.
+The first release will add project and session discovery, plan management and a read-only dashboard to the local server.
 
 Agents will provide the project ID, issue, branch, worktree, progress and check results. `wip` will store these records without contacting supplied URLs, accessing Git, inspecting source files or running checks.
 
-Every session command will leave a [local record](docs/WORKFLOW.md#retrospective-analysis) of its timing, outcome and response size. Inspect the records in the dashboard or with `wip session-history --session-id "$session_id" --commands` to identify repeated queries and failed attempts.
+The current build records successful session and step transitions. In the first release, every session command will leave a [local record](docs/WORKFLOW.md#retrospective-analysis) of its timing, outcome and response size. Inspect the records in the dashboard or with `wip session-history --session-id "$session_id" --commands` to identify repeated queries and failed attempts.
 
 ## Linux build and smoke test
 
@@ -20,7 +20,7 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip session-start --help
 ```
 
-Both help commands exit with code 0 and print usage to stdout. Root help lists seven commands. Help and argument validation work offline without a server or a database.
+Both help commands exit with code 0 and print usage to stdout. Root help lists nine commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status
@@ -56,11 +56,16 @@ session_id=$(wip session-start \
   --branch issue/link-navigation \
   --working-tree /src/ader-links)
 
+step_id=$(wip step-start "Check links" --session-id "$session_id")
+wip step-finish "$step_id" --outcome succeeded --session-id "$session_id"
+
 wip session-status --session-id "$session_id"
 wip session-status --session-id "$session_id" --json
 ```
 
-The text report shows the goal, state, project, branch, worktree and UTC timestamps. JSON also includes the full issue and both identifiers. Use `wip server-stop` to shut down the server for all sessions. Start it again and repeat the status command with the same UUID.
+The text report shows the goal, state, project, branch, worktree and UTC timestamps. The Activity line shows the latest recorded workflow time. JSON also includes the full issue and both identifiers. Use `wip server-stop` to shut down the server for all sessions. Start it again and repeat the status command with the same UUID.
+
+A session can have several open steps. Each start prints a new step ID. Finish it once with `succeeded`, `failed`, `cancelled` or `interrupted`. An open step survives a restart. To retry, start a new step with the same name. The optional `--task-id 3` requires an existing open task 3 in that session. Task creation is planned for [WIP-06](docs/tasks/WIP-06-plan-revisions.md) and [WIP-17](docs/tasks/WIP-17-task-editing.md). See [steps and notes](docs/WORKFLOW.md#steps-and-notes).
 
 Use `--issue ./issue.md` to import a regular UTF-8 file of up to 1 MiB. The CLI reads explicit paths starting with `./`, `../` or `/`. A bare filename is a prompt. HTTP(S) URLs stay references. See [session identity](docs/ARCHITECTURE.md#session-identity) for details.
 

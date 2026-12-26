@@ -180,7 +180,12 @@ func Serve() error {
 	current := record{Endpoint: "http://" + listener.Addr().String() + "/rpc", Credential: rand.Text()}
 	stopping := make(chan struct{})
 	server := &http.Server{
-		Handler:     rpc.Handler(current.Endpoint, current.Credential, func() { close(stopping) }, rpc.SessionMethods{Start: store.StartSession(db), Status: store.SessionStatus(db)}),
+		Handler: rpc.Handler(current.Endpoint, current.Credential, func() { close(stopping) }, rpc.SessionMethods{
+			Start:      store.StartSession(db),
+			Status:     store.SessionStatus(db),
+			StartStep:  store.StartStep(db, time.Now),
+			FinishStep: store.FinishStep(db, time.Now),
+		}),
 		ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second,
 	}
 	defer server.Close()

@@ -12,9 +12,12 @@ import (
 
 func dispatch(ctx context.Context, body []byte, endpoint string, sessions SessionMethods, stopping *atomic.Bool) (response, bool, int) {
 	started := time.Now()
+	if sessions.Now != nil {
+		started = sessions.Now()
+	}
 	reply := response{Version: "2.0", ID: json.RawMessage("null")}
 	if !utf8.Valid(body) || !json.Valid(body) {
-		reply.Error = &Error{-32700, "Parse error"}
+		reply.Error = &Error{CodeParseError, "Parse error"}
 		return reply, false, http.StatusOK
 	}
 	fields := object(body)
@@ -22,7 +25,7 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	var method string
 	if !matchesString(fields["jsonrpc"], "2.0") || len(id) == 0 || !strings.ContainsRune(`"-0123456789`, rune(id[0])) ||
 		json.Unmarshal(fields["method"], &method) != nil || method == "" {
-		reply.Error = &Error{-32600, "Invalid request"}
+		reply.Error = &Error{CodeInvalidRequest, "Invalid request"}
 		return reply, false, http.StatusOK
 	}
 	reply.ID = id
@@ -30,12 +33,12 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	switch method {
 	case "server.state", "server.stop":
 		if params == nil || len(params) != 0 {
-			reply.Error = &Error{-32602, "Invalid params"}
+			reply.Error = &Error{CodeInvalidParams, "Invalid params"}
 			return reply, false, http.StatusOK
 		}
 		if method == "server.stop" {
 			reply.Result = serverStop()
-			if !resultFits(id, reply.Result) {
+			if !ResultFits(id, reply.Result) {
 				return reply, false, http.StatusRequestEntityTooLarge
 			}
 			if !stopping.CompareAndSwap(false, true) {
@@ -45,14 +48,19 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		}
 		reply.Result = serverState(endpoint)
 	case "session.status":
+		reply.status = true
 		reply.Result, reply.Error = sessionStatus(ctx, params, sessions)
+	case "step.finish":
+		reply.Result, reply.Error = stepFinish(ctx, params, sessions.FinishStep, started, id)
+	case "step.start":
+		reply.Result, reply.Error = stepStart(ctx, params, sessions.StartStep, started, id)
 	case "session.start":
 		reply.Result, reply.Error = sessionStart(ctx, params, sessions.Start, started, id)
-		if reply.Result == nil && reply.Error == nil {
-			return reply, false, http.StatusRequestEntityTooLarge
-		}
 	default:
-		reply.Error = &Error{-32601, "Method not found"}
+		reply.Error = &Error{CodeMethodNotFound, "Method not found"}
+	}
+	if reply.Result == nil && reply.Error == nil {
+		return reply, false, http.StatusRequestEntityTooLarge
 	}
 	return reply, false, http.StatusOK
 }

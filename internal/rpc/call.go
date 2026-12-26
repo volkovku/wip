@@ -17,7 +17,14 @@ import (
 	"uuid"
 )
 
-const maxBodyBytes = 8 << 20
+const (
+	maxBodyBytes      = 8 << 20
+	maxLifecycleBytes = 4 << 10
+
+	// A comma, field name and the longest UTC timestamp at microsecond precision.
+	activityAllowance = len(`,"last_activity_at":"2026-01-01T00:00:00.123456Z"`)
+	maxStatusBytes    = maxBodyBytes + activityAllowance
+)
 
 type request struct {
 	Version string          `json:"jsonrpc"`
@@ -27,6 +34,7 @@ type request struct {
 }
 
 type response struct {
+	status  bool
 	Version string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id"`
 	Result  json.RawMessage `json:"result,omitempty"`
@@ -114,8 +122,11 @@ func call(ctx context.Context, endpoint, credential, method string, params any) 
 		return nil, fmt.Errorf("RPC HTTP status %d", resp.StatusCode)
 	}
 	limit := maxBodyBytes
+	if method == "session.status" {
+		limit = maxStatusBytes
+	}
 	if method == "server.state" || method == "server.stop" {
-		limit = 4096
+		limit = maxLifecycleBytes
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit+1)))
 	if err != nil {
@@ -129,6 +140,9 @@ func call(ctx context.Context, endpoint, credential, method string, params any) 
 		return nil, ErrProtocol
 	}
 	if raw := fields["error"]; raw != nil {
+		if len(data) > maxBodyBytes {
+			return nil, ErrProtocol
+		}
 		members := object(raw)
 		var rejection Error
 		if len(members) != 2 || members["code"] == nil || members["message"] == nil ||

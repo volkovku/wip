@@ -90,25 +90,25 @@ func sessionStart(ctx context.Context, fields map[string]json.RawMessage, start 
 		!nonblank(fields["working_tree"], &params.WorkingTree) ||
 		!nonblank(issue["value"], &params.Issue.Value) ||
 		!nonblank(issue["kind"], &params.Issue.Kind) || params.Issue.validate() != nil {
-		return nil, &Error{-32602, "Invalid params"}
+		return nil, &Error{CodeInvalidParams, "Invalid params"}
 	}
 	if !statusFits(params) {
-		return nil, &Error{-32602, "Session status exceeds 8 MiB"}
+		return nil, &Error{CodeInvalidParams, "Session status exceeds 8 MiB"}
 	}
 	if start == nil {
-		return nil, &Error{-32601, "Method not found"}
+		return nil, &Error{CodeMethodNotFound, "Method not found"}
 	}
 	// Every generated UUID has the same encoded width. Measure the actual escaped project before starting a transaction.
 	preview, err := json.Marshal(StartResult{SessionID: uuid.UUID{}.String(), ProjectID: params.ProjectID})
 	if err != nil {
-		return nil, &Error{-32603, "Could not encode session"}
+		return nil, &Error{CodeInternalError, "Could not encode session"}
 	}
-	if !resultFits(id, preview) {
+	if !ResultFits(id, preview) {
 		return nil, nil
 	}
 	result, err := start(ctx, params, started)
 	if err != nil {
-		return nil, &Error{-32603, "Could not store session"}
+		return nil, &Error{CodeInternalError, "Could not store session"}
 	}
 	return result, nil
 }

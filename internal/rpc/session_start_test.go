@@ -115,7 +115,7 @@ func TestSessionStartValidationAndHistory(t *testing.T) {
 		strings.Replace(params, `"main"`, `"main","extra":false`, 1),
 	} {
 		rec := send(invalid)
-		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"code":-32602`) {
+		if rec.Code != 200 || !hasErrorCode(rec.Body.String(), rpc.CodeInvalidParams) {
 			t.Errorf("params %q: %s", invalid, rec.Body.String())
 		}
 	}
@@ -123,7 +123,7 @@ func TestSessionStartValidationAndHistory(t *testing.T) {
 	if _, err := db.Exec(`CREATE TRIGGER reject_event BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'test failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if got := send(params).Body.String(); !strings.Contains(got, `"code":-32603`) {
+	if got := send(params).Body.String(); !hasErrorCode(got, rpc.CodeInternalError) {
 		t.Errorf("event failure: %s", got)
 	}
 	counts(0, 0)

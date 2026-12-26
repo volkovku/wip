@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -66,21 +67,21 @@ func TestRequestValidation(t *testing.T) {
 		body, id string
 		code     int
 	}{
-		{"{", "null", -32700},
-		{stop + " {}", "null", -32700},
-		{"[]", "null", -32600},
-		{"null", "null", -32600},
-		{strings.Replace(stop, "2.0", "1.0", 1), "null", -32600},
-		{strings.Replace(stop, `"id":9,`, "", 1), "null", -32600},
-		{strings.Replace(stop, `"id":9`, `"id":false`, 1), "null", -32600},
-		{strings.Replace(stop, `"id":9`, `"id":null`, 1), "null", -32600},
-		{strings.Replace(stop, `"method":"server.stop"`, `"method":true`, 1), "null", -32600},
-		{strings.Replace(stop, `"method":"server.stop"`, `"method":"server.state","method":"server.stop"`, 1), "null", -32600},
-		{strings.Replace(stop, "server.stop", "unknown", 1), "9", -32601},
-		{strings.Replace(stop, `,"params":{}`, "", 1), "9", -32602},
-		{strings.Replace(stop, "{}", "[]", 1), "9", -32602},
-		{strings.Replace(stop, "{}", "null", 1), "9", -32602},
-		{strings.Replace(stop, "{}", `{"extra":true}`, 1), "9", -32602},
+		{"{", "null", rpc.CodeParseError},
+		{stop + " {}", "null", rpc.CodeParseError},
+		{"[]", "null", rpc.CodeInvalidRequest},
+		{"null", "null", rpc.CodeInvalidRequest},
+		{strings.Replace(stop, "2.0", "1.0", 1), "null", rpc.CodeInvalidRequest},
+		{strings.Replace(stop, `"id":9,`, "", 1), "null", rpc.CodeInvalidRequest},
+		{strings.Replace(stop, `"id":9`, `"id":false`, 1), "null", rpc.CodeInvalidRequest},
+		{strings.Replace(stop, `"id":9`, `"id":null`, 1), "null", rpc.CodeInvalidRequest},
+		{strings.Replace(stop, `"method":"server.stop"`, `"method":true`, 1), "null", rpc.CodeInvalidRequest},
+		{strings.Replace(stop, `"method":"server.stop"`, `"method":"server.state","method":"server.stop"`, 1), "null", rpc.CodeInvalidRequest},
+		{strings.Replace(stop, "server.stop", "unknown", 1), "9", rpc.CodeMethodNotFound},
+		{strings.Replace(stop, `,"params":{}`, "", 1), "9", rpc.CodeInvalidParams},
+		{strings.Replace(stop, "{}", "[]", 1), "9", rpc.CodeInvalidParams},
+		{strings.Replace(stop, "{}", "null", 1), "9", rpc.CodeInvalidParams},
+		{strings.Replace(stop, "{}", `{"extra":true}`, 1), "9", rpc.CodeInvalidParams},
 	} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, signed(tc.body))
@@ -128,13 +129,13 @@ func TestClientReplies(t *testing.T) {
 		{"numeric version", `{"jsonrpc":2.0,"id":%s,"result":{"state":"stopped","endpoint":null}}`, "protocol"},
 		{"escaped strings", `{"jsonrpc":"\u0032.0","id":%s,"result":{"state":"stopped","endpoint":null}}`, "success"},
 		{"wrong version", `{"jsonrpc":"1.0","id":%s,"result":{"state":"stopped","endpoint":null}}`, "protocol"},
-		{"both", `{"jsonrpc":"2.0","id":%s,"result":{"state":"stopped","endpoint":null},"error":{"code":-32602,"message":"invalid"}}`, "protocol"},
+		{"both", `{"jsonrpc":"2.0","id":%s,"result":{"state":"stopped","endpoint":null},"error":{"code":` + strconv.Itoa(rpc.CodeInvalidParams) + `,"message":"invalid"}}`, "protocol"},
 		{"neither", `{"jsonrpc":"2.0","id":%s}`, "protocol"},
 		{"null result", `{"jsonrpc":"2.0","id":%s,"result":null}`, "protocol"},
 		{"missing endpoint", `{"jsonrpc":"2.0","id":%s,"result":{"state":"stopped"}}`, "protocol"},
 		{"malformed", "{", "protocol"},
 		{"trailing", `{"jsonrpc":"2.0","id":%s,"result":{"state":"stopped","endpoint":null}} {}`, "protocol"},
-		{"server error", `{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"invalid"}}`, "server"},
+		{"server error", `{"jsonrpc":"2.0","id":%s,"error":{"code":` + strconv.Itoa(rpc.CodeInvalidParams) + `,"message":"invalid"}}`, "server"},
 		{"redirect", "", "transport"},
 		{"lost reply", "", "transport"},
 		{"success", `{"jsonrpc":"2.0","id":%s,"result":{"state":"stopped","endpoint":null}}`, "success"},
@@ -179,7 +180,7 @@ func TestClientReplies(t *testing.T) {
 				got = "success"
 			case errors.Is(err, rpc.ErrProtocol):
 				got = "protocol"
-			case errors.As(err, &rejection) && rejection.Code == -32602:
+			case errors.As(err, &rejection) && rejection.Code == rpc.CodeInvalidParams:
 				got = "server"
 			}
 			if got != tc.want || calls.Load() != 1 {

@@ -40,7 +40,7 @@ func Open(ctx context.Context) (*sql.DB, error) {
 
 	// Apply connection-local settings to every connection the pool opens.
 	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(dir, "wip.db"))}
-	uri.RawQuery = "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=recursive_triggers(1)"
+	uri.RawQuery = "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=recursive_triggers(1)&_txlock=immediate"
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, err

@@ -1,0 +1,37 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/volkovku/wip/internal/rpc"
+)
+
+func FinishStep(db *sql.DB, now func() time.Time) rpc.StepFinisher {
+	return func(ctx context.Context, params rpc.StepFinishParams, started time.Time, id json.RawMessage) (json.RawMessage, error) {
+		return transition(ctx, db, now, started, id, params.SessionID, "step-finish", "step-finished", func(tx *sql.Tx, step *rpc.StepIdentity, at int64) (any, error) {
+			step.StepID = params.StepID
+			observed := params.Outcome == "interrupted"
+			err := tx.QueryRowContext(ctx, `UPDATE steps SET finished_at=?,outcome=?,finish_observed=?
+ WHERE session_id=? AND step_id=? AND finished_at IS NULL RETURNING task_id`, at, params.Outcome, observed, step.SessionID, step.StepID).Scan(&step.TaskID)
+			if errors.Is(err, sql.ErrNoRows) {
+				var exists bool
+				err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM steps WHERE session_id=? AND step_id=?)", step.SessionID, step.StepID).Scan(&exists)
+				if err != nil {
+					return nil, err
+				}
+				if exists {
+					return nil, rpc.ErrStepFinished
+				}
+				return nil, rpc.ErrStepNotFound
+			}
+			if err != nil {
+				return nil, err
+			}
+			return rpc.StepFinishResult{StepIdentity: *step, FinishedAt: time.UnixMicro(at).UTC().Format(time.RFC3339Nano), Outcome: params.Outcome, FinishObserved: observed}, nil
+		})
+	}
+}

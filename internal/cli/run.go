@@ -3,14 +3,21 @@ package cli
 import (
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+	"unicode"
 	"uuid"
 
 	"github.com/spf13/cobra"
+	"github.com/volkovku/wip/internal/rpc"
 )
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
+	StepID      int64
+	Outcome     string
+	Name        string
+	TaskID      *int64
 	Command     string
 	Method      string
 	JSON        bool
@@ -22,7 +29,7 @@ type Operation struct {
 }
 
 const usage = `Usage:
-  {{.CommandPath}}{{if .HasAvailableSubCommands}} <command>{{end}} [flags]
+  {{if .HasAvailableSubCommands}}{{.CommandPath}} <command> [flags]{{else}}{{.UseLine}}{{end}}
 {{if .HasAvailableSubCommands}}
 Available Commands:{{range .Commands}}{{if .IsAvailableCommand}}
   {{rpad .Name .NamePadding}} {{.Short}}{{end}}{{end}}
@@ -62,9 +69,32 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 	})
 	validateFlags := func(cmd *cobra.Command) error {
 		// pflag silently skips -test.*. Reject it as a flag but preserve it as a value.
+		step := cmd.Name() == "step-start" || cmd.Name() == "step-finish"
+		seen := map[string]bool{}
 		for i := 1; i < len(args); i++ {
+			if args[i] == "--" {
+				break
+			}
+			if args[i] == "-" && step {
+				return fmt.Errorf("use -- before a step name beginning with a dash")
+			}
 			if strings.HasPrefix(args[i], "-test.") {
 				return fmt.Errorf("unknown flag %q", args[i])
+			}
+			if step {
+				name, _, _ := strings.Cut(args[i], "=")
+				if name == "-h" {
+					name = "--help"
+				}
+				if seen[name] {
+					return fmt.Errorf("specify each flag only once")
+				}
+				if strings.HasPrefix(name, "--") {
+					seen[name] = true
+				}
+			}
+			if !strings.HasPrefix(args[i], "--") {
+				continue
 			}
 			if flag := cmd.Flags().Lookup(strings.TrimPrefix(args[i], "--")); flag != nil && flag.NoOptDefVal == "" {
 				i++
@@ -157,24 +187,73 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		return nil
 	}
 
+	step := &Operation{}
+	open := command("step-start", "step.start", "Start a named step", step)
+	open.Use = "step-start <name>"
+	open.Flags().StringVar(&step.SessionID, "session-id", "", "Session UUID")
+	open.Flags().String("task-id", "", "Open task ID in the selected session")
+	stepArgs := func(cmd *cobra.Command, args []string) error {
+		if err := validateFlags(cmd); err != nil {
+			return err
+		}
+		help, _ := cmd.Flags().GetBool("help")
+		if len(args) > 1 || len(args) == 0 && !help && cmd != target {
+			return fmt.Errorf("expected one positional argument")
+		}
+		return nil
+	}
+	open.Args = stepArgs
+	open.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if err := validateSessionID(step.SessionID); err != nil {
+			return err
+		}
+		if !rpc.ValidStepName(args[0]) {
+			return fmt.Errorf("step name must be nonblank UTF-8")
+		}
+		step.Name = args[0]
+		if cmd.Flags().Changed("task-id") {
+			raw, _ := cmd.Flags().GetString("task-id")
+			id, err := positiveID(raw)
+			if err != nil {
+				return fmt.Errorf("--task-id must be a positive decimal integer")
+			}
+			step.TaskID = &id
+		}
+		return nil
+	}
+	closeStep := &Operation{}
+	finish := command("step-finish", "step.finish", "Finish an open step", closeStep)
+	finish.Use = "step-finish <step_id>"
+	finish.Flags().StringVar(&closeStep.SessionID, "session-id", "", "Session UUID")
+	finish.Flags().StringVar(&closeStep.Outcome, "outcome", "", "Outcome (succeeded, failed, cancelled or interrupted)")
+	finish.Args = stepArgs
+	finish.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if err := validateSessionID(closeStep.SessionID); err != nil {
+			return err
+		}
+		id, err := positiveID(args[0])
+		if err != nil {
+			return err
+		}
+		closeStep.StepID = id
+		if !rpc.ValidOutcome(closeStep.Outcome) {
+			return fmt.Errorf("--outcome must be succeeded, failed, cancelled or interrupted")
+		}
+		return nil
+	}
+
 	status := &Operation{}
 	show := command("session-status", "session.status", "Show session status", status)
 	show.Flags().StringVar(&status.SessionID, "session-id", "", "Session UUID")
 	show.PreRunE = func(cmd *cobra.Command, args []string) error {
-		if strings.TrimSpace(status.SessionID) == "" {
-			return fmt.Errorf("--session-id is required and cannot be blank")
-		}
-		if _, err := uuid.Parse(status.SessionID); err != nil {
-			return fmt.Errorf("--session-id must be a UUID")
-		}
-		return nil
+		return validateSessionID(status.SessionID)
 	}
 
 	// Validate the command before Cobra registers its internal completion endpoints.
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		root.InitDefaultHelpCmd()
 		if _, _, err := root.Find(args[:1]); err != nil {
-			fmt.Fprintf(diagnostics, "wip: %v\nRun wip --help for usage.\n", err)
+			fmt.Fprintf(diagnostics, "wip: %s\nRun wip --help for usage.\n", TerminalText(err.Error()))
 			return 2
 		}
 	}
@@ -198,9 +277,41 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 	if cmd == nil || cmd.Name() == "help" {
 		cmd = root
 	}
-	fmt.Fprintf(diagnostics, "%s: %v\n", cmd.CommandPath(), err)
+	fmt.Fprintf(diagnostics, "%s: %s\n", cmd.CommandPath(), TerminalText(err.Error()))
 	if code == 2 {
 		fmt.Fprintf(diagnostics, "Run %s --help for usage.\n", cmd.CommandPath())
 	}
 	return code
+}
+
+func validateSessionID(id string) error {
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("--session-id is required and cannot be blank")
+	}
+	if _, err := uuid.Parse(id); err != nil {
+		return fmt.Errorf("--session-id must be a UUID")
+	}
+	return nil
+}
+
+func positiveID(value string) (int64, error) {
+	id, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || id <= 0 || strings.HasPrefix(value, "+") {
+		return 0, fmt.Errorf("step ID must be a positive decimal integer")
+	}
+	return id, nil
+}
+
+// TerminalText escapes control and formatting characters in untrusted terminal output.
+func TerminalText(s string) string {
+	var text strings.Builder
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			quoted := strconv.QuoteRune(r)
+			text.WriteString(quoted[1 : len(quoted)-1])
+		} else {
+			text.WriteRune(r)
+		}
+	}
+	return text.String()
 }

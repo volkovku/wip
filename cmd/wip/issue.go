@@ -20,19 +20,19 @@ func issueInput(input string) (rpc.Issue, error) {
 	}
 	file, err := os.OpenFile(input, os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
-		return rpc.Issue{}, fmt.Errorf("open issue file: %s", terminalText(err.Error()))
+		return rpc.Issue{}, fmt.Errorf("open issue file: %s", err)
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return rpc.Issue{}, fmt.Errorf("inspect issue file: %s", terminalText(err.Error()))
+		return rpc.Issue{}, fmt.Errorf("inspect issue file: %s", err)
 	}
 	if !info.Mode().IsRegular() {
 		return rpc.Issue{}, errors.New("issue file must be a regular file")
 	}
 	data, err := io.ReadAll(io.LimitReader(file, rpc.MaxIssueBytes+1))
 	if err != nil {
-		return rpc.Issue{}, fmt.Errorf("read issue file: %s", terminalText(err.Error()))
+		return rpc.Issue{}, fmt.Errorf("read issue file: %s", err)
 	}
 	if len(data) > rpc.MaxIssueBytes {
 		return rpc.Issue{}, errors.New("issue file exceeds 1 MiB")

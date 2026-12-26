@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/volkovku/wip/internal/cli"
 	"github.com/volkovku/wip/internal/rpc"
@@ -19,7 +17,7 @@ func sessionStatus(ctx context.Context, op cli.Operation) error {
 	status, err := bootstrap.SessionStatus(ctx, op.SessionID)
 	if err != nil {
 		var rejection *rpc.Error
-		if errors.As(err, &rejection) && rejection.Code == -32001 {
+		if errors.As(err, &rejection) && rejection.Code == rpc.CodeSessionNotFound {
 			return errors.New("session not found. Check --session-id")
 		}
 		return err
@@ -28,28 +26,16 @@ func sessionStatus(ctx context.Context, op cli.Operation) error {
 		return json.NewEncoder(os.Stdout).Encode(status)
 	}
 	var text strings.Builder
-	fmt.Fprintln(&text, terminalText(status.Goal))
+	fmt.Fprintln(&text, cli.TerminalText(status.Goal))
 	fmt.Fprintln(&text, "State   ", status.State)
-	fmt.Fprintln(&text, "Project ", terminalText(status.ProjectID))
-	fmt.Fprintln(&text, "Branch  ", terminalText(status.Branch))
-	fmt.Fprintln(&text, "Tree    ", terminalText(status.WorkingTree))
+	fmt.Fprintln(&text, "Project ", cli.TerminalText(status.ProjectID))
+	fmt.Fprintln(&text, "Branch  ", cli.TerminalText(status.Branch))
+	fmt.Fprintln(&text, "Tree    ", cli.TerminalText(status.WorkingTree))
 	fmt.Fprintln(&text, "Started ", status.StartedAt)
+	fmt.Fprintln(&text, "Activity", status.LastActivityAt)
 	if status.FinishedAt != nil {
 		fmt.Fprintln(&text, "Finished", *status.FinishedAt)
 	}
 	_, err = fmt.Fprint(os.Stdout, text.String())
 	return err
-}
-
-func terminalText(s string) string {
-	var text strings.Builder
-	for _, r := range s {
-		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
-			quoted := strconv.QuoteRune(r)
-			text.WriteString(quoted[1 : len(quoted)-1])
-		} else {
-			text.WriteRune(r)
-		}
-	}
-	return text.String()
 }
