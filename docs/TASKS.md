@@ -2,7 +2,7 @@
 
 Build a local Go application that lets an agent resume a session and a person follow it in a browser. See the [architecture](ARCHITECTURE.md) for client and server responsibilities, the [technology stack](STACK.md) for library choices and the [workflow](WORKFLOW.md) for examples.
 
-Work in the order shown. Task IDs stay fixed when new work is inserted. Open a task for its acceptance criteria and mark it complete here after verification. See [discovery](WORKFLOW.md#finding-a-session) and [session commands](WORKFLOW.md#session-commands) for CLI syntax and JSON-RPC methods.
+Work in the order shown. Task IDs stay fixed when new work is inserted. Open a task for its acceptance criteria and mark it complete here after verification. Each command appears under the task that introduces it. See the [command reference](WORKFLOW.md#command-names) for CLI syntax and JSON-RPC methods.
 
 ## 1. Start a session and find it again
 
@@ -11,7 +11,8 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
 - [ ] [WIP-03 — Start, inspect and stop the local JSON-RPC server](tasks/WIP-03-local-service.md)
   - `server-start`, `server-state`, `server-stop`
 - [ ] [WIP-04 — Store a session with agent-supplied metadata](tasks/WIP-04-projects-and-sessions.md)
-  - `start-session`, `session-status`
+  - `session-start`, `session-status`
+- [ ] [WIP-22 — Track every session command for retrospective analysis](tasks/WIP-22-command-tracking.md)
 - [ ] [WIP-16 — Find projects and sessions](tasks/WIP-16-session-discovery.md)
   - `project-list`, `session-list`
 
@@ -20,7 +21,7 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
 - [ ] [WIP-05 — Record steps and transitions](tasks/WIP-05-step-tracking.md)
   - `step-start`, `step-finish`
 - [ ] [WIP-06 — Store revisioned plans](tasks/WIP-06-plan-revisions.md)
-  - `plan import`, `plan export`, `preview`
+  - `plan-import`, `plan-export`, `plan-preview`
 - [ ] [WIP-17 — Edit individual tasks and their order](tasks/WIP-17-task-editing.md)
   - `task-add`, `task-edit`, `task-delete`, `task-move`
 - [ ] [WIP-18 — Manage task dependencies](tasks/WIP-18-task-dependencies.md)
@@ -29,25 +30,25 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
   - `requirement-add`, `requirement-edit`, `requirement-delete`, `requirement-list`
   - `criterion-add`, `criterion-edit`, `criterion-delete`, `criterion-list`
 - [ ] [WIP-07 — Bind approval to the plan](tasks/WIP-07-plan-approval.md)
-  - `approve`, `plan-reject`
+  - `plan-approve`, `plan-reject`
 - [ ] [WIP-08 — Implement agent queries](tasks/WIP-08-agent-queries.md)
-  - `list`, `show`, `next`
+  - `task-list`, `task-show`, `session-next`
 - [ ] [WIP-09 — Show progress in a local browser](tasks/WIP-09-web-dashboard.md)
 
 ## 3. Finish work with evidence
 
 - [ ] [WIP-10 — Claim, hand off and resume tasks](tasks/WIP-10-task-handoff.md)
-  - `start`, `task-block`, `task-unblock`, `handoff`, `history`
+  - `task-start`, `task-block`, `task-unblock`, `task-handoff`, `session-history`
 - [ ] [WIP-20 — Pause and resume a session](tasks/WIP-20-session-pause.md)
   - `session-pause`, `session-resume`
 - [ ] [WIP-21 — Record comments and decisions](tasks/WIP-21-comments-and-decisions.md)
   - `comment-add`, `decision-add`
 - [ ] [WIP-11 — Store check results reported by agents](tasks/WIP-11-check-reports.md)
-  - `check`, `verify`
+  - `task-check`, `session-verify`
 - [ ] [WIP-12 — Complete a task atomically](tasks/WIP-12-task-completion.md)
-  - `done`
+  - `task-done`
 - [ ] [WIP-13 — Record final reports and close the session](tasks/WIP-13-session-review.md)
-  - `review`, `finish`
+  - `session-review`, `session-finish`
 
 ## 4. Validate the first release
 

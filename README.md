@@ -4,22 +4,24 @@
 
 Agents provide the project ID, issue, branch, worktree, progress and check results. `wip` stores these records without contacting supplied URLs, accessing Git, inspecting source files or running checks.
 
+Every session command leaves a [local record](docs/WORKFLOW.md#retrospective-analysis) of its timing, outcome and response size. Inspect the records in the dashboard or with `wip session-history --session-id "$session_id" --commands` to identify repeated queries and failed attempts.
+
 ## Planned CLI
 
-Start the server once per machine. Pass the same `--project-id` for all sessions of a project, even across branches and worktrees. The worktree directory can be absent.
+Commands follow the [`wip <resource>-<action>` convention](docs/WORKFLOW.md#command-names). Start the server once per machine. Pass the same `--project-id` for all sessions of a project, even across branches and worktrees. The worktree directory can be absent.
 
 ```sh
 wip server-start
 wip server-state
 
-session_id=$(wip start-session \
+session_id=$(wip session-start \
   --project-id ader \
   --issue "Preserve link selection across resize" \
   --branch issue/link-navigation \
   --working-tree /src/ader-links)
 
 wip session-status --session-id "$session_id"
-wip next --session-id "$session_id"
+wip session-next --session-id "$session_id"
 ```
 
 Use `wip server-stop` to shut down the server for all sessions. The same session IDs work after restart.
@@ -28,7 +30,7 @@ See the [architecture](docs/ARCHITECTURE.md), [technology stack](docs/STACK.md),
 
 ## Original proposal
 
-The historical examples below use the provisional command name `work`. See the [current command table](docs/WORKFLOW.md#session-commands) for the planned interface.
+The historical examples below use the provisional command name `work`. See the [current command reference](docs/WORKFLOW.md#command-names) for the planned interface.
 
 ### Why this might help
 

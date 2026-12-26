@@ -1,6 +1,6 @@
 # WIP-06 — Store revisioned plans
 
-Define and document a small Markdown import format for the goal, shared constraints, tasks, examples, acceptance criteria and checks. Parse imports with Goldmark. Export Markdown and render a full HTML preview with `html/template` from the saved SQLite revision.
+Define and document a small Markdown import format for the goal, shared constraints, tasks, examples, acceptance criteria and checks. Parse `plan-import` input with Goldmark. Read the same saved SQLite revision for `plan-export` (Markdown) and `plan-preview` (HTML rendered with `html/template`).
 
 ## Acceptance criteria
 

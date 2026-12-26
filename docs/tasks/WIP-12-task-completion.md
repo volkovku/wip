@@ -1,6 +1,6 @@
 # WIP-12 — Complete a task atomically
 
-Implement `done <id>` against the approved criteria and stored agent reports. Update the task, finish the active step and append history in one transaction.
+Implement `task-done <id>` against the approved criteria and stored agent reports. Update the task, finish the active step and append history in one transaction.
 
 ## Acceptance criteria
 

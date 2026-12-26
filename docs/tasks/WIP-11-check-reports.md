@@ -1,6 +1,6 @@
 # WIP-11 — Store check results reported by agents
 
-Store `check <id> <report>` and `verify <report>` through `task.check` and `session.verify`. Record the reporter, check name, outcome, plan revision, scope and step timestamps. Accept optional source identifiers, notes and evidence references as supplied.
+Store `task-check <id> <report>` and `session-verify <report>` through `task.check` and `session.verify`. Record the reporter, check name, outcome, plan revision, scope and step timestamps. Accept optional source identifiers, notes and evidence references as supplied.
 
 ## Acceptance criteria
 

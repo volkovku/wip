@@ -1,6 +1,6 @@
 # WIP-13 — Record final reports and close the session
 
-Use final check reports from `verify`, record findings and corrections through `review <report>` and close the session with `finish`. Integrate these states into `next`, the dashboard and history.
+Use final check reports from `session-verify`, record findings and corrections through `session-review <report>` and close the session with `session-finish`. Integrate these states into `session-next`, the dashboard and history.
 
 ## Acceptance criteria
 

@@ -4,6 +4,14 @@
 
 This document defines the first release behavior for the [implementation tasks](TASKS.md). See the [architecture](ARCHITECTURE.md) for the JSON-RPC contract, the [technology stack](STACK.md) for implementation choices and the [original proposal](../README.md#original-proposal) for background.
 
+## Command names
+
+Use `wip <resource>-<action>` with a singular resource name. For example, `session-start` creates a session, `task-start` claims a task and `step-start` opens a named step. Use `session-next` to ask what to do next, since the answer can be a plan decision, a task or a final review.
+
+The CLI starts the server locally with `server-start` and checks readiness with `server.state`. Every other command maps to a `<resource>.<action>` JSON-RPC method. For example, `task-show` calls `task.show`.
+
+See the [server lifecycle](ARCHITECTURE.md#server-lifecycle), [discovery commands](#finding-a-session), [session creation example](#agent-workflow) and [commands for an existing session](#session-commands).
+
 ## Local operation
 
 Start the local server with `wip server-start`. Run `wip server-state` to see its state and live JSON-RPC endpoint. All project and session operations require this server. The CLI reports a connection error if the server is unavailable.
@@ -29,6 +37,7 @@ SQLite is authoritative for plans, progress, decisions, checks and history. Mark
 | Task | A unit of planned work. Its stable ID is unique within the session. Display order is independent of identity. |
 | Step | One attempt at an activity such as planning, approval, implementation, verification, review or handoff. It belongs to a session and optionally to a task. |
 | Event | A timestamped record of a transition, with its actor and affected IDs. Append it in the same transaction as the change. |
+| Invocation | One attempt to run a session command. Repeated reads and retries each have their own invocation ID, even when no workflow event occurs. |
 
 Record `started_at` and `finished_at` for sessions and every step. Store UTC instants and expose RFC 3339 timestamps in the CLI and API. Display dates and times with a time zone in the browser. Only open records can have a null finish time. An instantaneous action can start and finish at the same instant.
 
@@ -55,28 +64,28 @@ Use the distinction in [Taskledger](https://pypi.org/project/taskledger/) betwee
 Start a session with the required `--project-id`, issue, branch name and worktree label. The server stores the supplied project ID and returns a fresh session UUID. Subsequent commands use `--session-id` alone to select the session and its project.
 
 ```sh
-session_id=$(wip start-session \
+session_id=$(wip session-start \
   --project-id ader \
   --issue "Preserve link selection across resize" \
   --branch issue/link-navigation \
   --working-tree /src/ader-links)
 
 wip session-status --session-id "$session_id"
-wip plan import --session-id "$session_id" currentwork.md
-wip preview --session-id "$session_id"
+wip plan-import --session-id "$session_id" currentwork.md
+wip plan-preview --session-id "$session_id"
 ```
 
 The `--issue` flag also accepts a URL such as `https://example.org/issues/42` or an explicit file such as `./issue.md`. A URL stays a reference. For explicit issue files and plan imports, the CLI sends the file contents to the server. See [session identity](ARCHITECTURE.md#session-identity) for input handling.
 
-The owner reviews the preview and approves its exact revision with `wip approve --session-id "$session_id" --revision 1`. After two tasks are complete, a fresh agent receives only the session ID.
+The owner reviews the preview and approves its exact revision with `wip plan-approve --session-id "$session_id" --revision 1`. After two tasks are complete, a fresh agent receives only the session ID.
 
 ```text
-$ wip next --session-id "$session_id"
+$ wip session-next --session-id "$session_id"
 Link navigation · 2/5 tasks complete
 Agent · Start #3 Preserve link selection across resize
-Details available via wip show 3 --session-id 51a935b3-1f24-4832-92e4-712ce2504917
+Details available via wip task-show 3 --session-id 51a935b3-1f24-4832-92e4-712ce2504917
 
-$ wip show 3 --session-id "$session_id"
+$ wip task-show 3 --session-id "$session_id"
 #3 Preserve link selection across resize
 Select the second of two links with the same target.
 Resize the terminal. If the occurrence stays visible, recompute its position.
@@ -95,11 +104,11 @@ Every command below requires `--session-id <session_id>`. The CLI passes this va
 | `session-status` | `session.status` | Goal, stage, progress, blockers and latest reported results |
 | `session-pause [--reason <text>]` | `session.pause` | Pause work and retain the current task, claims and open steps |
 | `session-resume` | `session.resume` | Continue the same session and preserve existing blockers |
-| `next` | `session.next` | One action, who can take it and why, or an explicit blocked or complete result |
-| `history [task-id]` | `session.history` | Session or task timeline with references to detailed evidence |
-| `verify <report>` | `session.verify` | Store the agent's final check results for the session |
-| `review <report>` | `session.review` | Record a review decision and associated findings |
-| `finish` | `session.finish` | Recheck completion conditions and close the session |
+| `session-next` | `session.next` | One action, who can take it and why, or an explicit blocked or complete result |
+| `session-history [<task_id>] [--commands]` | `session.history` | Workflow events by default. Use `--commands` for the [invocation log and summary](#retrospective-analysis) |
+| `session-verify <report>` | `session.verify` | Store the agent's final check results for the session |
+| `session-review <report>` | `session.review` | Record a review decision and associated findings |
+| `session-finish` | `session.finish` | Recheck completion conditions and close the session |
 
 While paused, allow reads and reports about ongoing work. Reject starting tasks or steps and completing tasks or the session. A finished session cannot be resumed.
 
@@ -107,13 +116,13 @@ While paused, allow reads and reports about ongoing work. Reject starting tasks 
 
 | CLI command | JSON-RPC method | Result |
 | --- | --- | --- |
-| `plan import <file>` | `plan.import` | Import a new plan revision |
-| `plan export` | `plan.export` | Render the stored revision as Markdown |
-| `preview` | `plan.preview` | Full plan with its revision and approval state |
-| `approve --revision <n>` | `plan.approve` | Record approval of the previewed revision |
+| `plan-import <file>` | `plan.import` | Import a new plan revision |
+| `plan-export` | `plan.export` | Render the stored revision as Markdown |
+| `plan-preview` | `plan.preview` | Full plan with its revision and approval state |
+| `plan-approve --revision <n>` | `plan.approve` | Record approval of the previewed revision |
 | `plan-reject --revision <n> --reason <text>` | `plan.reject` | Record the rejection and requested changes against that revision |
 
-Reject stale approval or rejection requests. After rejection, `next` requests corrections. The reason remains attached to the rejected revision in history. A revised plan needs a fresh decision.
+Reject stale approval or rejection requests. After rejection, `session-next` requests corrections. The reason remains attached to the rejected revision in history. A revised plan needs a fresh decision.
 
 ### Task editing and dependencies
 
@@ -142,20 +151,20 @@ Reject cycles, self-dependencies and references to missing tasks. Remove depende
 | `criterion-delete <id>` | `criterion.delete` | Remove a criterion from the current plan |
 | `criterion-list 3` | `criterion.list` | List task 3's acceptance criteria |
 
-Requirement and criterion IDs are stable within the session. A change to task definitions, order, dependencies, requirements or criteria creates a new plan revision. Preview, export and `show` read that same revision.
+Requirement and criterion IDs are stable within the session. A change to task definitions, order, dependencies, requirements or criteria creates a new plan revision. `plan-preview`, `plan-export` and `task-show` read that same revision.
 
 ### Task progress
 
 | CLI command | JSON-RPC method | Result |
 | --- | --- | --- |
-| `list` | `task.list` | One line per task with its stable ID, status and summary |
-| `show 3` | `task.show` | Task, relevant shared requirements, examples, acceptance criteria, required checks and latest handoff |
-| `start 3` | `task.start` | Claim the task and open an implementation step |
+| `task-list` | `task.list` | One line per task with its stable ID, status and summary |
+| `task-show 3` | `task.show` | Task, relevant shared requirements, examples, acceptance criteria, required checks and latest handoff |
+| `task-start 3` | `task.start` | Claim the task and open an implementation step |
 | `task-block 3 --reason <text>` | `task.block` | Record a manual blocker and its reason |
 | `task-unblock 3` | `task.unblock` | Clear the manual block while preserving dependencies and the previous task state |
-| `check 3 <report>` | `task.check` | Store an agent's check result for task 3 |
-| `done 3` | `task.done` | Check required reports in storage and close the task atomically |
-| `handoff 3 <report>` | `task.handoff` | Record progress, decisions, remaining work and uncertainties for the next worker |
+| `task-check 3 <report>` | `task.check` | Store an agent's check result for task 3 |
+| `task-done 3` | `task.done` | Check required reports in storage and close the task atomically |
+| `task-handoff 3 <report>` | `task.handoff` | Record progress, decisions, remaining work and uncertainties for the next worker |
 
 ### Steps and notes
 
@@ -174,33 +183,50 @@ For `<report>`, pass one JSON object as a quoted argument or use `-` to read it 
 
 | Command | Required fields |
 | --- | --- |
-| `check`, `verify` | `reporter`, `revision`, `name`, `outcome` (passed, failed or invalidated), `started_at`, `finished_at` |
-| `handoff` | `reporter` and arrays of strings for `done`, `remaining`, `decisions`, `uncertainties` |
-| `review` | `reporter`, `revision`, `decision` (approved or changes_requested) and a `findings` array of strings |
+| `task-check`, `session-verify` | `reporter`, `revision`, `name`, `outcome` (passed, failed or invalidated), `started_at`, `finished_at` |
+| `task-handoff` | `reporter` and arrays of strings for `done`, `remaining`, `decisions`, `uncertainties` |
+| `session-review` | `reporter`, `revision`, `decision` (approved or changes_requested) and a `findings` array of strings |
 
 ```sh
-wip review --session-id "$session_id" \
+wip session-review --session-id "$session_id" \
   '{"reporter":"reviewer","revision":2,"decision":"changes_requested","findings":["Cover the resize case."]}'
 ```
 
 ## Decisions and evidence
 
-Evaluate `next` using only stored records. Return the same decision until those records change. Use this order.
+Evaluate `session-next` using only stored records. Return the same decision until those records change. Use this order.
 
 1. Report a finished session or recommend `session-resume` for a paused one. Otherwise request a missing plan, corrections to a rejected plan or approval of a pending revision.
 2. Resume eligible active work or a handoff, including a failed or missing check. Otherwise choose the first eligible task in plan order. If none can proceed, explain unresolved questions, manual blockers and unmet prerequisites.
 3. When all tasks are closed, request outstanding session checks, then the required review. Route unresolved findings back to corrective work.
-4. Recommend `finish` when the stored plan approval, final check reports and required review satisfy the recorded criteria. Preserve the final reports with the completed session.
+4. Recommend `session-finish` when the stored plan approval, final check reports and required review satisfy the recorded criteria. Preserve the final reports with the completed session.
 
 Bind approval to the plan's requirements, task definitions and acceptance criteria. Changing those requires a new approval. Updating progress leaves the approval intact.
 
-Agents run checks outside `wip`. The `check` and `verify` commands accept reports. Store the check name, outcome, reporter, relevant task or session, plan revision and step times. Preserve any supplied source revision, digest or evidence reference as metadata. Commands and references in a report are inert text.
+Agents run checks outside `wip`. The `task-check` and `session-verify` commands accept reports. Store the check name, outcome, reporter, relevant task or session, plan revision and step times. Preserve any supplied source revision, digest or evidence reference as metadata. Commands and references in a report are inert text.
 
 - Use the latest report for each required check on the applicable plan revision. A missing, failed or explicitly invalidated report leaves that check pending.
 - Keep all previous reports in history, including reports that an agent has superseded.
 
 Only an agent can report an external source change. An edit outside `wip` alone never changes a session's status.
 
+## Retrospective analysis
+
+Track every command within a session automatically, starting with the successful `session-start`. Include reads, rejected attempts, errors, retries and commands issued while paused or after completion. Keep the [invocation log](ARCHITECTURE.md#command-tracking) available across restarts. Recording a call never advances work, changes approval or influences `session-next`.
+
+```sh
+wip session-history --session-id "$session_id" --commands
+wip session-history 3 --session-id "$session_id" --commands --json
+```
+
+With `--commands` (`params.commands=true`), return the ordered calls and a summary for the selected session or task. Show counts by command and outcome, total server processing time and response bytes. Keep client validation times separate and omit unknown values from sums. Use the timeline to see how many queries preceded a task start, where completion failed and how often agents requested the full plan via `plan-preview` or `plan-export`.
+
+Return only calls with an invocation ID earlier than the current query. Keep earlier retrospective queries and activity after session completion visible in the log but separate from work totals.
+
+A successful `task-check` can record a failed check. Use linked workflow events and step times alongside the call data to assess progress. Processing time and response size alone cannot establish how much effort the agent spent.
+
 ## Human workflow
 
 The dashboard lists projects and sessions, including completed sessions. A session page shows the current action, owner, blockers, task progress, plan revision and latest agent reports. Expand a task to inspect its criteria, attempts, timestamps, failures and review findings. Refresh progress while the page is open. Browsing history or previewing a plan never claims work, grants approval or loads external resources.
+
+Open the command log on demand to inspect the same timeline and totals as `session-history --commands`. Filter by task without adding browser views to the command counts.

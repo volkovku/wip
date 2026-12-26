@@ -22,7 +22,7 @@ The CLI validates arguments, sends requests and formats responses. Only the serv
 | --- | --- |
 | `wip server-start` | Launch the server in the background. Wait for readiness and print its HTTP JSON-RPC endpoint. |
 | `wip server-state` | Discover the server and call `server.state`. Print the state and the current endpoint when running. |
-| `wip server-stop` | Call `server.stop` on the running instance and wait for shutdown. Accept `wip servser-stop` as an alias. |
+| `wip server-stop` | Call `server.stop` on the running instance and wait for shutdown. |
 
 1. Acquire exclusive ownership for the machine before opening SQLite. The lock must work across different working directories and data directories. A second start reports an existing instance and leaves it untouched.
 2. Bind an HTTP listener on loopback, open the owner's data directory and migrate the database. Publish the endpoint in a private runtime record once ready. Confirm readiness with an authenticated `server.state` call before returning from `server-start`. Release resources if startup fails.
@@ -43,13 +43,15 @@ With no instance, return `{"state":"stopped","endpoint":null}`. When another pro
 
 Send authenticated [JSON-RPC 2.0](https://www.jsonrpc.org/specification) calls to the discovered endpoint using HTTP `POST` and `Content-Type: application/json`. Each RPC request carries an ID and named parameters. The response echoes the request ID and contains either `result` or `error`. The request ID correlates one exchange. A `session_id` identifies persistent work across exchanges and restarts. It grants no access by itself.
 
+Use the [canonical command name](WORKFLOW.md#command-names) in help, examples and suggested actions. The CLI accepts `start-session` as an alias for `session-start` and `servser-stop` as an alias for `server-stop`. Resolve aliases before validating arguments and dispatching to the same RPC method.
+
 | Command | Method | Required parameters |
 | --- | --- | --- |
 | `server-state` | `server.state` | None |
-| `server-stop` or `servser-stop` | `server.stop` | None |
+| `server-stop` | `server.stop` | None |
 | `project-list` | `project.list` | None |
 | `session-list` | `session.list` | None. Optional `project_id` filter |
-| `start-session` | `session.start` | `project_id`, `issue`, `branch`, `working_tree` |
+| `session-start` | `session.start` | `project_id`, `issue`, `branch`, `working_tree` |
 | `session-status` | `session.status` | `session_id` |
 | Every other session operation | See the [command table](WORKFLOW.md#session-commands) | `session_id` plus operation-specific parameters |
 
@@ -97,7 +99,7 @@ Use the standard JSON-RPC errors for malformed requests and invalid parameters. 
 
 ## Session identity
 
-`wip start-session` sends all four required inputs in one `session.start` call. The CLI and server reject a missing or blank project ID before any records are created.
+`wip session-start` sends all four required inputs in one `session.start` call. The CLI and server reject a missing or blank project ID before any records are created.
 
 | Input | Interpretation |
 | --- | --- |
@@ -114,6 +116,28 @@ Classify `--issue` in this order and keep the original issue separate from later
 
 Find or create the project by the exact supplied `project_id`. Sessions with the same ID belong to one project across branches and worktrees. Different project IDs remain separate even when every other input matches. Preserve branch and worktree labels verbatim as session metadata.
 
-In one transaction, store the project association, new session UUID, issue, branch, worktree label, UTC start time and initial event. Each successful start creates a distinct session, even on the same branch. The default CLI output is the bare `session_id` followed by a newline. With `--json`, print the result object.
+In one transaction, store the project association, new session UUID, issue, branch, worktree label, UTC start time, initial event and first command invocation. Each successful start creates a distinct session, even on the same branch. The default CLI output is the bare `session_id` followed by a newline. With `--json`, print the result object.
 
 The [discovery commands](WORKFLOW.md#finding-a-session) query collections without selecting a session. Every command targeting an existing session requires `--session-id`. Resolve task, requirement, criterion and step IDs inside that session. Reject missing, malformed and unknown selectors even when only one session exists.
+
+## Command tracking
+
+The server records one row per invocation in a separate SQLite `command_invocations` table for [retrospective analysis](WORKFLOW.md#retrospective-analysis). Capture the successful creation of a session and every authenticated command targeting that session. Use the same dispatcher for the CLI and direct RPC clients. Exclude server lifecycle calls, discovery, browser traffic and requests that cannot be attributed to an existing or newly created session.
+
+| Field | Meaning |
+| --- | --- |
+| `invocation_id`, `session_id` | Server-assigned sequence for stable ordering and the owning session. Resolve the project through the session. Clients can reuse JSON-RPC request IDs. |
+| `command`, `actor_id`, `task_id`, `step_id` | Canonical command name and known actor, task and step identifiers. Only link records within the session. |
+| `started_at`, `finished_at`, `duration_ms` | UTC timestamps and elapsed processing time measured with a monotonic clock. |
+| `origin` | `server` for RPC handling or `client` for an input rejection reported by the CLI. |
+| `outcome`, `error_code` | `running`, `succeeded`, `rejected`, `failed` or `interrupted` and a stable error code when applicable. |
+| `response_bytes` | UTF-8 byte length of the encoded RPC result or error, excluding the envelope. Leave unknown measurements null. |
+| `retrospective`, `after_finish` | Whether the call requested the command log and whether the session was already finished when the call began. |
+
+For an existing session, persist the start before executing the command. Link resulting workflow events to the `invocation_id`. Finalize a successful mutation with its state and events in one transaction. Finalize reads independently and record failures after rolling back any workflow changes. Invocation writes alone never create steps, append workflow events, change session activity timestamps or trigger dashboard notifications.
+
+Recover unfinished invocations as interrupted on startup. Use the recovery time as the observed end and leave the unknown duration null. A retry gets a new ID.
+
+If local validation or file reading fails for a recognized command with a valid session selector, the CLI reports the rejection to the running server via an authenticated internal `invocation.report` call. Send only `session_id`, canonical command, known task or step ID, timing and a stable error code. Validate the session and record one client rejection with null `response_bytes`. Never dispatch the failed operation or count the report itself. A client that cannot reach the server reports the failure locally and never writes to SQLite.
+
+Keep the log local. Store only the metadata above. Omit raw arguments, prompts, file contents, credentials, request and response bodies, and free-form errors.
