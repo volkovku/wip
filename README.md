@@ -26,7 +26,7 @@ wip session-next --session-id "$session_id"
 
 Use `wip server-stop` to shut down the server for all sessions. The same session IDs work after restart.
 
-See the [architecture](docs/ARCHITECTURE.md), [technology stack](docs/STACK.md), [workflow](docs/WORKFLOW.md) and [implementation plan](docs/TASKS.md) for the first release.
+See the [glossary](GLOSSARY.md), [architecture](docs/ARCHITECTURE.md), [technology stack](docs/STACK.md), [workflow](docs/WORKFLOW.md) and [implementation plan](docs/TASKS.md) for the first release.
 
 ## Original proposal
 
