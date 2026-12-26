@@ -32,8 +32,13 @@ The server sends SSE notifications after committing a transition. On notificatio
 
 ## Persistence
 
-- Use [SQLite WAL](https://www.sqlite.org/wal.html) on local storage. Enable foreign keys and a bounded busy timeout on every connection. A Go connection pool can open more than one connection.
-- Run migrations once during exclusive server startup, before announcing readiness. Fail startup if the schema is incompatible. Only the server owns the SQLite connection pool.
+The server calls `store.Open(ctx)` from `internal/server/store` during exclusive startup, before announcing readiness. It owns the returned pool and closes it on shutdown. The store uses [SQLite WAL](https://www.sqlite.org/wal.html) and enables foreign keys, recursive triggers and a five-second busy timeout on each connection. Recursive triggers protect append-only events from replacement.
+
+Goose discovers the embedded SQL files in version order and tracks applied versions in `goose_db_version`. The store requires a continuous prefix of the shipped versions starting at zero. It builds a reference schema in memory from the applied scripts and compares SQLite’s stored definitions for required tables, indexes and triggers. Extra objects are allowed. A missing or changed definition or a newer version stops startup before the store changes the journal mode.
+
+Goose normally commits each migration separately. The store runs the pending Up scripts and Goose version writes in one SQLite transaction. A failure rolls back every schema change, data change and version write in that startup. Directory creation and WAL configuration happen outside the transaction. Write each migration as a single Up script without transaction controls.
+
+- Use integer UTC microseconds for timestamps and persistent invocation and event IDs for ordering. Scope task IDs to the session. Composite foreign keys keep step and invocation links within that session.
 - Use conditional SQL updates for claims and completion. Commit the successful transition and its event together. A lost race must leave progress and history unchanged.
 - Keep current state in tables and history in an append-only event log. Use the event sequence for ordering. Use stable task IDs within a session independently of display order.
 

@@ -1,6 +1,6 @@
 # wip — Work in progress
 
-`wip` helps agents resume work without reading the whole plan or the previous conversation. The current build provides a local CLI for help and argument validation.
+`wip` helps agents resume work without reading the whole plan or the previous conversation. The current build provides a local CLI for help and argument validation. The server package can open and migrate the [local SQLite store](docs/STACK.md#persistence).
 
 ## Planned service
 
@@ -29,7 +29,7 @@ Both help commands exit with code 0 and print usage to stdout. Root help lists s
 
 The first command exits with code 2 because it needs `--session-id`. The second passes validation and exits with code 1 because execution is unavailable in this build. Both write diagnostics to stderr and leave stdout empty.
 
-This build provides help, argument validation and dispatch only. The server, JSON-RPC client, storage and issue file imports are planned. See the [current CLI behavior](docs/WORKFLOW.md#current-cli).
+The CLI also reports execution as unavailable for `./wip server-start --json` and exits with code 1. It leaves stdout empty and creates no database. The [local service](docs/tasks/WIP-03-local-service.md) will open the store before reporting readiness. See the [current CLI behavior](docs/WORKFLOW.md#current-cli).
 
 ## Planned CLI
 

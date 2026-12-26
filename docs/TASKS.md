@@ -7,7 +7,7 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
 ## 1. Start a session and find it again
 
 - [x] [WIP-01 — Set up the Go executable](tasks/WIP-01-go-executable.md)
-- [ ] [WIP-02 — Create the local SQLite store](tasks/WIP-02-sqlite-store.md)
+- [x] [WIP-02 — Create the local SQLite store](tasks/WIP-02-sqlite-store.md)
 - [ ] [WIP-03 — Start, inspect and stop the local JSON-RPC server](tasks/WIP-03-local-service.md)
   - `server-start`, `server-state`, `server-stop`
 - [ ] [WIP-04 — Store a session with agent-supplied metadata](tasks/WIP-04-projects-and-sessions.md)

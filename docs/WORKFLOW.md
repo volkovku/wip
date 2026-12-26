@@ -14,7 +14,7 @@ The [Linux build](../README.md#linux-build-and-smoke-test) supports local help a
 
 Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. Valid operations exit with code 1 while execution is pending. All seven commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
 
-The remaining sections describe the planned first release.
+The [server store](STACK.md#persistence) is available to Go callers. The remaining sections describe the planned first release, including startup and command execution.
 
 ## Command names
 
@@ -30,7 +30,7 @@ Start the local server with `wip server-start`. Run `wip server-state` to see it
 
 The same server provides the read-only dashboard. Closing a browser has no effect on work. Use `wip server-stop` to shut down the server for all projects. The [server lifecycle](ARCHITECTURE.md#server-lifecycle) describes startup, shutdown and discovery.
 
-The server stores `wip.db` in its owner's local application data directory.
+The server stores `wip.db` in its owner's private application data directory. It applies pending migrations before reporting readiness. If an upgrade fails, the server rolls back the entire batch and reports the error. A later startup can retry the upgrade.
 
 | Platform | Data directory |
 | --- | --- |
@@ -51,7 +51,7 @@ SQLite is authoritative for plans, progress, decisions, checks and history. Mark
 | Event | A timestamped record of a transition, with its actor and affected IDs. Append it in the same transaction as the change. |
 | Invocation | One attempt to run a session command. Repeated reads and retries each have their own invocation ID, even when no workflow event occurs. |
 
-Record `started_at` and `finished_at` for sessions and every step. Store UTC instants and expose RFC 3339 timestamps in the CLI and API. Display dates and times with a time zone in the browser. Only open records can have a null finish time. An instantaneous action can start and finish at the same instant.
+Record `started_at` and `finished_at` for sessions and every step. Store UTC instants as integer microseconds since the Unix epoch and expose RFC 3339 timestamps in the CLI and API. Display dates and times with a time zone in the browser. Only open records can have a null finish time. An instantaneous action can start and finish at the same instant.
 
 Failed, cancelled and interrupted attempts retain both timestamps. If the end of an interrupted attempt is unknown, record when the interruption was detected and label that time as observed. A retry gets a new step ID. Order events by a persistent sequence when timestamps tie.
 
