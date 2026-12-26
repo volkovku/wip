@@ -1,6 +1,6 @@
 # wip implementation plan
 
-Build a local Go application that lets an agent resume a session and a person follow it in a browser. See [Workflow](WORKFLOW.md) for the proposed commands, data model and decision rules.
+Build a local Go application that lets an agent resume a session and a person follow it in a browser. See the [technology stack](STACK.md) for library choices and the [workflow](WORKFLOW.md) for commands, data model and decision rules.
 
 Work through the milestones in order. Open a task for its description and acceptance criteria. Mark it complete here after verifying those criteria.
 
@@ -8,7 +8,7 @@ Work through the milestones in order. Open a task for its description and accept
 
 - [ ] [WIP-01 — Set up the Go executable](tasks/WIP-01-go-executable.md)
 - [ ] [WIP-02 — Create the local SQLite store](tasks/WIP-02-sqlite-store.md)
-- [ ] [WIP-03 — Run one service per machine](tasks/WIP-03-local-service.md)
+- [ ] [WIP-03 — Run one optional dashboard server per machine](tasks/WIP-03-local-service.md)
 - [ ] [WIP-04 — Register projects and sessions](tasks/WIP-04-projects-and-sessions.md)
 
 ## 2. Give the agent a short answer and the user a full view

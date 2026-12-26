@@ -5,15 +5,16 @@
 ## Start here
 
 - Write all project documentation in English, including this file, task descriptions, examples and command help.
-- Open the task linked from [docs/TASKS.md](docs/TASKS.md). Read its acceptance criteria and the linked sections of [docs/WORKFLOW.md](docs/WORKFLOW.md) before changing behavior. The [README](README.md) records the original proposal.
+- Open the task linked from [docs/TASKS.md](docs/TASKS.md). Read its acceptance criteria and the linked sections of [docs/WORKFLOW.md](docs/WORKFLOW.md) before changing behavior.
+- Follow [docs/STACK.md](docs/STACK.md) when choosing libraries or build tools. Keep it current when a technology choice changes.
 - Keep one file per task in `docs/tasks/`. Use the stable ID and a short descriptive suffix, as in `WIP-01-go-executable.md`. Track completion in `docs/TASKS.md` and check off a task only after verifying its acceptance criteria.
 - Update the workflow and examples when behavior changes.
 - Keep the implementation focused on the requested task. Preserve unrelated work in the checkout.
 
 ## Implementation rules
 
-- Build one Go executable under `cmd/wip`. Share workflow decisions between the CLI and web interface. Keep formatting, transport and SQLite access separate from those decisions.
-- Run one local service per machine for all projects. Store the SQLite database and private evidence in the service owner's local data directory. Keep runtime files out of project checkouts.
+- Build one executable under `cmd/wip` with Go 1.27 or later. Share workflow decisions between the CLI and web interface. Keep formatting, transport and SQLite access separate from those decisions.
+- Let the CLI access SQLite directly, even when the optional `wip serve` dashboard is offline. Allow at most one dashboard server per machine. Store the database and private evidence in the user's local data directory. Keep runtime files out of project checkouts.
 - Use SQLite as the source of truth. Version schema changes. Write each transition and its history event in one transaction. Render previews and exports from the same plan revision.
 - Scope every session to a project. Preserve `project_id`, `session_id` and task IDs across restarts, reordering and worktree changes.
 - Record UTC start and finish times for every step. Only open steps may lack a finish time. Preserve failed attempts and create a new step for each retry.
@@ -29,7 +30,7 @@ Once the Go module exists, format changed Go files with `gofmt` and run the rele
 ```sh
 go test ./...
 go vet ./...
-go build ./cmd/wip
+CGO_ENABLED=0 go build ./cmd/wip
 ```
 
 Use temporary data directories and disposable Git checkouts for tests. Keep tests isolated from the user's running service and database. Exercise concurrent changes with `go test -race ./...` where supported. For interface changes, verify the affected CLI output or browser flow against the same session state.

@@ -1,6 +1,6 @@
 # WIP-13 — Verify and review the whole session
 
-Add final checks, review findings, corrections and explicit session completion. Integrate these states into `next`, the dashboard and history.
+Run final automated checks on an isolated snapshot of the combined work. Add review findings, corrections and explicit session completion. Integrate these states into `next`, the dashboard and history.
 
 ## Acceptance criteria
 

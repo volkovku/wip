@@ -2,15 +2,15 @@
 
 `wip` helps a coding agent resume a feature from a short, reliable description of what to do next. A person can follow the same work in a browser, inspect the full plan and see which checks support a completion claim.
 
-This is the proposed behavior for the [implementation tasks](TASKS.md). The [original proposal](../README.md) explains the problem. SQLite and the web interface are part of the first release. The command name is `wip`.
+This document defines the first release behavior for the [implementation tasks](TASKS.md). See the [technology stack](STACK.md) for implementation choices and the [original proposal](../README.md#original-proposal) for background.
 
 ## Local operation
 
-Build one Go executable. The proposed deployment uses one running `wip serve` process per machine for all projects and sessions. Short-lived CLI clients and the browser connect to it locally. A second server must fail clearly, even when launched from another checkout or data directory. A client must never silently start a separate database.
+One installation of `wip` serves all projects on a machine. Each CLI invocation opens the current user's SQLite database directly. CLI commands work independently of the dashboard, including plan preview and verification.
 
-The service runs as the user who starts it. Only that user can access its data. A different user cannot attach to the running service. Once it stops, another user can start it with their own data. Keep the web interface on loopback and authenticate local clients. The initial web interface is read-only.
+Run `wip serve` to open a read-only dashboard for the current user's projects. Bind to loopback and authenticate browser access. A second server must fail clearly, even when launched from another checkout or data directory. Other users cannot attach to the running server. Stopping it leaves CLI sessions and ongoing work intact.
 
-Store `wip.db` and any private evidence files in the server owner's local application data directory. Use these proposed locations.
+Store `wip.db` and private evidence files in the user's local application data directory. The CLI and dashboard use the same path.
 
 | Platform | Data directory |
 | --- | --- |
@@ -38,7 +38,7 @@ Failed, cancelled and interrupted attempts retain both timestamps. If the end of
 
 Use the distinction in [Taskledger](https://pypi.org/project/taskledger/) between a workflow decision and the next implementation task. A pending review can be the next action even when every task is complete.
 
-The following example assumes a running service. The first two commands return the example IDs `p1` and `s1`.
+The following example works with the dashboard offline. It abbreviates the project and session UUIDs returned by the first two commands as `p1` and `s1`.
 
 ```sh
 wip project add --name Ader --checkout /src/ader
@@ -92,7 +92,12 @@ Evaluate `next` without changing state. For the same stored state and checkout c
 
 Bind approval to the plan's requirements, task definitions and acceptance criteria. Changing those requires a new approval. Updating progress leaves the approval intact.
 
-Bind each check to the checkout, starting revision and digest of the tested source, including non-ignored new files. Keep plan metadata outside that digest. Capture the source before and after a run and reject a result if it changed during the check. Compare again at completion. Preserve stale results in history and name the check to repeat. A later task can change the source without erasing earlier task history. Final verification covers the combined result.
+Bind each check to the checkout, starting revision and digest of the tested source, including non-ignored new files. Keep plan metadata outside that digest. Record the verification mode with the result.
+
+- `working-tree` runs a task check in place. Compare source digests before and after the run. Reject a mismatch. Matching digests cannot rule out a temporary edit that was reverted during the check.
+- `snapshot` runs final automated checks on an isolated copy of the combined source. Verify the copy against the recorded digest before running checks and compare the live source with that digest before accepting the result.
+
+Recheck freshness at completion. Preserve stale results in history and name the check to repeat. A later task can change the source without erasing earlier task history.
 
 ## Human workflow
 

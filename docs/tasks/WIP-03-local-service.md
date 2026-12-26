@@ -1,10 +1,11 @@
-# WIP-03 — Run one service per machine
+# WIP-03 — Run one optional dashboard server per machine
 
-Implement `wip serve`, local client discovery, owner authentication and graceful shutdown. Acquire exclusive ownership before opening the database. Keep the ownership mechanism independent of the working directory and user data path.
+Implement the optional `wip serve` command with `net/http`, owner authentication and graceful shutdown. Limit the dashboard to one server per machine independently of the working directory and user data path. Keep the database accessible to concurrent CLI processes.
 
 ## Acceptance criteria
 
-- Race two starts from different directories. Only one succeeds. Verify recovery after a forced exit.
-- Test a disconnected client, a rejected connection from another user and a browser request without credentials. Never expose the service on an external interface.
+- Race two server starts with different working and data directories. Only one succeeds. Verify recovery after a forced exit.
+- Confirm CLI access to the same store before, during and after a dashboard run.
+- Reject requests from another user and browser requests without credentials. Listen only on loopback.
 
-[Implementation plan](../TASKS.md) · [Local operation](../WORKFLOW.md#local-operation)
+[Implementation plan](../TASKS.md) · [Process boundaries](../STACK.md#process-boundaries) · [Local operation](../WORKFLOW.md#local-operation)

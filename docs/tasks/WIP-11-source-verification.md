@@ -1,10 +1,12 @@
 # WIP-11 — Capture checks against the tested source
 
-Implement task and session checks. Record the command, outcome, checkout, starting revision, source digest, step times and a reference to detailed output. Distinguish manual observations from executed commands.
+Implement `working-tree` and `snapshot` checks with system Git and `os/exec`. Record the mode, command, outcome, checkout, starting revision, SHA-256 source digest, step times and a reference to detailed output. Distinguish manual observations from executed commands.
 
 ## Acceptance criteria
 
 - Test modified, staged, deleted and new files, executable bits and symlinks. A plan-only update must leave the source digest unchanged.
-- Detect changes during a check and between verification and completion. Preserve failure details without printing full logs on routine reads.
+- Reject working-tree results when the before and after digests differ. Reject stale evidence at completion.
+- Change and restore a live source file while a snapshot check runs. Verify the check reads the captured copy throughout the run.
+- Preserve failure details without printing full logs on routine reads.
 
-[Implementation plan](../TASKS.md) · [Decisions and evidence](../WORKFLOW.md#decisions-and-evidence)
+[Implementation plan](../TASKS.md) · [Plans and evidence](../STACK.md#plans-and-evidence) · [Decisions and evidence](../WORKFLOW.md#decisions-and-evidence)
