@@ -212,6 +212,8 @@ A `task.start` transaction checks the latest revision's approval, membership in 
 
 The server reads the task version in the same snapshot as its details. The latest event ID for that task or a plan import, edit or decision in that session supplies the version. Each task progress write checks optional `if_version` inside the immediate transaction. A mismatch returns -32018. A pause, manual block or unmet prerequisite prevents a claim or completion and returns -32019. A duplicate manual block returns -32020 and an absent manual block returns -32021. Conflicts include a canonical task reload command.
 
+In the same transaction, `task.start` and `task.done` check the latest early review for each preceding task in the approved definition. Only reviews for the current revision and latest task attempt apply. The first pending review returns -32019 with the review event and task ID. A request for changes remains pending until a reviewer approves the replacement request. Rejections appear in the invocation log and preserve claims, steps and workflow history.
+
 A `task.done` transaction repeats the approval, membership, version and eligibility checks. It evaluates the current task's criteria and named checks in plan order. Pending evidence returns -32023 with the first unmet item, its state and a reload command. An invalid or foreign `criterion_id` returns -32602.
 
 An explicit `task.reopen` changes a completed task back to open under its existing ID. It records a reason without changing the plan revision. The reopen event separates attempts. Task checks preceding it remain in history. Closure requires fresh evidence for that task. Session verification and final approval must also follow the reopen.

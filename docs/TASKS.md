@@ -80,7 +80,7 @@ These changes extend the [current workflow](WORKFLOW.md). Priorities indicate de
   - `task-review` for an optional review before the next task
 - [x] [WIP-28 — Track review corrections within the approved scope](tasks/WIP-28-review-corrections.md)
   - Link corrective work to findings and repeat verification and review.
-- [ ] [WIP-31 — Block later tasks during early review and corrections](tasks/WIP-31-early-review-block.md)
+- [x] [WIP-31 — Block later tasks during early review and corrections](tasks/WIP-31-early-review-block.md)
   - Enforce the review required by `session-next` in `task-start` and `task-done`.
 
 ### P2 Plan migration
