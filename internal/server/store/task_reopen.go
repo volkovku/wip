@@ -19,6 +19,20 @@ func ReopenTask(db *sql.DB, now func() time.Time) rpc.TaskWriter {
 			if state.Status != "closed" {
 				return nil, rpc.ErrTaskOpen
 			}
+			// Pending first requests can be superseded. After findings, retain the
+			// obligation through the follow-up request until the reviewer approves.
+			if state.review != nil && state.review.Report.Decision != "approved" {
+				var findings bool
+				err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT json_extract(report,'$.decision')='changes_requested' FROM review_activity
+ WHERE session_id=?1 AND revision=?2 AND task_id=?3 AND json_extract(report,'$.decision') IS NOT NULL
+ AND event_id>(SELECT coalesce(max(event_id),0) FROM events WHERE session_id=?1 AND task_id=?3 AND kind='task-completed') ORDER BY event_id DESC LIMIT 1),0)`, params.SessionID, w.view.Revision, params.TaskID).Scan(&findings)
+				if err != nil {
+					return nil, err
+				}
+				if findings {
+					return nil, rpc.ErrInvalidCorrection
+				}
+			}
 			scope.invocation = params.InvocationID
 			scope.TaskID = &params.TaskID
 			scope.actor = &params.Actor

@@ -73,8 +73,7 @@ func validateTaskReview(ctx context.Context, tx *sql.Tx, w workflow, task taskSt
 	}
 	// After A → B → A a worker can request a new review, but cannot reply
 	// to a request from the earlier A.
-	sameSource := current != nil && current.EventID > boundary &&
-		current.Report.SourceRevision == report.SourceRevision && current.Report.SourceDigest == report.SourceDigest
+	sameSource := current != nil && matchesRequest(current, &rpc.Source{Revision: report.SourceRevision, Digest: report.SourceDigest}, boundary)
 	if report.RequestID != 0 {
 		if !sameSource || current.EventID != report.RequestID || current.Report.Risk == "" {
 			return rpc.ErrStaleReview
@@ -85,6 +84,10 @@ func validateTaskReview(ctx context.Context, tx *sql.Tx, w workflow, task taskSt
 		return fmt.Errorf("%w. Review already requested", rpc.ErrSessionPending)
 	}
 	return nil
+}
+
+func matchesRequest(request *rpc.TaskReviewState, source *rpc.Source, boundary int64) bool {
+	return request.EventID > boundary && (source == nil || request.Report.SourceRevision == source.Revision && request.Report.SourceDigest == source.Digest)
 }
 
 func (w workflow) recommendTaskReview(next *rpc.SessionNext) bool {
@@ -103,7 +106,12 @@ func (w workflow) recommendTaskReview(next *rpc.SessionNext) bool {
 		if task.corrections.risk != "" {
 			risk = task.corrections.risk
 		}
-		next.Reason = fmt.Sprintf("Request #%d · review task #%d · %s", task.review.EventID, task.TaskID, excerpt(risk, 512))
+		if task.review.Report.Decision == "changes_requested" || !matchesRequest(task.review, w.source, w.sourceBoundary) {
+			next.Actor = "agent"
+			next.Reason = fmt.Sprintf("Create a fresh task-review request for task #%d · %s", task.TaskID, excerpt(risk, 512))
+		} else {
+			next.Reason = fmt.Sprintf("Request #%d · review task #%d · %s", task.review.EventID, task.TaskID, excerpt(risk, 512))
+		}
 		return true
 	}
 	return false

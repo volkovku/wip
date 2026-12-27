@@ -106,7 +106,7 @@ func validDecision(revision *int64, approval *string, action string, total, comp
 		return *approval == "pending"
 	case "correct":
 		if *approval == "approved" {
-			return completed > 0
+			return completed == total || completed > 0
 		}
 		return *approval == "rejected"
 	case "task-review":

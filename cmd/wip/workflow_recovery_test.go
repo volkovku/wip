@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -33,11 +34,14 @@ func TestEarlyReviewAcrossCheckpointAndReopen(t *testing.T) {
 	first := c.saveSnapshot(0, "A")
 	a := request("A")
 	second := c.saveSnapshot(first, "B")
+	c.expectNext("task-review", `"actor":"agent"`, "fresh task-review", "link contract")
 	stale(reply(a, "A"))
 	stale(earlyRequest)
 	third := c.saveSnapshot(second, "A")
+	c.expectNext("task-review", `"actor":"agent"`, "fresh task-review")
 	stale(reply(a, "A"))
 	a = request("A")
+	c.expectNext("task-review", `"actor":"reviewer"`, fmt.Sprintf("Request #%d", a))
 	c.saveSnapshot(third, "B")
 	stale(reply(a, "A"))
 	b := request("B")
@@ -83,6 +87,71 @@ func TestFinalCorrectionWithCheckpoint(t *testing.T) {
 	c.run("session-finish")
 	output(t, c.cmd("server-stop"))
 }
+func TestCorrectionSourceUntilRenewedReview(t *testing.T) {
+	for _, source := range []string{"B", "C"} {
+		t.Run(source, func(t *testing.T) {
+			c := reviewSetup(t)
+			c.run("task-done", "2")
+			suite := strings.Replace(earlyPass, "./ui", "./...", 1)
+			c.run("session-verify", suite)
+			review := c.reviewEvent("session-review", bindSnapshot(changesReport, "A"))
+			c.run("correction-add", reviewBatch(review))
+			c.run("correction-check", correctionPass(review, 2, "second"))
+			c.run("correction-check", correctionPass(review, 1, "first"))
+			c.run("session-verify", suite)
+			c.expectNext("verify")
+			c.reject("checks", "session-review", bindSnapshot(approvalReport, "A"))
+			c.reject("checks", "session-finish")
+			if source == "C" {
+				c.saveSnapshot(0, "C")
+			}
+			c.run("session-verify", strings.Replace(suite, `"A"`, `"`+source+`"`, 1))
+			c.expectNext("review")
+			c.reject("source", "session-review", bindSnapshot(approvalReport, "A"))
+			c.run("session-review", bindSnapshot(approvalReport, source))
+			c.expectNext("session-finish")
+			c.run("session-verify", suite)
+			c.expectNext("review")
+		})
+	}
+}
+
+func TestReopenDuringEarlyCorrections(t *testing.T) {
+	c := reviewSetup(t)
+	request := c.reviewEvent("task-review", "1", earlyRequest)
+	decision := c.reviewEvent("task-review", "1", reviewReply(request, "A", "changes_requested", `["Missing first case","Missing second case"]`))
+	reopen := func() { c.reject("correction", "task-reopen", "1", "--reason", "Repeat the task") }
+	reopen()
+	c.run("correction-add", reviewBatch(decision))
+	c.run("correction-check", correctionPass(decision, 2, "second"))
+	reopen()
+	c.run("correction-check", correctionPass(decision, 1, "first"))
+	c.expectNext("task-review", `"actor":"agent"`, "fresh task-review", "resize")
+	if raw := c.run("session-next"); strings.Contains(raw, fmt.Sprintf("Request #%d", decision)) {
+		t.Fatal(raw)
+	}
+	reopen()
+	next := c.reviewEvent("task-review", "1", strings.Replace(earlyRequest, `"A"`, `"B"`, 1))
+	c.expectNext("task-review", `"actor":"reviewer"`, fmt.Sprintf("Request #%d", next))
+	reopen()
+	c.run("task-review", "1", reviewReply(next, "B", "approved", "[]"))
+	c.run("task-review", "1", strings.Replace(earlyRequest, `"A"`, `"B"`, 1))
+	c.run("task-reopen", "1", "--reason", "New task attempt")
+}
+
+func TestCorrectionOnEmptyApprovedPlan(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Task 1 One")
+	c.run("plan-approve", "--revision", "1")
+	c.run("task-delete", "1")
+	c.run("plan-approve", "--revision", "2")
+	c.expectNext("review", `"total":0`)
+	c.run("session-review", strings.Replace(changesReport, `"revision":1`, `"revision":2`, 1))
+	c.expectNext("correct", `"total":0`)
+	if raw := c.run("session-status", "--json"); !strings.Contains(raw, `"stage":"correct"`) || !strings.Contains(raw, `"total":0`) {
+		t.Fatal(raw)
+	}
+}
+
 func bindSnapshot(report, digest string) string {
 	return report[:len(report)-1] + fmt.Sprintf(`,"source_revision":"base","source_digest":"%s"}`, digest)
 }
