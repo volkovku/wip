@@ -24,7 +24,7 @@ func RecordCheck(db *sql.DB, now func() time.Time) rpc.CheckWriter {
 			var view planView
 			var err error
 			if params.TaskID == nil {
-				view, err = loadPlan(ctx, tx, rpc.PlanSelector{SessionID: params.SessionID})
+				view, _, err = loadWorkflowPlan(ctx, tx, params.SessionID)
 			} else {
 				w, _, taskErr := currentTask(ctx, tx, rpc.TaskStartParams{SessionID: params.SessionID, TaskID: *params.TaskID, IfVersion: params.IfVersion})
 				view, err = w.view, taskErr

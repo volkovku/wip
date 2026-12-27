@@ -95,7 +95,7 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 			return nil, err
 		}
 		if step.TaskID != nil {
-			if err := checkTaskSize(ctx, tx, session, *step.TaskID); err != nil {
+			if err := checkTaskSize(ctx, tx, session, *step.TaskID, nil); err != nil {
 				return nil, err
 			}
 		}
@@ -110,13 +110,17 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 			return nil, err
 		}
 	}
-	for _, task := range step.editedTasks {
-		if err := checkTaskSize(ctx, tx, session, task); err != nil {
+	if len(step.editedTasks) > 1 {
+		if err := checkPlanTaskSizes(ctx, tx, session, step.revision); err != nil {
+			return nil, err
+		}
+	} else if len(step.editedTasks) == 1 {
+		if err := checkTaskSize(ctx, tx, session, step.editedTasks[0], step.revision); err != nil {
 			return nil, err
 		}
 	}
 	if command == "task-start" || command == "task-block" || command == "task-handoff" || command == "task-check" {
-		if err := checkTaskSize(ctx, tx, session, *step.TaskID); err != nil {
+		if err := checkTaskSize(ctx, tx, session, *step.TaskID, nil); err != nil {
 			return nil, err
 		}
 	}

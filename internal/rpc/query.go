@@ -38,7 +38,7 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	if strings.HasPrefix(method, "dependency.") || strings.HasPrefix(method, "requirement.") || strings.HasPrefix(method, "criterion.") || strings.HasPrefix(method, "task.") || method == "session.history" || method == "step.start" || method == "comment.add" || method == "decision.add" {
 		task = queryTaskID(fields)
 	}
-	if method == "plan.approve" || method == "plan.reject" {
+	if method == "plan.approve" || method == "plan.reject" || method == "plan.discard" {
 		actor = taskActor(fields)
 		if _, ok := fields["actor"]; !ok {
 			owner := "owner"
@@ -89,7 +89,15 @@ func (q QueryIdentity) valid(session string) bool {
 	if q.Revision == nil {
 		return q.Approval == nil
 	}
-	return q.Approval != nil && (PlanRevision{q.StartResult, *q.Revision, *q.Approval}).valid(session)
+	return q.Approval != nil && (PlanRevision{StartResult: q.StartResult, Revision: *q.Revision, Approval: *q.Approval}).valid(session)
+}
+
+func validDraft(fields map[string]json.RawMessage, draft *PlanDraft, revision *int64, approval *string) bool {
+	if fields["draft"] == nil {
+		return draft == nil
+	}
+	delete(fields, "draft")
+	return draft != nil && revision != nil && approval != nil && *approval == "approved" && draft.Revision > *revision && (draft.Approval == "pending" && draft.Reason == "" || draft.Approval == "rejected" && draft.Reason != "")
 }
 
 func validDecision(revision *int64, approval *string, action string, total, completed int) bool {
@@ -111,7 +119,7 @@ func validDecision(revision *int64, approval *string, action string, total, comp
 		return *approval == "rejected"
 	case "task-review":
 		return *approval == "approved" && completed > 0
-	case "verify", "review", "session-finish", "step-finish":
+	case "verify", "review", "session-finish", "step-finish", "draft-decision":
 		return *approval == "approved" && completed == total
 	case "start", "resume", "continue", "blocked":
 		return *approval == "approved" && completed < total

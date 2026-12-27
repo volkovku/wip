@@ -17,34 +17,39 @@ func ImportPlan(db *sql.DB, now func() time.Time) rpc.PlanImporter {
 			return nil, err
 		}
 		return transition(ctx, db, now, started, id, params.SessionID, "plan-import", "plan-imported", func(tx *sql.Tx, scope *transitionScope, at int64) (any, error) {
-			var revision int64
-			if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(revision),0)+1 FROM plans WHERE session_id=?", params.SessionID).Scan(&revision); err != nil {
-				return nil, err
-			}
-			if revision == 1 && len(definition.Tasks) == 0 {
-				return nil, rpc.ErrInvalidPlan
-			}
-			if revision > 1 && definition.Legacy {
-				return nil, rpc.ErrLegacyPlan
-			}
-			if definition.Legacy {
-				// A legacy checklist assigns consecutive IDs from 1. Its positions cannot identify existing tasks.
-				var conflict bool
-				err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE session_id=? AND task_id<=?)", params.SessionID, len(definition.Tasks)).Scan(&conflict)
-				if err != nil {
-					return nil, err
-				}
-				if conflict {
-					return nil, rpc.ErrLegacyTaskConflict
-				}
-			}
-			return saveRevision(ctx, tx, scope, revision, definition, "plan.import", rpc.PlanEdit{})
+			return importRevision(ctx, tx, scope, definition)
 		})
 	}
 }
 
-func updateTasks(ctx context.Context, tx *sql.Tx, session, definition string) error {
-	const incoming = `WITH incoming AS (SELECT json_extract(value,'$.ID') AS task_id,json_extract(value,'$.ImportedClosed') AS closed FROM json_each(?,'$.Tasks') WHERE type='object') `
+func importRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, definition plan.Definition) (rpc.PlanRevision, error) {
+	var revision int64
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(revision),0)+1 FROM plans WHERE session_id=?", scope.SessionID).Scan(&revision); err != nil {
+		return rpc.PlanRevision{}, err
+	}
+	if revision == 1 && len(definition.Tasks) == 0 {
+		return rpc.PlanRevision{}, rpc.ErrInvalidPlan
+	}
+	if revision > 1 && definition.Legacy {
+		return rpc.PlanRevision{}, rpc.ErrLegacyPlan
+	}
+	if definition.Legacy {
+		// A legacy checklist assigns consecutive IDs from 1. Its positions cannot identify existing tasks.
+		var conflict bool
+		err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE session_id=? AND task_id<=?)", scope.SessionID, len(definition.Tasks)).Scan(&conflict)
+		if err != nil {
+			return rpc.PlanRevision{}, err
+		}
+		if conflict {
+			return rpc.PlanRevision{}, rpc.ErrLegacyTaskConflict
+		}
+	}
+	return saveRevision(ctx, tx, scope, definition, "plan.import", rpc.PlanEdit{})
+}
+
+const incoming = `WITH incoming AS (SELECT json_extract(value,'$.ID') AS task_id,json_extract(value,'$.ImportedClosed') AS closed FROM json_each(?,'$.Tasks') WHERE type='object') `
+
+func checkTasks(ctx context.Context, tx *sql.Tx, session, definition string) error {
 	var reused, active bool
 	err := tx.QueryRowContext(ctx, incoming+`SELECT
  EXISTS(SELECT 1 FROM retired_tasks WHERE session_id=? AND task_id IN (SELECT task_id FROM incoming)),
@@ -58,7 +63,14 @@ func updateTasks(ctx context.Context, tx *sql.Tx, session, definition string) er
 	if active {
 		return rpc.ErrActiveTask
 	}
-	_, err = tx.ExecContext(ctx, incoming+`INSERT OR IGNORE INTO retired_tasks(session_id,task_id)
+	return nil
+}
+
+func updateTasks(ctx context.Context, tx *sql.Tx, session, definition string) error {
+	if err := checkTasks(ctx, tx, session, definition); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, incoming+`INSERT OR IGNORE INTO retired_tasks(session_id,task_id)
  SELECT session_id,task_id FROM tasks WHERE session_id=? AND task_id NOT IN (SELECT task_id FROM incoming)`, definition, session)
 	if err != nil {
 		return err

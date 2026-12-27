@@ -64,6 +64,8 @@ func TestCheckAttempts(t *testing.T) {
 	call("task.show", claimThree, `"outcome":"passed"`, `"version":9`)
 	call("step.finish", `{"session_id":"`+stepSession+`","step_id":1,"outcome":"succeeded"}`, `"outcome":"succeeded"`)
 	call("plan.import", strings.Replace(planThree, `\n## Task 4 Four`, "", 1), `"revision":2`)
+	call("task.show", claimThree, `"outcome":"passed"`, `"revision":1`)
+	call("plan.approve", strings.Replace(decisionOne, ":1", ":2", 1), `"approval":"approved"`)
 	reject(write(checkInput), rpc.CodeStaleRevision)
 	reject(strings.Replace(write(checkInput), `"revision":1`, `"revision":3`, 1), rpc.CodeStaleRevision)
 	if got := call("task.show", claimThree); strings.Contains(got, "latest_reports") {

@@ -23,6 +23,14 @@ func sessionNext(ctx context.Context, op cli.Operation) error {
 		text += fmt.Sprintf("Details available via wip task-show %d --session-id %s\n", *result.TaskID, result.SessionID)
 	}
 	var corrections strings.Builder
+	if result.Draft != nil {
+		fmt.Fprintf(&corrections, "Active revision %d · Draft revision %d %s\n", *result.Revision, result.Draft.Revision, result.Draft.Approval)
+		if result.Draft.Approval == "pending" {
+			fmt.Fprintf(&corrections, "Owner · Approve revision %d or discard the draft\n", result.Draft.Revision)
+		} else {
+			fmt.Fprintln(&corrections, cli.TerminalText(result.Draft.Reason))
+		}
+	}
 	writeCorrections(&corrections, result.Corrections)
 	return writePlan(op.JSON, result, text+corrections.String())
 }

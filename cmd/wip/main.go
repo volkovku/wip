@@ -51,6 +51,10 @@ func execute(op cli.Operation) error {
 		return decisionAdd(ctx, op)
 	case "comment-add":
 		return commentAdd(ctx, op)
+	case "plan-draft":
+		return planDraft(ctx, op)
+	case "plan-discard":
+		return planDiscard(ctx, op)
 	case "plan-reject":
 		return planReject(ctx, op)
 	case "plan-approve":

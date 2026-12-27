@@ -41,9 +41,9 @@ func loadDependencies(ctx context.Context, db dependencyReader, session string, 
 	return rows.Err()
 }
 
-func updateDependencies(ctx context.Context, tx *sql.Tx, method string, p rpc.PlanEdit, revision int64) error {
+func updateDependencies(ctx context.Context, tx *sql.Tx, method string, p rpc.PlanEdit, revision, previous int64) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO task_dependencies(session_id,revision,task_id,prerequisite_id)
- SELECT session_id,?,task_id,prerequisite_id FROM task_dependencies WHERE session_id=? AND revision=?`, revision, p.SessionID, revision-1)
+ SELECT session_id,?,task_id,prerequisite_id FROM task_dependencies WHERE session_id=? AND revision=?`, revision, p.SessionID, previous)
 	if err != nil {
 		return err
 	}
@@ -93,10 +93,10 @@ func updateDependencies(ctx context.Context, tx *sql.Tx, method string, p rpc.Pl
 // A missing Requires section keeps the previous edges of a retained task.
 // Explicit lists replace that task's prerequisites. Check the entire graph
 // before inserting any edge so forward references work in either order.
-func importDependencies(ctx context.Context, tx *sql.Tx, result rpc.PlanRevision, def *plan.Definition) error {
+func importDependencies(ctx context.Context, tx *sql.Tx, result rpc.PlanRevision, prior int64, def *plan.Definition) error {
 	previous := plan.Definition{Tasks: slices.Clone(def.Tasks)}
-	if result.Revision > 1 {
-		if err := loadDependencies(ctx, tx, result.SessionID, result.Revision-1, &previous); err != nil {
+	if prior > 0 {
+		if err := loadDependencies(ctx, tx, result.SessionID, prior, &previous); err != nil {
 			return err
 		}
 	}

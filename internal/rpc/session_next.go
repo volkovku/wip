@@ -13,6 +13,7 @@ type QueryIdentity struct {
 	Approval *string `json:"approval"`
 }
 type SessionNext struct {
+	Draft       *PlanDraft        `json:"draft,omitempty"`
 	Corrections []CorrectionState `json:"corrections,omitempty"`
 	QueryIdentity
 	Goal      string  `json:"goal"`
@@ -38,13 +39,13 @@ func GetSessionNext(ctx context.Context, endpoint, credential, selector string) 
 	}
 	var result SessionNext
 	fields := object(raw)
-	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !validCorrections(fields, result.Corrections, result.Revision) || len(fields) != 12 || !requiredValues(fields, "completed", "total") || fields["revision"] == nil || fields["approval"] == nil || fields["task_id"] == nil || fields["summary"] == nil {
+	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !validDraft(fields, result.Draft, result.Revision, result.Approval) || !validCorrections(fields, result.Corrections, result.Revision) || len(fields) != 12 || !requiredValues(fields, "completed", "total") || fields["revision"] == nil || fields["approval"] == nil || fields["task_id"] == nil || fields["summary"] == nil {
 		return SessionNext{}, ErrProtocol
 	}
 	if !result.valid(id.String()) || result.Goal == "" || result.Completed < 0 || result.Total < result.Completed || !ValidActor(result.Actor) || result.Reason == "" {
 		return SessionNext{}, ErrProtocol
 	}
-	if !validDecision(result.Revision, result.Approval, result.Action, result.Total, result.Completed) || !result.validTask() {
+	if !validDecision(result.Revision, result.Approval, result.Action, result.Total, result.Completed) || !result.validTask() || result.Action == "draft-decision" && result.Draft == nil {
 		return SessionNext{}, ErrProtocol
 	}
 	return result, nil

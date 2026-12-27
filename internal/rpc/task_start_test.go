@@ -90,9 +90,9 @@ func TestTaskClaims(t *testing.T) {
 	check("task.start", claimThree, `"step_id":3`)
 	check("plan.import", strings.Replace(planThree, "Three", "Three\\n### Requirement 2\\nChanged", 1), `"revision":2`)
 	finish(3, "interrupted")
-	refuse("task.start", claimThree, rpc.CodeApprovalRequired)
-	check("plan.approve", strings.Replace(decisionOne, "revision\":1", "revision\":2", 1), `"approval":"approved"`)
 	check("task.start", claimThree, `"step_id":4`)
+	check("plan.approve", strings.Replace(decisionOne, "revision\":1", "revision\":2", 1), `"approval":"approved"`)
+	refuse("task.start", claimThree, rpc.CodeTaskClaimed)
 	failed := finish(4, "failed")
 	refuse("step.finish", failed, rpc.CodeStepFinished)
 	check("task.start", claimThree, `"step_id":5`)
@@ -160,10 +160,13 @@ func TestGuardedClaims(t *testing.T) {
 	}
 	released := version()
 	check("plan.import", planThree, `"revision":2`)
-	if version() <= released {
-		t.Fatal("plan import did not update version")
+	if version() != released {
+		t.Fatal("draft changed live version")
 	}
 	check("plan.approve", strings.Replace(decisionOne, "revision\":1", "revision\":2", 1), `"approval":"approved"`)
+	if version() <= released {
+		t.Fatal("approval did not update version")
+	}
 	if got := sendStep(server, "task.start", fmt.Sprintf(`{"session_id":"%s","task_id":3,"if_version":%d}`, stepSession, released)).Body.String(); !hasErrorCode(got, rpc.CodeStaleTask) {
 		t.Fatal(got)
 	}

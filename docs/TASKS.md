@@ -92,7 +92,7 @@ These changes extend the [current workflow](WORKFLOW.md). Priorities indicate de
 
 ### P0 Plan approval and task completion
 
-- [ ] [WIP-32 — Keep plan drafts separate from approved work](tasks/WIP-32-plan-drafts.md)
+- [x] [WIP-32 — Keep plan drafts separate from approved work](tasks/WIP-32-plan-drafts.md)
   - Add `plan-draft` and `plan-discard`. Apply proposed changes to active tasks only on `plan-approve`.
 - [ ] [WIP-33 — Require task checks on the verified source](tasks/WIP-33-task-check-source.md)
   - Match named checks and criterion reports to the verified snapshot before `task-done`.

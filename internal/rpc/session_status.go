@@ -46,6 +46,8 @@ type SessionMethods struct {
 	UnblockTask     TaskWriter
 	RejectPlan      PlanDecider
 	ApprovePlan     PlanDecider
+	DraftPlan       PlanDrafter
+	DiscardPlan     PlanDecider
 	ReadPlan        PlanReader
 	ImportPlan      PlanImporter
 	FinishStep      StepFinisher
@@ -58,6 +60,7 @@ type SessionMethods struct {
 var ErrSessionNotFound = errors.New("session not found")
 
 type Workflow struct {
+	Draft             *PlanDraft     `json:"draft,omitempty"`
 	CheckpointEventID int64          `json:"checkpoint_event_id,omitempty"`
 	Revision          *int64         `json:"revision"`
 	Approval          *string        `json:"approval"`
@@ -221,6 +224,9 @@ func (w *Workflow) FitReports(reports []CheckSummary) error {
 func statusWorkflowValid(raw json.RawMessage) bool {
 	var w Workflow
 	fields := object(raw)
+	if jsonv2.Unmarshal(raw, &w, jsonv2.RejectUnknownMembers(true)) != nil || !validDraft(fields, w.Draft, w.Revision, w.Approval) {
+		return false
+	}
 	if fields["checkpoint_event_id"] != nil {
 		var event int64
 		if json.Unmarshal(fields["checkpoint_event_id"], &event) != nil || event <= 0 {
@@ -228,11 +234,11 @@ func statusWorkflowValid(raw json.RawMessage) bool {
 		}
 		delete(fields, "checkpoint_event_id")
 	}
-	if len(fields) != 8 && (len(fields) != 10 || fields["omitted_reports"] == nil || fields["reports_hint"] == nil) || !requiredValues(fields, "completed", "total", "blocked") || fields["revision"] == nil || fields["approval"] == nil || jsonv2.Unmarshal(raw, &w, jsonv2.RejectUnknownMembers(true)) != nil {
+	if len(fields) != 8 && (len(fields) != 10 || fields["omitted_reports"] == nil || fields["reports_hint"] == nil) || !requiredValues(fields, "completed", "total", "blocked") || fields["revision"] == nil || fields["approval"] == nil {
 		return false
 	}
 	if w.LatestReports == nil || !validSummaries(fields["latest_reports"], w.LatestReports, nil) || fields["omitted_reports"] != nil && (w.OmittedReports <= 0 || w.ReportsHint != "session-history") || w.Revision == nil && (len(w.LatestReports) > 0 || w.OmittedReports != 0) || w.Reason == "" || w.Completed < 0 || w.Blocked < 0 || w.Completed > w.Total || w.Blocked > w.Total-w.Completed {
 		return false
 	}
-	return validDecision(w.Revision, w.Approval, w.Stage, w.Total, w.Completed)
+	return validDecision(w.Revision, w.Approval, w.Stage, w.Total, w.Completed) && (w.Stage != "draft-decision" || w.Draft != nil)
 }

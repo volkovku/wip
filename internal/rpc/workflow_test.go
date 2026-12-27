@@ -61,7 +61,7 @@ func TestWorkEligibility(t *testing.T) {
 	seed("INSERT INTO task_blocks VALUES (?,3,'Still waiting')", stepSession)
 	check("plan.import", doc, `"revision":2`)
 	check("task.show", claimThree, `"status":"blocked"`, `"unmet_prerequisites":[5]`, `"block_reason":"Still waiting"`)
-	next(`"action":"approve"`)
+	next(`"action":"blocked"`, `"draft":{"revision":2,"approval":"pending"}`)
 	seed("UPDATE sessions SET finished_at=last_activity_at")
 	seed("INSERT INTO session_pauses VALUES (?,NULL)", stepSession)
 	next(`"action":"finished"`)

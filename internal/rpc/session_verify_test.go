@@ -66,13 +66,15 @@ func TestSessionVerify(t *testing.T) {
 	check("review")
 	doc := strings.Replace(planThree, "## Task", `## Checks\n1. go test\n   ./...\n2. go test  ./...\n3. **Review**\n## Task`, 1)
 	call("plan.import", doc, `"revision":2`)
-	reject(verify(checkInput), rpc.CodeStaleRevision)
+	check("review")
 	report := strings.Replace(checkInput, `"revision":1`, `"revision":2`, 1)
+	reject(verify(report), rpc.CodeStaleRevision)
 	reject(verify(strings.Replace(report, `"revision":2`, `"revision":3`, 1)), rpc.CodeStaleRevision)
 	for _, arg := range []string{`"actor":"Ada"`, `"task_id":3`, `"if_version":1`} {
 		reject(verifyPrefix+report+","+arg+"}", rpc.CodeInvalidParams)
 	}
 	call("plan.approve", strings.Replace(decisionOne, ":1", ":2", 1), `"approval":"approved"`)
+	reject(verify(checkInput), rpc.CodeStaleRevision)
 	check("start")
 	call("task.done", claimThree, `"revision":2`)
 	call("task.done", strings.Replace(claimThree, ":3", ":4", 1), `"revision":2`)

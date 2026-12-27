@@ -79,6 +79,8 @@ func TestTaskBlocks(t *testing.T) {
 	}
 	check("task.show", claimThree, `"version":10`)
 	check("plan.import", planFour, `"revision":2`)
+	check("task.show", claimThree, `"version":10`)
+	check("plan.approve", strings.Replace(decisionOne, ":1", ":2", 1), `"approval":"approved"`)
 	reject("task.unblock", claimThree, rpc.CodeTaskNotFound)
 	if _, err := db.Exec("UPDATE tasks SET state='closed' WHERE task_id=4"); err != nil {
 		t.Fatal(err)

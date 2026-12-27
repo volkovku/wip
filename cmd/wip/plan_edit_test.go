@@ -153,6 +153,10 @@ func TestEditorOrder(t *testing.T) {
 		t.Fatal(got)
 	}
 	c.run("task-edit", "3", "--details=")
+	if show := c.run("task-show", "3", "--json"); !strings.Contains(show, `"details":"Changed"`) {
+		t.Fatal(show)
+	}
+	c.run("plan-approve", "--revision", "7")
 	if show := c.run("task-show", "3", "--json"); !strings.Contains(show, `"details":""`) {
 		t.Fatal(show)
 	}
@@ -169,12 +173,19 @@ func TestEditorDelete(t *testing.T) {
 	}
 	c.run("task-done", "5")
 	c.run("task-delete", "5")
-	c.reject("task not found", "task-show", "5")
 	c.reject("task not found", "task-delete", "5")
+	if got := c.run("task-show", "5", "--json"); !strings.Contains(got, `"status":"closed"`) {
+		t.Fatal(got)
+	}
+	if got := c.run("session-next", "--json"); !strings.Contains(got, `"draft":{"revision":2,"approval":"pending"}`) {
+		t.Fatal(got)
+	}
+	c.run("plan-approve", "--revision", "2")
+	c.reject("task not found", "task-show", "5")
 	if got := c.run("task-list", "--json"); !strings.Contains(got, `"tasks":[]`) {
 		t.Fatal(got)
 	}
-	if got := c.run("session-next", "--json"); !strings.Contains(got, `"action":"approve"`) {
+	if got := c.run("session-next", "--json"); !strings.Contains(got, `"action":"review"`) {
 		t.Fatal(got)
 	}
 	if got := c.run("plan-export", "--revision", "1"); !strings.Contains(got, "## Task 5 Original") {
@@ -353,6 +364,10 @@ func TestEditorCriteria(t *testing.T) {
 	}
 	c.run("criterion-edit", "8", "Revised")
 	c.views([]string{"Criterion 8", "Revised", "pending"}, []string{"Check A"})
+	if got := c.run("task-show", "1", "--json"); !strings.Contains(got, `"criterion_id":8`) || !strings.Contains(got, "Check A") || strings.Contains(got, "Revised") {
+		t.Fatal(got)
+	}
+	c.run("plan-approve", "--revision", "4")
 	if got := c.run("task-show", "1", "--json"); strings.Contains(got, `"criterion_id":8`) || !strings.Contains(got, "Revised") {
 		t.Fatal(got)
 	}

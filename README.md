@@ -32,7 +32,7 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip password-clear --help
 ```
 
-All eight help commands exit with code 0 and print usage to stdout. Root help lists 55 commands. Help and argument validation work offline without a server or a database.
+All eight help commands exit with code 0 and print usage to stdout. Root help lists 57 commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status
@@ -109,13 +109,15 @@ wip session-status --session-id "$session_id" --json
 
 Save the [five-task example](docs/WORKFLOW.md#plan-revisions) as `plan.md`. The CLI reads one regular UTF-8 file of up to 1 MiB, including a bare filename. Import prints the new revision number. Open `review.html` offline. Approve the revision shown there or request changes with `wip plan-reject --session-id "$session_id" --revision 1 --reason "Specify which occurrence stays selected."`. Each import needs a new approval. To revise the plan, edit `saved.md` and import it again with the same session ID.
 
+After approval, edits and imports create drafts. Use `wip plan-draft --session-id "$session_id"` to copy the approved plan explicitly. The active plan keeps its progress until you approve the proposed revision. Use `wip plan-discard --session-id "$session_id" --revision 2` to discard draft 2 and return to the approved plan.
+
 The status report shows the issue goal, state, workflow stage, progress, blocked count, reason, project, branch, worktree and UTC timestamps. The Activity line shows the latest recorded workflow time. JSON also includes the full issue and both identifiers. Use `wip server-stop` to shut down the server for all sessions. Start it again and repeat the status command with the same UUID.
 
 The five-task example starts at 0/5. After approval, `session-next` recommends task 1 and prints the command for its details. `task-list` shows tasks in saved order. Use `task-show 3` to inspect the third task, its applicable requirements, criteria and checks. Add `--json` to any query for the structured result. The [agent workflow](docs/WORKFLOW.md#agent-workflow) explains how claims and blockers affect selection.
 
 The next worker can read the latest handoff with `task-show 3` and claim the task with `task-start 3`. After reporting each criterion and local check separately, the worker can complete the task with `task-done 3`. Use the version from the details in `--if-version` to reject a write based on an older view. See [task progress](docs/WORKFLOW.md#task-progress).
 
-Run checks outside `wip`. Save one [agent report](docs/WORKFLOW.md#report-input) per attempt. A recorded failure is a successful command. Inspect the latest task reports with `task-show` and session reports with `session-status`. Use `session-history` or the dashboard timeline for every attempt and its evidence. A new revision starts with an empty set of applicable results.
+Run checks outside `wip`. Save one [agent report](docs/WORKFLOW.md#report-input) per attempt. A recorded failure is a successful command. Inspect the latest task reports with `task-show` and session reports with `session-status`. Use `session-history` or the dashboard timeline for every attempt and its evidence. An approved revision starts with an empty set of applicable results.
 
 A claim opens one implementation step. Finishing that step releases the claim and leaves the task open. Use `wip step-start "Inspect links" --session-id "$session_id" --task-id 3` to time a separate activity. A session can have several open steps. Each start prints a new step ID. Finish it once with `succeeded`, `failed`, `cancelled` or `interrupted`. An open step survives a restart. To retry, start a new step with the same name. The optional `--task-id 3` requires an existing open task 3 in that session. Import a plan to create tasks. See [steps and notes](docs/WORKFLOW.md#steps-and-notes).
 

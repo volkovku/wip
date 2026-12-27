@@ -25,6 +25,8 @@ _Avoid using a branch name or worktree path as a synonym for project ID._
 
 **Plan approval** — The owner's agreement to a specific revision. A **plan rejection** records the requested changes against that revision. Each new revision needs a fresh decision. Recording progress preserves approval.
 
+**Draft** — A proposed revision based on the approved plan. Edits and imports create new proposals. Approval applies the proposal to live progress. Discard returns the default views to the approved plan and preserves the draft history.
+
 **Task** — A unit of planned work with a stable **task ID** unique within its session. Moving task 3 to the first position leaves its ID at 3. Deleting the task preserves its history and reserves its ID.
 _Avoid using “task number” to mean the task's position in the plan._
 

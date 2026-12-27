@@ -18,8 +18,14 @@ type PlanImportParams struct {
 }
 type PlanRevision struct {
 	StartResult
+	ActiveRevision int64  `json:"active_revision,omitempty"`
+	Revision       int64  `json:"revision"`
+	Approval       string `json:"approval"`
+}
+type PlanDraft struct {
 	Revision int64  `json:"revision"`
 	Approval string `json:"approval"`
+	Reason   string `json:"reason,omitempty"`
 }
 type PlanImporter func(context.Context, PlanImportParams, time.Time, json.RawMessage) (json.RawMessage, error)
 
@@ -52,7 +58,7 @@ func ImportPlan(ctx context.Context, endpoint, credential string, params PlanImp
 }
 
 func (r PlanRevision) valid(session string) bool {
-	return r.SessionID == session && validProjectID(r.ProjectID) && r.Revision > 0 && (r.Approval == "pending" || r.Approval == "approved" || r.Approval == "rejected")
+	return r.SessionID == session && validProjectID(r.ProjectID) && r.Revision > 0 && r.ActiveRevision >= 0 && r.ActiveRevision < r.Revision && (r.Approval == "pending" || r.Approval == "approved" || r.Approval == "rejected" || r.Approval == "discarded" && r.ActiveRevision > 0)
 }
 
 func planImport(ctx context.Context, fields map[string]json.RawMessage, importer PlanImporter, started time.Time, id json.RawMessage) (json.RawMessage, *Error) {
@@ -80,8 +86,12 @@ func planResult(result json.RawMessage, err error) (json.RawMessage, *Error) {
 		return result, nil
 	case errors.Is(err, ErrPlanTooLarge):
 		return nil, &Error{CodePlanTooLarge, ErrPlanTooLarge.Error()}
+	case errors.Is(err, ErrTaskTooLarge):
+		return nil, &Error{CodeTaskTooLarge, ErrTaskTooLarge.Error()}
 	case errors.Is(err, ErrPlanNotFound):
 		return nil, &Error{CodePlanNotFound, "No plan"}
+	case errors.Is(err, ErrApprovalRequired):
+		return nil, &Error{CodeApprovalRequired, "Plan approval required before starting a draft"}
 	case errors.Is(err, ErrStaleRevision):
 		return nil, &Error{CodeStaleRevision, ErrStaleRevision.Error()}
 	case errors.Is(err, ErrRevisionNotFound):

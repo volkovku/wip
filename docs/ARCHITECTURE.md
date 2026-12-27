@@ -72,6 +72,8 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `task-list` | `task.list` | `session_id` |
 | `task-show` | `task.show` | `session_id`, positive integer `task_id` |
 | `plan-import` | `plan.import` | `session_id`, `markdown` |
+| `plan-draft` | `plan.draft` | `session_id` |
+| `plan-discard` | `plan.discard` | `session_id`, integer `revision`, optional `actor` |
 | `plan-export` | `plan.export` | `session_id`, optional integer `revision` |
 | `plan-preview` | `plan.preview` | `session_id`, optional integer `revision` |
 | `plan-approve` | `plan.approve` | `session_id`, integer `revision`, optional `actor` |
@@ -186,7 +188,11 @@ The [discovery commands](WORKFLOW.md#finding-a-session) query collections withou
 
 The CLI reads the explicitly named regular file and sends its UTF-8 text alone with the session selector. The server checks the decoded 1 MiB limit and parses top-level headings and lists with Goldmark. See [plan revisions](WORKFLOW.md#plan-revisions) for the format and legacy conversion.
 
-An immediate SQLite transaction allocates the next revision, stores the ordered definition and reserves omitted IDs. An unfinished task step blocks removal. Stable IDs preserve progress for unchanged obligations. Changes to applicable requirements, criteria or required task checks reopen affected tasks in the same transaction. The transaction updates activity and records one successful `plan-import` invocation linked to a `plan-imported` event with the revision. The session issue remains the source for status.
+An immediate SQLite transaction allocates the next revision, stores the ordered definition and checks retired IDs and unfinished task steps. The transaction updates activity and records one successful `plan-import` invocation linked to a `plan-imported` event with the revision. The session issue remains the source for status.
+
+Schema 17 links each proposal to its approved base in `plan_drafts`. It keeps existing revisions and their task states intact. Before the first approval, edits and imports update the initial plan directly. Revision-scoped dependency edges can reference proposed tasks before activation. Graph validation checks endpoints against the saved definition. A `plan-drafted` event records an explicit copy. Later edits and imports inherit the base. The server reads the latest visible revision for plan views and its base for workflow operations. A `plan-discarded` event excludes that draft and its intermediate versions from default selection. Numbered views and history remain available.
+
+Approval applies the saved definition in one transaction. The server checks live steps again, reserves removed IDs, adds new tasks and compares obligations with the base. It reopens only closed tasks with changed requirements, criteria or named checks. Rejection preserves the draft and feedback. Neither rejection nor discard changes active task records. Competing approval and discard requests serialize under the writer lock.
 
 Each [individual edit](WORKFLOW.md#task-editing-and-dependencies) creates a pending revision under the same writer lock. The server allocates IDs inside the session, preserves previous revisions and copies the dependency graph forward with any requested change. A Markdown round trip preserves prerequisite IDs across reordering. Validate the graph before accepting a new revision. A new task can initialize the plan from the session issue. Task order and stable IDs are independent.
 
@@ -194,13 +200,13 @@ An invalid position returns -32030. Dependency errors use -32031 for invalid end
 
 Each result includes canonical `session_id`, unchanged `project_id`, numeric `revision` and `approval`. Imports return `pending`. Decisions and views report the selected revision's state. Export adds `markdown` and preview adds `html`. Both render the same stored definition. The template escapes supplied text and embeds styling. Before committing an import or decision the server checks both encoded views with a CLI UUID, envelope and newline against the 8 MiB limit.
 
-Decision writes check the latest revision of an open session in the same immediate transaction as the event and invocation. Each `plan-approved` or `plan-rejected` event stores the revision, actor and UTC microsecond timestamp. Rejection stores its reason in the event. Views and server recommendations read the definition and latest decision in one query ordered by event ID. The preview includes current feedback as text. Export carries the state in its comment. A superseded revision returns -32015 and directs the caller to preview the latest revision.
+Decision writes check the latest visible revision of an open session in the same immediate transaction as the event and invocation. Each `plan-approved`, `plan-rejected` or `plan-discarded` event stores the revision, actor and UTC microsecond timestamp. Rejection stores its reason in the event. Views read the definition and latest decision in one query ordered by event ID. The preview includes current feedback as text. Export carries the state in its comment. Draft results include `active_revision`. A superseded revision returns -32015 and directs the caller to preview the latest revision.
 
 Plan errors use -32006 for invalid Markdown, -32007 for no plan, -32008 for a missing revision, -32009 for duplicate IDs, -32010 for active task removal, -32011 for a retired ID, -32012 for a repeated legacy import, -32013 for oversized views and -32014 for a legacy ID conflicting with an existing task. Unknown sessions use -32001 and finished sessions reject imports with -32005.
 
 ## Agent queries
 
-The four [agent queries](WORKFLOW.md#agent-workflow) use one SQLite snapshot each. The server reads current membership and order from the latest plan and joins task states and live claims by session and task ID. A pause overrides plan decisions. A finish record takes precedence over a pause. A block or an incomplete prerequisite excludes a task from selection without releasing its claim. The server counts each blocked task once.
+The four [agent queries](WORKFLOW.md#agent-workflow) use one SQLite snapshot each. The server reads current membership and order from the active plan and joins task states and live claims by session and task ID. Status and next include the outstanding `draft` when present. A pause overrides plan decisions. A finish record takes precedence over a pause. A block or an incomplete prerequisite excludes a task from selection without releasing its claim. The server counts each blocked task once.
 
 Schema 9 stores handoffs ordered by persistent ID. Schema 10 adds session pauses, task blocks and revision-scoped dependencies. Schema 11 links each new handoff event to its report. Earlier reports retain their original ordering without synthetic events. Details read only the applicable sections and the newest handoff for that task. Missing plans return -32007 for list and show. Missing and retired tasks return -32002.
 
@@ -208,7 +214,7 @@ Status reasons, task summary excerpts in recommendations and rejection or pause 
 
 ## Task claims and step transitions
 
-A `task.start` transaction checks the latest revision's approval, membership in its definition and the task's open state. Missing approval returns -32016. A competing claim returns -32017. The server opens an `implementation` step and writes one invocation linked to `task-started` and `step-started` events in that order. Both events carry the actor and approved revision. The paired events identify the step holding the claim until it finishes. Ordinary step names have no effect on claims.
+A `task.start` transaction checks the active revision's approval, membership in its definition and the task's open state. Missing approval returns -32016. A competing claim returns -32017. The server opens an `implementation` step and writes one invocation linked to `task-started` and `step-started` events in that order. Both events carry the actor and approved revision. The paired events identify the step holding the claim until it finishes. Ordinary step names have no effect on claims.
 
 The server reads the task version in the same snapshot as its details. The latest event ID for that task or a plan import, edit or decision in that session supplies the version. Each task progress write checks optional `if_version` inside the immediate transaction. A mismatch returns -32018. A pause, manual block or unmet prerequisite prevents a claim or completion and returns -32019. A duplicate manual block returns -32020 and an absent manual block returns -32021. Conflicts include a canonical task reload command.
 

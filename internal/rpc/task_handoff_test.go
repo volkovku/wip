@@ -125,4 +125,17 @@ func TestHandoffDisplayBoundary(t *testing.T) {
 	}
 	check("task.start", claimThree, `"step_id":1`)
 	check("step.finish", `{"session_id":"`+stepSession+`","step_id":1,"outcome":"failed"}`, `"outcome":"failed"`)
+	// A replacement import may precede a large live handoff. Approval must
+	// check the projected detail against that new handoff and roll back.
+	check("plan.import", strings.Replace(planThree, "Three", "Three\\n"+body, 1), `"revision":2`)
+	if got := handoff(exact - 1024); !strings.Contains(got, `"revision":1`) {
+		t.Fatal(got)
+	}
+	before = show()
+	if got := sendStep(server, "plan.approve", strings.Replace(decisionOne, ":1", ":2", 1)).Body.String(); !hasErrorCode(got, rpc.CodeTaskTooLarge) {
+		t.Fatal(got)
+	}
+	if !bytes.Equal(before, show()) {
+		t.Fatal("failed activation changed the active task")
+	}
 }

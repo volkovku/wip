@@ -64,6 +64,8 @@ func TestReleaseWorkflow(t *testing.T) {
 	call("task-delete", "2")
 	call("plan-preview")
 	call("plan-approve", "--revision", "13")
+	call("plan-draft")
+	call("plan-discard", "--revision", "14")
 	call("task-list")
 	call("task-show", "1")
 	call("task-start", "1")

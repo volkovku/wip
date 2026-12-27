@@ -12,7 +12,7 @@ func SetCheckpoint(db *sql.DB, now func() time.Time) rpc.CheckpointWriter {
 	return func(ctx context.Context, params rpc.CheckpointParams, started time.Time, id json.RawMessage) (json.RawMessage, error) {
 		return transition(ctx, db, now, started, id, params.SessionID, "checkpoint-set", "checkpoint-set", func(tx *sql.Tx, scope *transitionScope, at int64) (any, error) {
 			report := params.Report
-			view, err := loadPlan(ctx, tx, rpc.PlanSelector{SessionID: params.SessionID})
+			view, _, err := loadWorkflowPlan(ctx, tx, params.SessionID)
 			if err != nil {
 				return nil, err
 			}
