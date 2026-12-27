@@ -204,7 +204,7 @@ Schema 17 links each proposal to its approved base in `plan_drafts`. It keeps ex
 
 Approval applies the saved definition in one transaction. The server checks live steps again, reserves removed IDs, adds new tasks and compares obligations with the base. It reopens only closed tasks with changed requirements, criteria or named checks. Rejection preserves the draft and feedback. Neither rejection nor discard changes active task records. Competing approval and discard requests serialize under the writer lock.
 
-With `markdown` omitted, `plan.validate` reads the latest visible revision, its decision and dependencies in one transaction. Explicit null and blank values are invalid. The result adds `revision`, `approval`, the draft base as `active_revision` when applicable and prerequisite IDs as `requires` on dependent tasks.
+With `markdown` omitted, `plan.validate` reads the latest visible revision, its decision and dependencies in one transaction. For a draft, the same transaction checks whether a removed task has an unfinished step and returns -32010 if it does. Explicit null and blank values are invalid. The result adds `revision`, `approval`, the draft base as `active_revision` when applicable and prerequisite IDs as `requires` on dependent tasks.
 
 With `markdown` supplied, `plan.validate` runs the same import checks in a transaction that rolls back before the dispatcher completes the invocation. The result contains the session and project identifiers, status, task criteria and normalized check names. Unmapped criteria include a diagnostic. Invalid candidates use the corresponding import error code. A later import evaluates the candidate again against the current session.
 

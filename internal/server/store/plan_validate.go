@@ -50,6 +50,12 @@ func validateStored(ctx context.Context, db *sql.DB, session string) (rpc.PlanVa
 	if err != nil {
 		return rpc.PlanValidation{}, err
 	}
+	// A step can start on the approved plan after the draft removes its task.
+	if view.ActiveRevision != 0 {
+		if err := checkTasks(ctx, tx, session, view.definition); err != nil {
+			return rpc.PlanValidation{}, err
+		}
+	}
 	var def plan.Definition
 	if err := json.Unmarshal([]byte(view.definition), &def); err != nil {
 		return rpc.PlanValidation{}, err
