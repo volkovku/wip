@@ -260,7 +260,7 @@ Use a titled checklist with top-level `- [ ]` and `- [x]` items under `## Implem
 The previous worker reported that the fixture is ready.
 ```
 
-`Constraints`, `Shared constraints`, `Requirements` and `Shared requirements` become shared requirements. `Checks`, `Required checks` and `Session checks` contain session check lists. Use `- Task 2: ...` under `Acceptance criteria` or an indented `- Criterion: ...` under the task. An indented `- Check: ...` names a required task check. Use `task-show 2` to inspect the effective rules. The preview and export retain other prose, mockups, fenced examples and the checkpoint as reported text. Imported notes never grant approval, create a passing report or record a review.
+`Constraints`, `Shared constraints`, `Requirements` and `Shared requirements` become shared requirements. `Checks`, `Required checks` and `Session checks` contain session check lists. Use `- Task 2: ...` under `Acceptance criteria` or an indented `- Criterion: ...` under the task. An indented `- Check: ...` names a required task check. Two or four spaces work for these nested items. Fenced examples remain inert. Use `task-show 2` to inspect the effective rules. The preview and export retain other prose, mockups, fenced examples and the checkpoint as reported text. Imported notes never grant approval, create a passing report or record a review.
 
 If ownership is unclear, the preview shows `Unmapped criteria` and approval fails. Ask for explicit task IDs. In a separate copy of the export, move each item under the appropriate task as a `### Criterion <id>` section with a unique ID and remove the resolved section. Reimport the copy and preview the new revision. For subsequent changes to a legacy file, reconcile its tasks against the exported IDs by identity. Retain the IDs of existing tasks, assign unused IDs to new tasks and preserve any prerequisite lists. The original file stays untouched.
 
@@ -346,7 +346,7 @@ wip task-reopen 3 --session-id "$session_id" --reason "Repeat the resize check" 
   --actor Ada --if-version 12
 ```
 
-The server records `task-reopened` with the actor, reason and task ID. The actor defaults to `agent`. A stale version, an already open task or a finished session rejects the request. Reopening retains plan approval and earlier history. Dependent work must wait for the prerequisite to close again. Submit fresh task reports before `task-done` and repeat the required session checks and final review.
+The server records `task-reopened` with the actor, reason and task ID. The actor defaults to `agent`. The server rejects a stale version, an already open task or a paused or finished session. When an early reviewer requests changes, resolve the findings and obtain approval of the corrected task before reopening. Reopening retains plan approval and earlier history. Dependent work must wait for the prerequisite to close again. Submit fresh task reports before `task-done` and repeat the required session checks and final review.
 
 An edit or import also reopens closed tasks whose effective requirements, criteria or named checks changed. Shared rules affect all tasks. Local rules affect only their task. Order changes and equivalent check lists preserve progress. The server records each automatic reopen with the revision change. Preview and approve the new revision before continuing.
 
@@ -454,7 +454,7 @@ wip correction-check --session-id "$session_id" \
 
 Report each focused check with the expected name, source and times. A failure stays pending. A pass advances the batch. The dashboard and task details show the current work. History retains the original findings, all attempts and later decisions.
 
-After early corrections, request the same review on the corrected source and obtain a fresh decision before continuing. Early approval leaves final checks and final review outstanding. After final corrections, submit fresh reports for every required session check on the corrected source and repeat `session-review` before closing the session.
+After early corrections, request the same review on the corrected source and obtain a fresh decision before continuing. When `session-next` asks the agent for a new request, submit the risk again and give the reviewer the new event ID. Early approval leaves final checks and final review outstanding. After final corrections, submit fresh reports for every required session check on the corrected source and repeat `session-review` before closing the session. A late suite report for the previous source cannot satisfy this requirement. If the corrected files change again before review, save a new verified checkpoint and rerun the suite on that snapshot.
 
 ## Decisions and evidence
 
@@ -483,7 +483,7 @@ Only an agent can report an external source change. An edit outside `wip` alone 
 
 Use `checkpoint-set <report>` (`checkpoint.set`) to save recovery details for the current plan revision. Use `checkpoint-show` (`checkpoint.show`) to read them after an interruption. Both require `--session-id`. The latest event ID appears in `session-status` and the dashboard. Earlier reports remain in `session-history`. Saving a checkpoint leaves approval, task progress, checks and review decisions untouched.
 
-For the first checkpoint use `if_event_id` zero. Include the reporter, current revision, fixed base commit, initial snapshot, check references, explicit environment overrides and a next action or blocker. Before the first passing check, omit both verified fields. Use empty arrays or objects for absent references or overrides.
+Limit each submitted checkpoint report to 1 MiB. For the first checkpoint use `if_event_id` zero. Include the reporter, current revision, fixed base commit, initial snapshot, check references, explicit environment overrides and a next action or blocker. Before the first passing check, omit both verified fields. Use empty arrays or objects for absent references or overrides.
 
 ```sh
 wip checkpoint-set --session-id "$session_id" - <<'REPORT'
@@ -505,7 +505,7 @@ Snapshot references and check references are inert text. The server stores only 
 
 ### Source for final checks and review
 
-Report both `source_revision` and `source_digest` on each final check and review. Use the checkpoint base commit and verified digest when available. The latest complete pair in the current plan revision from a verified checkpoint, session check, successful correction check or final review identifies the current source. A check with a conflicting base is rejected when a checkpoint exists. A check without both identifiers cannot replace a known pair or satisfy a required check for it.
+Report both `source_revision` and `source_digest` on each final check and review. Use the checkpoint base commit and verified digest when available. Outside a pending correction cycle, the latest complete pair in the current plan revision from a verified checkpoint, session check, successful correction check or final review identifies the current source. A check with a conflicting base is rejected when a checkpoint exists. A check without both identifiers cannot replace a known pair or satisfy a required check for it.
 
 In this example the plan requires `go test ./...` and all tasks are complete. Supply the actual source identifiers and check times.
 

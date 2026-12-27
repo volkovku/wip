@@ -14,9 +14,10 @@ import (
 
 var legacyItem = regexp.MustCompile(`^ {0,3}-[ \t]+\[([ xX])\][ \t]+(.+)$`)
 
-func legacyTasks(body string, context *strings.Builder) ([]Task, error) {
+func legacyTasks(body string, context *strings.Builder, criteria *int) ([]Task, error) {
 	doc := goldmark.DefaultParser().Parse(text.NewReader([]byte(body)))
 	var tasks []Task
+	var previous ast.Node
 	start := 0
 	for node := doc.FirstChild(); node != nil; node = node.NextSibling() {
 		list, ok := node.(*ast.List)
@@ -39,7 +40,7 @@ func legacyTasks(body string, context *strings.Builder) ([]Task, error) {
 				return nil, rpc.ErrInvalidPlan
 			}
 			if len(tasks) > 0 {
-				tasks[len(tasks)-1].Details = strings.Trim(body[start:offset], "\n")
+				mapDetails(&tasks[len(tasks)-1], previous, body, start, offset, criteria)
 			} else if strings.TrimSpace(body[:offset]) != "" {
 				if context.Len() > 0 {
 					context.WriteString("\n\n")
@@ -48,12 +49,13 @@ func legacyTasks(body string, context *strings.Builder) ([]Task, error) {
 			}
 			tasks = append(tasks, Task{ID: int64(len(tasks) + 1), Summary: strings.TrimSpace(match[2]), ImportedClosed: match[1] != " "})
 			start = offset + end
+			previous = item
 		}
 	}
 	if len(tasks) == 0 {
 		return nil, rpc.ErrInvalidPlan
 	}
-	tasks[len(tasks)-1].Details = strings.Trim(body[start:], "\n")
+	mapDetails(&tasks[len(tasks)-1], previous, body, start, len(body), criteria)
 	return tasks, nil
 }
 
@@ -72,6 +74,7 @@ func legacy(parts []heading) (Definition, error) {
 	var context strings.Builder
 	context.WriteString(parts[0].body)
 	var sections []heading
+	var criteria int
 	for i := 1; i < len(parts); i++ {
 		part := parts[i]
 		if part.level == 1 || part.level == 2 && strings.HasPrefix(strings.ReplaceAll(part.title, "\t", " "), "Task ") {
@@ -88,7 +91,7 @@ func legacy(parts []heading) (Definition, error) {
 			if len(def.Tasks) > 0 {
 				return Definition{}, rpc.ErrInvalidPlan
 			}
-			tasks, err := legacyTasks(part.body, &context)
+			tasks, err := legacyTasks(part.body, &context, &criteria)
 			if err != nil {
 				return Definition{}, err
 			}
@@ -100,7 +103,7 @@ func legacy(parts []heading) (Definition, error) {
 	if len(def.Tasks) == 0 {
 		return Definition{}, rpc.ErrInvalidPlan
 	}
-	var requirements, criteria int
+	var requirements int
 	var unmapped []string
 	var sharedChecks []string
 	for _, part := range sections {
@@ -154,24 +157,15 @@ func legacy(parts []heading) (Definition, error) {
 		def.Shared = append(def.Shared, Section{"Checks", "- " + strings.Join(sharedChecks, "\n- ")})
 	}
 	def.Unmapped = strings.Join(unmapped, "\n")
-	for i := range def.Tasks {
-		task := &def.Tasks[i]
-		if task.Details != "" {
-			mapDetails(task, &criteria)
-		}
-	}
 	return def, nil
 }
 
 // Only top-level detail bullets can declare obligations. Fenced examples,
 // nested checklists and unrecognized instructions remain literal text.
-func mapDetails(task *Task, criteria *int) {
-	body := task.Details
-	doc := goldmark.DefaultParser().Parse(text.NewReader([]byte(body)))
+func mapDetails(task *Task, parent ast.Node, body string, start, end int, criteria *int) {
 	var checks []string
 	var details strings.Builder
-	start := 0
-	for node := doc.FirstChild(); node != nil; node = node.NextSibling() {
+	for node := parent.FirstChild(); node != nil; node = node.NextSibling() {
 		list, ok := node.(*ast.List)
 		if !ok {
 			continue
@@ -190,7 +184,7 @@ func mapDetails(task *Task, criteria *int) {
 			if label == "Check" {
 				checks = append(checks, value)
 			} else {
-				*criteria++
+				(*criteria)++
 				task.Sections = append(task.Sections, Section{fmt.Sprintf("Criterion %d", *criteria), value})
 			}
 			offset := strings.LastIndexByte(body[:line.Start], '\n') + 1
@@ -201,7 +195,7 @@ func mapDetails(task *Task, criteria *int) {
 			}
 		}
 	}
-	details.WriteString(body[start:])
+	details.WriteString(body[start:end])
 	task.Details = strings.Trim(details.String(), "\n")
 	if task.Details != "" {
 		task.Details = fencedText(task.Details)
