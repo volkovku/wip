@@ -134,7 +134,7 @@ Task checks
 
 All four queries return the canonical `session_id` and unchanged `project_id`. With no plan, status and next report 0/0 with null revision and approval. List and show require a plan. The task ID must belong to the current revision.
 
-- `session-status` includes the full issue and a `workflow` object with `revision`, `approval`, `stage`, `completed`, `total`, `blocked`, `reason` and `latest_reports`. The array lists the latest session reports for the current revision, newest first. Each summary contains `name`, `outcome`, `reporter` and `finished_at`. If the encoded workflow exceeds its 8192-byte allowance, the server keeps whole summaries from the start of the list and returns `omitted_reports` and `reports_hint` with `session-history`.
+- `session-status` includes the full issue and a `workflow` object with `revision`, `approval`, `stage`, `completed`, `total`, `blocked`, `reason` and `latest_reports`. The array lists the latest session reports for the current revision, newest first. With a verified checkpoint, it includes only reports since the last source change. Use `session-history` for earlier snapshots and late reports. Each summary contains `name`, `outcome`, `reporter` and `finished_at`. If the encoded workflow exceeds its 8192-byte allowance, the server keeps whole summaries from the start of the list and returns `omitted_reports` and `reports_hint` with `session-history`.
 - `session-next` uses the plan title or the issue goal, gives the revision, approval and progress, and returns `action`, `actor`, `reason`, `task_id` and `summary`. The last two fields are null for actions without a task.
 - `task-list` returns the revision, approval and ordered `tasks` with `task_id`, `status` and `summary`. Closed tasks take precedence over blocks, then active claims and open work.
 - `task-show` includes the selected task, `version`, `details`, `shared_requirements`, `requirements`, `examples`, `criteria`, `session_checks`, `checks`, `claim`, `block_reason`, `unmet_prerequisites` and the latest `handoff`. When task reports exist for this revision, `latest_reports` includes their summaries in descending event order. Requirements and criteria carry `id` and `text`. A claim includes `actor` and `step_id`, even under a block. Missing optional values are null and empty collections are arrays.
@@ -431,6 +431,8 @@ wip session-review --session-id "$session_id" \
 
 After closing a task, request an early review of its focused checks and reported source. The plan must be approved and the session unpaused. Include the risk to examine. The request returns an event ID and takes priority over ordinary implementation in `session-next`. Use `task-show` to see the request. When a source is already recorded, use its revision and digest. Even a checkpoint without a verified digest fixes the base commit for the next request. After a source change, record the new checkpoint and submit a fresh request, even if you returned to an earlier digest. A new risk or source can replace a pending request.
 
+While the review is pending, `task-start` and `task-done` reject every later task in the current plan order, even without a dependency. A worker who already holds a claim keeps it. The error identifies the review event and task. After changes are requested, the restriction continues through the last passing correction check until the reviewer approves the fresh request for the corrected source.
+
 ```sh
 wip task-review 3 --session-id "$session_id" --json \
   '{"reporter":"Ada","revision":1,"source_revision":"base","source_digest":"A","risk":"Check selection after resize"}'
@@ -509,7 +511,9 @@ Snapshot references and check references are inert text. The server stores only 
 
 ### Source for final checks and review
 
-Report both `source_revision` and `source_digest` on each final check and review. Use the checkpoint base commit and verified digest when available. Outside a pending correction cycle, the latest complete pair in the current plan revision from a verified checkpoint, session check, successful correction check or final review identifies the current source. A check with a conflicting base is rejected when a checkpoint exists. A check without both identifiers cannot replace a known pair or satisfy a required check for it.
+Report both `source_revision` and `source_digest` on each final check and review. The latest verified checkpoint for the current plan revision identifies the source by its base commit and verified digest. A later successful correction check can move the source as described under [early reviews and corrections](#early-reviews-and-corrections). Without a verified checkpoint, the latest complete pair from an applicable session check, successful correction check or final review identifies the source.
+
+The server rejects a check with a conflicting base when a checkpoint exists. A check without both identifiers cannot replace a known pair or satisfy a required check for it. After a verified checkpoint, a late result for another digest stays in history. The server selects the latest report for each name after excluding those late results. This preserves a current pass, failure or invalidation and any approval for the current source.
 
 In this example the plan requires `go test ./...` and all tasks are complete. Supply the actual source identifiers and check times.
 
@@ -522,7 +526,18 @@ wip session-review --session-id "$session_id" - <<'REPORT'
 REPORT
 ```
 
-After invalidation, submit a fresh pass for each pending check. Mixed digests keep the session at `verify` until all required checks pass on the same pair. A different pair supersedes earlier reviews even if the previous source returns later. The session then requires another review. The dashboard, checkpoint and history retain the reported review source. Plans without required session checks can establish the first pair in the review.
+To switch from A to B after recording a verified checkpoint, save a new verified checkpoint. Here the last checkpoint event ID was 12. Use the actual ID from `checkpoint-show --json`.
+
+```sh
+wip checkpoint-set --session-id "$session_id" - <<'REPORT'
+{"reporter":"Ada","revision":1,"if_event_id":12,"base_commit":"base","initial_snapshot":"/missing/start","verified_snapshot":"/missing/B","verified_digest":"digest-B","check_refs":[],"environment":{},"next_action":"Run the final suite"}
+REPORT
+wip session-next --session-id "$session_id"
+```
+
+Expect `verify` even if a report for A arrives after the switch. Repeat the check and review above with `digest-B` and fresh check times. Another checkpoint for B preserves those results. Returning to A requires a new checkpoint, fresh checks and a new review. The dashboard, checkpoint and history retain the reported review source.
+
+After invalidation, submit a fresh pass for each pending check. Without a verified checkpoint, mixed digests keep the session at `verify` until all required checks pass on the same pair. Plans without required session checks can establish the first pair in the review.
 
 Earlier sessions remain readable. A session with no reported pair can continue using source-free reports. To bind active work, submit a verified checkpoint or rerun the required checks and report both identifiers on every pass. Then submit a review with the same pair.
 

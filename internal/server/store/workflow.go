@@ -41,6 +41,7 @@ type workflow struct {
 	view           planView
 	identity       rpc.QueryIdentity
 	tasks          []taskState
+	earlierReview  *taskState
 	completed      int
 	blocked        int
 }
@@ -56,6 +57,10 @@ func readWorkflow(ctx context.Context, tx *sql.Tx, id string, selected int64) (w
 	}
 	w.identity.Revision = &view.Revision
 	w.identity.Approval = &view.Approval
+	reviews, err := view.taskReviews(ctx, tx)
+	if err != nil {
+		return w, err
+	}
 	// The current definition supplies membership and order. The step paired with
 	// a task-started event identifies the claim across revisions.
 	rows, err := tx.QueryContext(ctx, `WITH claims AS (
@@ -70,7 +75,7 @@ FROM json_each(?,'$.Tasks') item
 JOIN tasks t ON t.session_id=? AND t.task_id=json_extract(item.value,'$.ID')
 LEFT JOIN claims c ON c.task_id=t.task_id
 LEFT JOIN task_blocks b ON b.session_id=t.session_id AND b.task_id=t.task_id
-WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition, id, selected, selected)
+WHERE ?=0 OR t.task_id=? OR ? ORDER BY item.key`, id, view.Revision, view.definition, id, selected, selected, len(reviews) > 0)
 	if err != nil {
 		return w, err
 	}
@@ -80,6 +85,14 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 		var unmet string
 		if err := rows.Scan(&task.TaskID, &task.Summary, &task.Status, &task.holder, &task.stepID, &task.handoff, &task.blockReason, &unmet); err != nil {
 			return w, err
+		}
+		task.review = reviews[task.TaskID]
+		if selected != 0 && task.TaskID != selected {
+			// Only reviews before the selected task can block its progress.
+			if w.earlierReview == nil && task.pendingReview() {
+				w.earlierReview = &task
+			}
+			continue
 		}
 		if err := json.Unmarshal([]byte(unmet), &task.unmet); err != nil {
 			return w, err
@@ -93,11 +106,14 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 			task.Status = "active"
 		}
 		w.tasks = append(w.tasks, task)
+		if selected != 0 {
+			break
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return w, err
 	}
-	if err := w.readTaskReviews(ctx, tx); err != nil {
+	if err := w.readTaskCorrections(ctx, tx); err != nil {
 		return w, err
 	}
 	if err := w.readFinalCorrections(ctx, tx); err != nil {
@@ -114,10 +130,14 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 		if err != nil {
 			return w, err
 		}
-		err = readChecks(ctx, tx, id, view.Revision, nil, false, func(eventID, _ int64, summary rpc.CheckSummary, source rpc.Source) {
-			if excluded[eventID] {
+		// Choose the latest report per name only after discarding late events.
+		seen := map[string]bool{}
+		err = readChecks(ctx, tx, id, view.Revision, nil, false, w.sourceBoundary, func(eventID, _ int64, summary rpc.CheckSummary, source rpc.Source) {
+			name := plan.CheckName(summary.Name)
+			if excluded[eventID] || seen[name] {
 				return
 			}
+			seen[name] = true
 			w.reports = append(w.reports, summary)
 			if w.source == nil || eventID > w.sourceBoundary && source == *w.source {
 				w.applicable = append(w.applicable, summary)
@@ -127,7 +147,7 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 			return w, err
 		}
 		w.review, event, err = latestReview(ctx, tx, id, view.Revision)
-		w.reviewCurrent = w.review != nil && event > w.sourceBoundary && matchesSource(w.review, w.source)
+		w.reviewCurrent = w.review != nil && !excluded[event] && event > w.sourceBoundary && matchesSource(w.review, w.source)
 	}
 	if selected != 0 && len(w.tasks) > 0 {
 		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? OR revision=? AND kind IN ('plan-imported','plan-approved','plan-rejected','task-added','task-edited','task-moved','task-deleted','dependency-added','dependency-removed','requirement-added','requirement-edited','requirement-deleted','criterion-added','criterion-edited','criterion-deleted'))`, id, selected, view.Revision).Scan(&w.tasks[0].version)

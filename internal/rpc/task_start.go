@@ -105,7 +105,7 @@ func taskError(err error) *Error {
 	case errors.Is(err, ErrStaleTask):
 		return &Error{CodeStaleTask, ErrStaleTask.Error()}
 	case errors.Is(err, ErrTaskBlocked):
-		return &Error{CodeTaskBlocked, ErrTaskBlocked.Error()}
+		return &Error{CodeTaskBlocked, err.Error()}
 	case errors.Is(err, ErrAlreadyBlocked):
 		return &Error{CodeAlreadyBlocked, ErrAlreadyBlocked.Error()}
 	case errors.Is(err, ErrNotBlocked):

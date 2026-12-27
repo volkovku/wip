@@ -110,6 +110,9 @@ func TestCorrectionSourceUntilRenewedReview(t *testing.T) {
 			c.reject("source", "session-review", bindSnapshot(approvalReport, "A"))
 			c.run("session-review", bindSnapshot(approvalReport, source))
 			c.expectNext("session-finish")
+			if source == "C" {
+				c.saveSnapshot(c.reviewEvent("checkpoint-show"), "A")
+			}
 			c.run("session-verify", suite)
 			c.expectNext("review")
 		})
@@ -174,6 +177,9 @@ func TestEarlyCorrectionSourceAuthority(t *testing.T) {
 			c.run("task-done", "2")
 			c.expectNext("verify")
 			c.reject("checks", "session-review", bindSnapshot(approvalReport, "A"))
+			if source == "C" {
+				c.saveSnapshot(c.reviewEvent("checkpoint-show"), "A")
+			}
 			c.run("session-verify", suite)
 			c.expectNext("review")
 			c.run("session-review", bindSnapshot(approvalReport, "A"))

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/volkovku/wip/internal/rpc"
@@ -57,17 +58,7 @@ func RecordCheck(db *sql.DB, now func() time.Time) rpc.CheckWriter {
 			scope.check = &report
 			result := &rpc.CheckResult{StartResult: view.StartResult, Revision: report.Revision, TaskID: params.TaskID, CheckSummary: report.CheckSummary}
 			if report.Outcome == "invalidated" {
-				var last string
-				after, err := latestReopen(ctx, tx, params.SessionID, params.TaskID)
-				if err != nil {
-					return nil, err
-				}
-				err = tx.QueryRowContext(ctx, `SELECT json_extract(report,'$.outcome') FROM check_reports
-WHERE session_id=? AND revision=? AND task_id IS ? AND event_id>? AND coalesce(json_extract(report,'$.criterion_id'),0)=? AND (?<>0 OR name_key=?) ORDER BY event_id DESC LIMIT 1`, params.SessionID, report.Revision, params.TaskID, after, report.CriterionID, report.CriterionID, plan.CheckName(report.Name)).Scan(&last)
-				if err == sql.ErrNoRows || last == "invalidated" {
-					return nil, rpc.ErrNoCheck
-				}
-				return result, err
+				return result, validateInvalidation(ctx, tx, params)
 			}
 			start, err := time.Parse(time.RFC3339Nano, report.StartedAt)
 			if err != nil {
@@ -106,26 +97,74 @@ VALUES (?,?,?,?,?,?)`, event, result.SessionID, result.Revision, result.TaskID, 
 	return err
 }
 
+func validateInvalidation(ctx context.Context, tx *sql.Tx, params rpc.CheckParams) error {
+	id, report := params.SessionID, params.Report
+	name := plan.CheckName(report.Name)
+	var verified bool
+	if params.TaskID == nil {
+		if err := tx.QueryRowContext(ctx, "SELECT "+hasVerifiedCheckpoint, id, report.Revision).Scan(&verified); err != nil {
+			return err
+		}
+	}
+	var lateDigest *string
+	if verified {
+		w, err := readWorkflow(ctx, tx, id, 0)
+		if err != nil {
+			return err
+		}
+		// All forms of a current invalidation refer to the same visible result.
+		if report.SourceDigest == nil || strings.Trim(*report.SourceDigest, " ") == "" || *report.SourceDigest == w.source.Digest {
+			for _, current := range w.reports {
+				if plan.CheckName(current.Name) == name && current.Outcome != "invalidated" {
+					return nil
+				}
+			}
+			return rpc.ErrNoCheck
+		}
+		// A late invalidation can only refer to an attempt on its own digest.
+		lateDigest = report.SourceDigest
+	}
+	after, err := latestReopen(ctx, tx, id, params.TaskID)
+	if err != nil {
+		return err
+	}
+	var last string
+	err = tx.QueryRowContext(ctx, `SELECT json_extract(report,'$.outcome') FROM check_reports
+WHERE session_id=?1 AND revision=?2 AND task_id IS ?3 AND event_id>?4 AND coalesce(json_extract(report,'$.criterion_id'),0)=?5 AND (?5<>0 OR name_key=?6)
+AND (?7 IS NULL OR json_extract(report,'$.source_digest')=?7)
+ORDER BY event_id DESC LIMIT 1`, id, report.Revision, params.TaskID, after, report.CriterionID, name, lateDigest).Scan(&last)
+	if err == sql.ErrNoRows || last == "invalidated" {
+		return rpc.ErrNoCheck
+	}
+	return err
+}
+
+const hasVerifiedCheckpoint = `EXISTS (
+ SELECT 1 FROM checkpoints WHERE session_id=?1 AND revision=?2 AND trim(json_extract(report,'$.verified_digest'))<>''
+)`
+
 func latestChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64) ([]rpc.CheckSummary, error) {
 	var reports []rpc.CheckSummary
-	err := readChecks(ctx, tx, session, revision, task, false, func(_, _ int64, summary rpc.CheckSummary, _ rpc.Source) {
+	err := readChecks(ctx, tx, session, revision, task, false, 0, func(_, _ int64, summary rpc.CheckSummary, _ rpc.Source) {
 		reports = append(reports, summary)
 	})
 	return reports, err
 }
 
 func (s *Session) readTaskChecks(ctx context.Context, tx *sql.Tx, taskIndex map[int64]int) error {
-	return readChecks(ctx, tx, s.Status.SessionID, *s.Status.Workflow.Revision, nil, true, func(_, task int64, summary rpc.CheckSummary, _ rpc.Source) {
+	return readChecks(ctx, tx, s.Status.SessionID, *s.Status.Workflow.Revision, nil, true, 0, func(_, task int64, summary rpc.CheckSummary, _ rpc.Source) {
 		if i, ok := taskIndex[task]; ok {
 			s.Tasks[i].Reports = append(s.Tasks[i].Reports, summary)
 		}
 	})
 }
 
-func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64, allTasks bool, accept func(int64, int64, rpc.CheckSummary, rpc.Source)) error {
+func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64, allTasks bool, sourceBoundary int64, accept func(int64, int64, rpc.CheckSummary, rpc.Source)) error {
 	scope := "task_id IS ?"
 	args := []any{session, revision, task}
 	if !allTasks && task == nil {
+		scope += " AND (event_id>? OR NOT " + hasVerifiedCheckpoint + ")"
+		args = append(args, sourceBoundary)
 		scope += ` AND event_id>coalesce((SELECT max(a.event_id) FROM review_activity a JOIN events e USING(event_id) WHERE a.session_id=?1 AND a.revision=?2 AND a.task_id IS NULL AND e.kind='correction-check'),0)`
 	}
 	if allTasks {
@@ -139,10 +178,13 @@ func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64,
 		scope += " AND event_id>?"
 		args = append(args, after)
 	}
+	where := "session_id=? AND revision=? AND " + scope
+	if allTasks || task != nil {
+		where = `event_id IN (SELECT max(event_id) FROM check_reports WHERE ` + where + `
+GROUP BY task_id,json_extract(report,'$.criterion_id'),CASE WHEN json_extract(report,'$.criterion_id') IS NULL THEN name_key END)`
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT event_id,coalesce(task_id,0),coalesce(json_extract(report,'$.criterion_id'),0),json_extract(report,'$.name'),json_extract(report,'$.outcome'),json_extract(report,'$.reporter'),json_extract(report,'$.finished_at'),coalesce(json_extract(report,'$.source_revision'),''),coalesce(json_extract(report,'$.source_digest'),'')
-FROM check_reports WHERE event_id IN (
-SELECT max(event_id) FROM check_reports WHERE session_id=? AND revision=? AND `+scope+` GROUP BY task_id,json_extract(report,'$.criterion_id'),CASE WHEN json_extract(report,'$.criterion_id') IS NULL THEN name_key END)
-ORDER BY event_id DESC`, args...)
+FROM check_reports WHERE `+where+` ORDER BY event_id DESC`, args...)
 	if err != nil {
 		return err
 	}
