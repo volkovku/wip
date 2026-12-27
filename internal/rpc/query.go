@@ -45,11 +45,15 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 			actor = &owner
 		}
 	}
-	if method == "session.pause" || method == "session.resume" || method == "session.finish" || method == "decision.add" || method == "comment.add" || method == "task.start" || method == "task.done" || method == "task.block" || method == "task.unblock" {
+	if method == "session.pause" || method == "session.resume" || method == "session.finish" || method == "decision.add" || method == "comment.add" || method == "task.start" || method == "task.done" || method == "task.reopen" || method == "task.block" || method == "task.unblock" {
 		actor = taskActor(fields)
 	}
-	if method == "task.handoff" || method == "task.check" || method == "session.verify" || method == "session.review" {
+	switch method {
+	case "checkpoint.set", "task.handoff", "task.check", "session.verify", "session.review", "task.review", "correction.add", "correction.check":
 		report := object(fields["report"])
+		if method == "checkpoint.set" {
+			task = queryTaskID(report)
+		}
 		if reporter := report["reporter"]; reporter != nil {
 			actor = taskActor(map[string]json.RawMessage{"actor": reporter})
 		}
@@ -66,7 +70,7 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 
 func queryResult(value any, err error) (json.RawMessage, *Error) {
 	if err != nil {
-		if !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, ErrPlanNotFound) && !errors.Is(err, ErrTaskNotFound) {
+		if !errors.Is(err, ErrCheckpointNotFound) && !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, ErrPlanNotFound) && !errors.Is(err, ErrTaskNotFound) {
 			return nil, &Error{CodeInternalError, "Could not read query"}
 		}
 		return stepResult(nil, err)
@@ -102,9 +106,11 @@ func validDecision(revision *int64, approval *string, action string, total, comp
 		return *approval == "pending"
 	case "correct":
 		if *approval == "approved" {
-			return completed == total
+			return completed == total || completed > 0
 		}
 		return *approval == "rejected"
+	case "task-review":
+		return *approval == "approved" && completed > 0
 	case "verify", "review", "session-finish", "step-finish":
 		return *approval == "approved" && completed == total
 	case "start", "resume", "continue", "blocked":

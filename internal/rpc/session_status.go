@@ -14,14 +14,19 @@ import (
 )
 
 type SessionMethods struct {
-	EditPlan      PlanEditor
-	ListPlan      PlanLister
-	FinishSession SessionWriter
-	RecordReview  ReviewWriter
-	PauseSession  SessionWriter
-	ResumeSession SessionWriter
-	Projects      func(context.Context) ([]ProjectSummary, error)
-	Sessions      func(context.Context, string) ([]SessionSummary, error)
+	SetCheckpoint    CheckpointWriter
+	ShowCheckpoint   CheckpointReader
+	AddCorrections   ReviewActivityWriter
+	CheckCorrection  ReviewActivityWriter
+	EditPlan         PlanEditor
+	ListPlan         PlanLister
+	FinishSession    SessionWriter
+	RecordReview     ReviewWriter
+	RecordTaskReview ReviewActivityWriter
+	PauseSession     SessionWriter
+	ResumeSession    SessionWriter
+	Projects         func(context.Context) ([]ProjectSummary, error)
+	Sessions         func(context.Context, string) ([]SessionSummary, error)
 	// Committed reports the session ID after a successful workflow write.
 	Committed       func(string)
 	History         HistoryReader
@@ -34,6 +39,7 @@ type SessionMethods struct {
 	AddDecision     NoteWriter
 	StartTask       TaskStarter
 	BlockTask       TaskWriter
+	ReopenTask      TaskWriter
 	CompleteTask    TaskWriter
 	HandoffTask     TaskWriter
 	RecordCheck     CheckWriter
@@ -52,16 +58,17 @@ type SessionMethods struct {
 var ErrSessionNotFound = errors.New("session not found")
 
 type Workflow struct {
-	Revision       *int64         `json:"revision"`
-	Approval       *string        `json:"approval"`
-	Stage          string         `json:"stage"`
-	Completed      int            `json:"completed"`
-	Total          int            `json:"total"`
-	Blocked        int            `json:"blocked"`
-	Reason         string         `json:"reason"`
-	LatestReports  []CheckSummary `json:"latest_reports"`
-	OmittedReports int            `json:"omitted_reports,omitempty"`
-	ReportsHint    string         `json:"reports_hint,omitempty"`
+	CheckpointEventID int64          `json:"checkpoint_event_id,omitempty"`
+	Revision          *int64         `json:"revision"`
+	Approval          *string        `json:"approval"`
+	Stage             string         `json:"stage"`
+	Completed         int            `json:"completed"`
+	Total             int            `json:"total"`
+	Blocked           int            `json:"blocked"`
+	Reason            string         `json:"reason"`
+	LatestReports     []CheckSummary `json:"latest_reports"`
+	OmittedReports    int            `json:"omitted_reports,omitempty"`
+	ReportsHint       string         `json:"reports_hint,omitempty"`
 }
 
 type SessionStatus struct {
@@ -214,6 +221,13 @@ func (w *Workflow) FitReports(reports []CheckSummary) error {
 func statusWorkflowValid(raw json.RawMessage) bool {
 	var w Workflow
 	fields := object(raw)
+	if fields["checkpoint_event_id"] != nil {
+		var event int64
+		if json.Unmarshal(fields["checkpoint_event_id"], &event) != nil || event <= 0 {
+			return false
+		}
+		delete(fields, "checkpoint_event_id")
+	}
 	if len(fields) != 8 && (len(fields) != 10 || fields["omitted_reports"] == nil || fields["reports_hint"] == nil) || !requiredValues(fields, "completed", "total", "blocked") || fields["revision"] == nil || fields["approval"] == nil || jsonv2.Unmarshal(raw, &w, jsonv2.RejectUnknownMembers(true)) != nil {
 		return false
 	}

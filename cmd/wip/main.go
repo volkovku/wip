@@ -103,6 +103,10 @@ func execute(op cli.Operation) error {
 		return sessionPause(ctx, op)
 	case "session-resume":
 		return sessionResume(ctx, op)
+	case "checkpoint-set":
+		return checkpointSet(ctx, op)
+	case "checkpoint-show":
+		return checkpointShow(ctx, op)
 	case "session-review":
 		return sessionReview(ctx, op)
 	case "session-finish":
@@ -117,12 +121,20 @@ func execute(op cli.Operation) error {
 		return sessionStatus(ctx, op)
 	case "step-finish":
 		return stepFinish(ctx, op)
+	case "correction-add":
+		return addCorrections(ctx, op)
+	case "correction-check":
+		return checkCorrection(ctx, op)
+	case "task-review":
+		return taskReview(ctx, op)
 	case "task-check":
 		return taskCheck(ctx, op)
 	case "task-handoff":
 		return taskHandoff(ctx, op)
 	case "task-done":
 		return taskDone(ctx, op)
+	case "task-reopen":
+		return taskReopen(ctx, op)
 	case "task-block":
 		return taskBlock(ctx, op)
 	case "task-unblock":

@@ -49,6 +49,10 @@ _Avoid using “next task” for every next action._
 
 **Handoff** — A task report for the next worker. It records completed work, remaining work, decisions, and uncertainties. `task-show` includes the latest handoff. Earlier reports remain in history.
 
+**Checkpoint** — A session report that a worker saves with `checkpoint-set`. It identifies the starting source, the last verified snapshot and any interrupted task. A worker can retrieve it with `checkpoint-show` even when no task is active.
+
+**Source snapshot** — A copy of the working files retained by the agent. The agent reports the starting commit as `source_revision` and a checksum of the working files as `source_digest`. The pair identifies the source used for checks and review. A plan revision identifies the agreed work and can cover several snapshots.
+
 **Comment** and **decision** — A comment adds a note to a session or task. A decision records a choice and an optional reason. Both preserve the current plan approval.
 
 **Session pause** — A state that preserves active claims, open steps, and blockers. Agents can read the session and report ongoing work. Starting tasks or steps and closing tasks or the session must wait until `session-resume`.
@@ -65,6 +69,12 @@ _Avoid describing an agent's result as “verified by wip.”_
 **Pending check** — A required check whose latest applicable report is missing, failed, or invalidated. An **invalidation** records that an earlier result no longer applies. The original report remains in history.
 
 **Review** — A recorded assessment of the work against a plan revision. The reviewer can approve the work or request changes. A **finding** describes an issue raised during review. A blocking finding sends the session back to corrective work.
+
+**Early review** — An optional review of one completed task before the remaining work proceeds. Even after an early approval, the session needs a final review of the combined result.
+
+**Correction** — Work on an existing review finding, identified by the review event and the finding's position in that review. The agent records where the problem occurs, what triggers it and which check demonstrates the fix.
+
+**Reopening** — Returning a completed task to open work under its existing ID. The worker must provide fresh evidence. Earlier attempts remain in history.
 
 **Task completion** — The transition recorded by `task-done` once the approved criteria and required reports support closure. The server closes the task and records the completion event in one transaction. If a claim exists, it also finishes the claim step, even when another agent completes the task.
 

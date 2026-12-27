@@ -65,6 +65,12 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 		}
 		eventStep = nil
 	}
+	for _, task := range step.reopened {
+		_, err = tx.ExecContext(ctx, `INSERT INTO events(session_id,task_id,actor_id,invocation_id,recorded_at,kind,revision,reason) VALUES (?, ?, 'system', ?, ?, 'task-reopened', ?, 'Task obligations changed')`, session, task, invocation, at, step.revision)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var event int64
 	err = tx.QueryRowContext(ctx, `INSERT INTO events(session_id,task_id,step_id,actor_id,invocation_id,recorded_at,kind,revision,reason,handoff_id,text) VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING event_id`, session, step.TaskID, eventStep, step.actor, invocation, at, kind, step.revision, step.reason, step.handoffID, step.text).Scan(&event)
 	if err != nil {
@@ -78,6 +84,21 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	}
 	if update, ok := payload.(*rpc.SessionUpdate); ok {
 		update.EventID = event
+	}
+	if checkpoint, ok := payload.(*rpc.CheckpointResult); ok {
+		if err := saveCheckpoint(ctx, tx, checkpoint, event); err != nil {
+			return nil, err
+		}
+	}
+	if activity, ok := payload.(*rpc.ReviewActivityResult); ok {
+		if err := saveActivity(ctx, tx, activity, step.activity, event); err != nil {
+			return nil, err
+		}
+		if step.TaskID != nil {
+			if err := checkTaskSize(ctx, tx, session, *step.TaskID); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if review, ok := payload.(*rpc.ReviewResult); ok {
 		if err := saveReview(ctx, tx, review, step.review, event); err != nil {
@@ -119,6 +140,8 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 }
 
 type transitionScope struct {
+	reopened    []int64
+	activity    json.RawMessage
 	editedTasks []int64
 	text        *string
 	invocation  int64

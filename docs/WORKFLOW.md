@@ -8,7 +8,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 Use `wip --help` for the command list and `wip <command> --help` for flags. The [installation guide](INSTALL.md) includes a complete example. Use the [discovery commands](#finding-a-session) to find a UUID, then pass it as `--session-id` to every [session command](#session-commands). Only `session-start` creates a session. It requires `--project-id`, `--issue`, `--branch` and `--working-tree`.
 
-All 49 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
+All 55 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
 
 ## Command names
 
@@ -154,11 +154,16 @@ Every command below requires `--session-id <session_id>`. The CLI passes this va
 | `session-resume [--actor <name>]` | `session.resume` | Continue the same session and preserve existing blockers |
 | `session-next` | `session.next` | One action, who can take it and why, or an explicit blocked or complete result |
 | `session-history [<task_id>] [--commands]` | `session.history` | Workflow events by default. Use `--commands` for the [invocation log and summary](#retrospective-analysis) |
+| `checkpoint-set <report>` | `checkpoint.set` | Save a [session checkpoint](#session-checkpoints) |
+| `checkpoint-show` | `checkpoint.show` | Recover the latest checkpoint and review |
 | `session-verify <report>` | `session.verify` | Store one agent check result for the session |
 | `session-review <report>` | `session.review` | Record a review decision and associated findings |
+| `task-review <task_id> <report>` | `task.review` | Request or answer an early review of a verified task |
+| `correction-add <report>` | `correction.add` | Describe the ordered fixes for a review |
+| `correction-check <report>` | `correction.check` | Report a focused regression check for one correction |
 | `session-finish` | `session.finish` | Recheck completion conditions and close the session |
 
-While paused, allow reads and reports about ongoing work. Reject starting tasks or steps and completing tasks or the session. A finished session cannot be resumed. Pause and resume default to the actor `agent`. History records the actor, time and optional pause reason.
+While paused, allow reads and ordinary check reports about ongoing work. Reject new reviews, corrections, task and step starts, task reopening, task completion and session completion. A finished session cannot be resumed. Pause and resume default to the actor `agent`. History records the actor, time and optional pause reason.
 
 ### Plan revisions
 
@@ -214,7 +219,7 @@ Use one `#` goal and at least one `## Task <id> <summary>`. A goal or task can h
 
 Each import creates a revision starting at 1, even when the file is unchanged. Edit an export and import it to reorder tasks or change their definitions. Keep IDs to preserve state and step references. New tasks start open. Omitting a task reserves its ID and removes it from the current plan. Finish its open steps first. Earlier revisions remain readable after restart and session completion. Imports require an open session. Metadata in the file cannot choose a revision, grant approval or change a task's state.
 
-For a first import, a titled legacy plan can use `## Implementation` or `## Ordered implementation` with top-level `- [ ]` and `- [x]` items. IDs start at 1 in file order. Nested instructions become task details in fenced text blocks. Shared sections become fenced plan context. The `## Checkpoint` section is excluded. Checked tasks start closed with an imported closure note and no check reports. If a generated ID already belongs to a task, import a plan with explicit IDs instead. Use the explicit IDs in an export for later edits.
+For a first import, see [migrating a checklist](#migrating-a-checklist).
 
 Every revision starts pending. The owner can record a decision against the latest revision of an open session. Use the revision shown in the preview. If a newer import supersedes it, preview the latest revision before deciding again.
 
@@ -228,6 +233,46 @@ wip plan-approve --session-id "$session_id" --revision 1
 Each decision prints the revision and state, such as `1 rejected` or `1 approved`. With `--json`, both commands return `session_id`, `project_id`, `revision` and `approval`. The last decision wins, including repeated decisions on one revision. Preview shows the current rejection reason as escaped text. Export includes the state in its status comment. Approval clears feedback from the preview and preserves the rejection in history.
 
 The actor defaults to `owner`. Actor names identify the caller's reported attribution. Use nonblank UTF-8 without unsafe controls. Rejection requires a reason and allows tabs and LF or CRLF line breaks. Both fields preserve surrounding spaces. Use `--reason=<text>` or `--actor=<name>` for values starting with two dashes.
+
+### Migrating a checklist
+
+Use a titled checklist with top-level `- [ ]` and `- [x]` items under `## Implementation` or `## Ordered implementation`. The first import assigns IDs starting at 1 in file order. A checked item starts closed with an imported closure note and no check results. If a generated ID already belongs to a task, use explicit IDs.
+
+```markdown
+# Preserve link selection
+
+## Shared constraints
+- Keep navigation local.
+
+## Acceptance criteria
+- Task 2: The second link remains selected.
+
+## Required checks
+- go test ./...
+
+## Implementation
+- [x] Prepare two identical links
+- [ ] Resize the reader
+  - Record the selected occurrence.
+  - Check: Resize with the second link selected
+
+## Checkpoint
+The previous worker reported that the fixture is ready.
+```
+
+`Constraints`, `Shared constraints`, `Requirements` and `Shared requirements` become shared requirements. `Checks`, `Required checks` and `Session checks` contain session check lists. Use `- Task 2: ...` under `Acceptance criteria` or an indented `- Criterion: ...` under the task. An indented `- Check: ...` names a required task check. Two or four spaces work for these nested items. Fenced examples remain inert. Use `task-show 2` to inspect the effective rules. The preview and export retain other prose, mockups, fenced examples and the checkpoint as reported text. Imported notes never grant approval, create a passing report or record a review.
+
+If ownership is unclear, the preview shows `Unmapped criteria` and approval fails. Ask for explicit task IDs. In a separate copy of the export, move each item under the appropriate task as a `### Criterion <id>` section with a unique ID and remove the resolved section. Reimport the copy and preview the new revision. For subsequent changes to a legacy file, reconcile its tasks against the exported IDs by identity. Retain the IDs of existing tasks, assign unused IDs to new tasks and preserve any prerequisite lists. The original file stays untouched.
+
+```sh
+wip plan-import currentwork.md --session-id "$session_id"
+wip plan-preview --session-id "$session_id" > preview.html
+wip plan-export --session-id "$session_id" > migrated.md
+# Edit migrated.md with the agreed mappings and stable IDs.
+wip plan-import migrated.md --session-id "$session_id"
+wip plan-preview --session-id "$session_id" > revised.html
+wip plan-approve --revision 2 --session-id "$session_id"
+```
 
 ### Task editing and dependencies
 
@@ -243,7 +288,7 @@ The actor defaults to `owner`. Actor names identify the caller's reported attrib
 
 Use `--session-id` on every command. With no existing plan, `task-add` takes the goal from the issue and creates revision 1. If the goal contains unsafe control characters, import a plan with a safe title first. The original issue stays intact. Later tasks append to the current plan. A summary is one nonblank line. Omit a field to preserve it or use `--details=` to clear details. Task positions start at 1. Removing the last task leaves an empty pending revision. Its export has a `<!-- wip: no tasks -->` marker for re-import into an existing plan. The next task gets a new ID above every previous task ID.
 
-Remove dependencies involving a task before deleting it. Reject cycles, self-dependencies, duplicates and references to missing tasks. A task becomes eligible only when all prerequisites are complete and any manual block has been cleared. Individual edits carry dependencies forward. Markdown imports replace the plan and start with no dependency edges. `dependency-list` shows direct prerequisites by ascending task ID and includes their current status. Its JSON result contains `prerequisites` with `task_id` and `status` for each entry.
+Remove dependencies involving a task before deleting it. Reject cycles, self-dependencies, duplicates and references to missing tasks. A task becomes eligible only when all prerequisites are complete and any manual block has been cleared. Individual edits carry dependencies forward. Exports include a `### Requires` list of prerequisite IDs under each dependent task. On import an explicit list replaces that task’s prerequisites. Omitting the list preserves the edges of a retained task, including when importing an older export. Use `dependency-remove` to remove the last edge. The server rejects a missing prerequisite even when the import omitted its task. `dependency-list` shows direct prerequisites by ascending task ID and includes their current status. Its JSON result contains `prerequisites` with `task_id` and `status` for each entry.
 
 ### Requirements and criteria
 
@@ -275,11 +320,12 @@ Creation prints the new ID. Other edits print the revision and `pending`. With `
 | `task-unblock 3` | `task.unblock` | Clear the manual block while preserving dependencies and the previous task state |
 | `task-check 3 <report>` | `task.check` | Store an agent's check result for task 3 |
 | `task-done 3 [--actor <name>]` | `task.done` | Check required reports in storage and close the task atomically |
+| `task-reopen 3 --reason <text>` | `task.reopen` | Reopen a closed task and start a fresh attempt |
 | `task-handoff 3 <report>` | `task.handoff` | Record progress, decisions, remaining work and uncertainties for the next worker |
 
 Use `wip task-start 3 --session-id "$session_id" --actor worker` to claim an open task in the approved current revision. The actor defaults to `agent`. Only one worker can hold the claim at a time. The command prints the new implementation step ID and supports the same JSON fields as `step-start`.
 
-Use `--if-version N` with `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check` or `task-done` to require the version displayed by `task-show`. The server compares the latest event ID for this task or a plan import, edit or decision in this session. Progress on another task and reads leave the version stable. A new plan revision affects every task. On conflict, reload the task with the suggested command before deciding whether to retry.
+Use `--if-version N` with `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check`, `task-done` or `task-reopen` to require the version displayed by `task-show`. The server compares the latest event ID for this task or a plan import, edit or decision in this session. Progress on another task and reads leave the version stable. A new plan revision affects every task. On conflict, reload the task with the suggested command before deciding whether to retry.
 
 A manual block holds open or active work. A block or an unmet prerequisite prevents starting or completing the task. Unblocking clears the manual reason and preserves any prerequisites and live claim. Use `--actor` to attribute either operation, defaulting to `agent`. The reason follows the same text rules as plan rejection. A pause prevents claims and completion. During a pause or pending approval, workers can still block, unblock and hand off current open tasks.
 
@@ -290,6 +336,19 @@ Use `step-finish` with any valid outcome to release the claim. The task stays op
 Use `wip task-done 3 --session-id "$session_id" --actor Ben` to complete an eligible task in the approved current revision. The session must be open and unpaused. Ben can close an unclaimed task or finish Ada's claim. In the latter case the server finishes her implementation step as `succeeded` and records both events under Ben's name. Other steps remain open. The actor defaults to `agent`.
 
 Each criterion and each distinct local check needs its own latest passing report. The first pending item in plan order appears in the error with its state and a command to reload the task. After supplying the missing report, refresh the version before using `--if-version`. A successful command prints `Task #3 completed · version N`, where N is the completion event ID.
+
+### Reopening tasks
+
+Use `task-show` to read the current version. For example, if task 3 is closed at version 12, reopen it with a reason and the expected version.
+
+```sh
+wip task-reopen 3 --session-id "$session_id" --reason "Repeat the resize check" \
+  --actor Ada --if-version 12
+```
+
+The server records `task-reopened` with the actor, reason and task ID. The actor defaults to `agent`. The server rejects a stale version, an already open task or a paused or finished session. When an early reviewer requests changes, resolve the findings and obtain approval of the corrected task before reopening. Reopening retains plan approval and earlier history. Dependent work must wait for the prerequisite to close again. Submit fresh task reports before `task-done` and repeat the required session checks and final review.
+
+An edit or import also reopens closed tasks whose effective requirements, criteria or named checks changed. Shared rules affect all tasks. Local rules affect only their task. Order changes and equivalent check lists preserve progress. The server records each automatic reopen with the revision change. Preview and approve the new revision before continuing.
 
 ### Steps and notes
 
@@ -331,7 +390,11 @@ For `<report>`, pass one JSON object as a quoted argument or use `-` to read it 
 | --- | --- |
 | `task-check`, `session-verify` | `reporter`, `revision`, `name`, `outcome` (passed, failed or invalidated), `started_at`, `finished_at` |
 | `task-handoff` | `reporter` and arrays of strings for `done`, `remaining`, `decisions`, `uncertainties` |
-| `session-review` | `reporter`, `revision`, `decision` (approved or changes_requested) and a `findings` array of strings |
+| `session-review` | `reporter`, `revision`, `decision` (approved or changes_requested), a `findings` array of strings and the [known source identifiers](#source-for-final-checks-and-review) |
+| `checkpoint-set` | `reporter`, `revision`, `if_event_id`, `base_commit`, `initial_snapshot`, `check_refs`, `environment` and the [next action or blocker](#session-checkpoints) |
+| `task-review` | `reporter`, `revision`, `source_revision`, `source_digest` and either `risk` or the [reply fields](#early-reviews-and-corrections) |
+| `correction-add` | `reporter`, `revision`, `review_id` and the ordered `corrections` array |
+| `correction-check` | Check report with both source identifiers, `review_id` and `finding` |
 
 For a check, use a valid actor name for `reporter`, the positive integer revision of the current plan and a nonblank `name`. Supply both times in RFC 3339 with a zone and up to six fractional digits. The server stores UTC. Equal times are valid. The finish must be at or after the start. Optional strings include `source_revision`, `source_digest`, `command` and `notes`. The optional `evidence` array preserves the supplied strings and order. Notes and references can contain tabs and LF or CRLF line breaks. Use each key once. Unknown fields, nulls, unsafe controls and trailing documents are errors.
 
@@ -364,6 +427,39 @@ wip session-review --session-id "$session_id" \
   '{"reporter":"reviewer","revision":2,"decision":"changes_requested","findings":["Cover the resize case."]}'
 ```
 
+### Early reviews and corrections
+
+After closing a task, request an early review of its focused checks and reported source. The plan must be approved and the session unpaused. Include the risk to examine. The request returns an event ID and takes priority over ordinary implementation in `session-next`. Use `task-show` to see the request. When a source is already recorded, use its revision and digest. Even a checkpoint without a verified digest fixes the base commit for the next request. After a source change, record the new checkpoint and submit a fresh request, even if you returned to an earlier digest. A new risk or source can replace a pending request.
+
+```sh
+wip task-review 3 --session-id "$session_id" --json \
+  '{"reporter":"Ada","revision":1,"source_revision":"base","source_digest":"A","risk":"Check selection after resize"}'
+```
+
+The reviewer supplies the request's `event_id` as `request_id`. Use the same task, revision and source. Replace the example IDs below with the actual event IDs. A stale reply leaves workflow history unchanged. Use `approved` with `findings: []` to proceed, or `changes_requested` with one or more findings.
+
+```sh
+wip task-review 3 --session-id "$session_id" --json \
+  '{"reporter":"Lin","revision":1,"source_revision":"base","source_digest":"A","request_id":7,"decision":"changes_requested","findings":["Resize loses the selected link"]}'
+```
+
+For findings from either review command, use the **decision** event ID as `review_id`. Number findings from 1 in the review's order. Give each finding one location, trigger and expected focused check. The batch order determines which correction comes next. A repeated batch, missing finding or unrelated review is rejected. Corrections preserve plan approval. Changes to agreed requirements or criteria require a new preview and approval.
+
+```sh
+wip correction-add --session-id "$session_id" \
+  '{"reporter":"Lead","revision":1,"review_id":8,"corrections":[{"finding":1,"location":"reader/links.go","trigger":"Resize with duplicate links","check":"go test ./reader -run TestResize"}]}'
+wip correction-check --session-id "$session_id" \
+  '{"reporter":"Ada","revision":1,"review_id":8,"finding":1,"name":"go test ./reader -run TestResize","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:00:08Z","source_revision":"base","source_digest":"B"}'
+```
+
+Report each focused check with the expected name, source and times. A failure stays pending. A pass advances the batch. The dashboard and task details show the current work. History retains the original findings, all attempts and later decisions.
+
+After early corrections, request the same review on the corrected source and obtain a fresh decision before continuing. When `session-next` asks the agent for a new request, submit the risk again and give the reviewer the new event ID. Early approval leaves final checks and final review outstanding.
+
+After final corrections, submit fresh reports for every required session check on the corrected source and repeat `session-review` before closing the session.
+
+For both review types, use the source from the last successful correction check until the next decision. If the files change again, save a verified checkpoint and run the required checks on that snapshot. Saving a checkpoint for the same source keeps this rule in effect. Late suite reports for a different source remain in history and cannot authorize approval.
+
 ## Decisions and evidence
 
 The server uses the same decision for `session-next` and the stage in `session-status`. Each query reads the latest saved revision, including pending and rejected revisions. Paused and finished sessions remain readable.
@@ -371,13 +467,13 @@ The server uses the same decision for `session-next` and the stage in `session-s
 Evaluate `session-next` using only stored records. Return the same decision until those records change. Use this order.
 
 1. Report a finished session or recommend `session-resume` for a paused one. Otherwise request a missing plan, corrections to a rejected plan or approval of a pending revision.
-2. In an approved plan, skip closed and blocked tasks. Continue an eligible live claim with its holder, resume a task with a handoff or start an open task, in that order. Break ties in saved order. A named step alone has no effect on selection. A handoff does not create a block. When no task is eligible, report the blockers and direct the agent to task details.
-3. When all tasks are closed, request outstanding session checks, then the required review. Route unresolved findings back to corrective work.
+2. In an approved plan, handle requested task reviews and their corrections first. Then skip closed and blocked tasks. Continue an eligible live claim with its holder, resume a task with a handoff or start an open task, in that order. Break ties in saved order. A named step alone has no effect on selection. A handoff does not create a block. When no task is eligible, report the blockers and direct the agent to task details.
+3. When all tasks are closed, resolve outstanding findings. Request any missing session checks for the current source, then the required final review.
 4. Once the review is approved, recommend closing any remaining open steps, then recommend `session-finish`. Preserve the final reports with the completed session.
 
 Bind approval to the plan's requirements, task definitions and acceptance criteria. Changing those requires a new approval. Updating progress leaves the approval intact.
 
-Once all tasks in an approved plan are closed, the server recommends `verify` while any required session check remains pending. It recommends `review` once they all pass or when the plan has no required session checks. Submit a review only on an unpaused session after plan approval, task completion and passing required session checks. The latest review for this revision controls the decision. A request for changes requires at least one nonblank finding and leads to `correct`. Submit another review after corrections. Invalidating a required check returns the session to `verify` until a fresh report passes. After approval, finish open steps in step ID order before running `session-finish`. The server rechecks these conditions and records the finish time once.
+Once all tasks in an approved plan are closed and all corrections have passed, the server recommends `verify` while any required session check remains pending. It recommends `review` once they all pass or when the plan has no required session checks. Submit a review only on an unpaused session after plan approval, task completion and passing required session checks. Only a final approval for the current source and attempt allows closure. A request for changes requires at least one nonblank finding and leads to `correct`. Submit another review after corrections. Invalidating a required check returns the session to `verify` until a fresh report passes. After approval, finish open steps in step ID order before running `session-finish`. The server rechecks these conditions and records the finish time once.
 
 Agents run checks outside `wip`. The `task-check` and `session-verify` commands accept reports. Store the check name, outcome, reporter, relevant task or session, plan revision and step times. Preserve any supplied source revision, digest or evidence reference as metadata. Commands and references in a report are inert text.
 
@@ -386,6 +482,49 @@ Agents run checks outside `wip`. The `task-check` and `session-verify` commands 
 - Keep all previous reports in history, including reports that an agent has superseded.
 
 Only an agent can report an external source change. An edit outside `wip` alone never changes a session's status.
+
+### Session checkpoints
+
+Use `checkpoint-set <report>` (`checkpoint.set`) to save recovery details for the current plan revision. Use `checkpoint-show` (`checkpoint.show`) to read them after an interruption. Both require `--session-id`. The latest event ID appears in `session-status` and the dashboard. Earlier reports remain in `session-history`. Saving a checkpoint leaves approval, task progress, checks and review decisions untouched.
+
+Limit each submitted checkpoint report to 1 MiB. For the first checkpoint use `if_event_id` zero. Include the reporter, current revision, fixed base commit, initial snapshot, check references, explicit environment overrides and a next action or blocker. Before the first passing check, omit both verified fields. Use empty arrays or objects for absent references or overrides.
+
+```sh
+wip checkpoint-set --session-id "$session_id" - <<'REPORT'
+{"reporter":"Ada","revision":1,"if_event_id":0,"base_commit":"base","initial_snapshot":"/missing/start","task_id":1,"task_snapshot":"/missing/start","check_refs":[],"environment":{},"next_action":"Run tests"}
+REPORT
+wip checkpoint-show --session-id "$session_id" --json
+```
+
+Each update replaces the full report. Copy the last checkpoint event ID into `if_event_id`. If another worker saves first, read the new checkpoint and reconcile the reports before retrying. Keep the same base commit. For an unfinished task, include both its ID in the current plan and the snapshot from before editing that task. The verified pair identifies the last passing source. In this example the first checkpoint was event 4 and task 2 is unfinished.
+
+```sh
+wip checkpoint-set --session-id "$session_id" - <<'REPORT'
+{"reporter":"Ada","revision":1,"if_event_id":4,"base_commit":"base","initial_snapshot":"/missing/start","verified_snapshot":"/missing/passing","verified_digest":"digest-A","task_id":2,"task_snapshot":"https://example.invalid/before","check_refs":["go test ./..."],"environment":{"TMPDIR":"/var/tmp"},"blocker":"Interrupted"}
+REPORT
+wip checkpoint-show --session-id "$session_id"
+```
+
+Snapshot references and check references are inert text. The server stores only supplied values. Reports accept up to 1 MiB of JSON. Supply only non-sensitive overrides using `TMPDIR`, `GOTMPDIR`, `GOCACHE`, `GOMODCACHE`, `CGO_ENABLED`, `GOOS`, `GOARCH`, `GOTOOLCHAIN`, `GOPATH`, `GOROOT`, `GOMAXPROCS`, `LANG`, `LC_ALL`, `TZ`, `TERM`, `COLORTERM`, `COLUMNS` or `LINES`.
+
+### Source for final checks and review
+
+Report both `source_revision` and `source_digest` on each final check and review. Use the checkpoint base commit and verified digest when available. Outside a pending correction cycle, the latest complete pair in the current plan revision from a verified checkpoint, session check, successful correction check or final review identifies the current source. A check with a conflicting base is rejected when a checkpoint exists. A check without both identifiers cannot replace a known pair or satisfy a required check for it.
+
+In this example the plan requires `go test ./...` and all tasks are complete. Supply the actual source identifiers and check times.
+
+```sh
+wip session-verify --session-id "$session_id" - <<'REPORT'
+{"reporter":"Ada","revision":1,"name":"go test ./...","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:01:00Z","source_revision":"base","source_digest":"digest-A"}
+REPORT
+wip session-review --session-id "$session_id" - <<'REPORT'
+{"reporter":"Lin","revision":1,"decision":"approved","findings":[],"source_revision":"base","source_digest":"digest-A"}
+REPORT
+```
+
+After invalidation, submit a fresh pass for each pending check. Mixed digests keep the session at `verify` until all required checks pass on the same pair. A different pair supersedes earlier reviews even if the previous source returns later. The session then requires another review. The dashboard, checkpoint and history retain the reported review source. Plans without required session checks can establish the first pair in the review.
+
+Earlier sessions remain readable. A session with no reported pair can continue using source-free reports. To bind active work, submit a verified checkpoint or rerun the required checks and report both identifiers on every pass. Then submit a review with the same pair.
 
 ## Retrospective analysis
 

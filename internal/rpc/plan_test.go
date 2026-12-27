@@ -277,7 +277,7 @@ func TestPlanContext(t *testing.T) {
 				t.Fatal(err)
 			}
 			doc := reply.Result.Markdown
-			if !strings.Contains(doc, tc.want) || !strings.Contains(doc, "## Task 1 Real task") || strings.Contains(doc, "ignore this") || strings.Contains(doc, "## Task 2") {
+			if !strings.Contains(doc, tc.want) || !strings.Contains(doc, "## Task 1 Real task") || strings.Contains(tc.source, checkpoint) && !strings.Contains(doc, "ignore this too") || strings.Contains(doc, "## Task 2") {
 				t.Fatal(doc)
 			}
 		})

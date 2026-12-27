@@ -102,12 +102,36 @@ func TestReleaseWorkflow(t *testing.T) {
 		c.Stdin = strings.NewReader(payload)
 		output(t, c)
 	}
+	call("checkpoint-set", `{"reporter":"Ada","revision":13,"if_event_id":0,"base_commit":"base","initial_snapshot":"/missing/start","check_refs":[],"environment":{},"next_action":"Run checks"}`)
+	call("checkpoint-show")
 	reports(`{"reporter":"Ada","done":["fixture"],"remaining":[],"decisions":[],"uncertainties":[]}`, "task-handoff", "1")
 	const check = `{"reporter":"Ada","revision":13,"name":"Build","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:01:00Z","evidence":["/absent/log"]}`
 	reports(check, "task-check", "1")
 	call("task-done", "1")
-	reports(check, "session-verify")
-	reports(`{"reporter":"Bo","revision":13,"decision":"approved","findings":[]}`, "session-review")
+	call("task-reopen", "1", "--reason", "Repeat the resize")
+	call("task-done", "1")
+	event := func(args ...string) int64 {
+		t.Helper()
+		var result rpc.ReviewActivityResult
+		if err := json.Unmarshal([]byte(call(append(args, "--json")...)), &result); err != nil || result.EventID <= 0 {
+			t.Fatal(err, result)
+		}
+		return result.EventID
+	}
+	request := event("task-review", "1", strings.Replace(earlyRequest, `"revision":1`, `"revision":13`, 1))
+	reply := reviewReply(request, "A", "changes_requested", `["Missing first case","Missing second case"]`)
+	decision := event("task-review", "1", strings.Replace(reply, `"revision":1`, `"revision":13`, 1))
+	call("correction-add", strings.Replace(reviewBatch(decision), `"revision":1`, `"revision":13`, 1))
+	for _, item := range []struct {
+		finding int
+		name    string
+	}{{2, "second"}, {1, "first"}} {
+		call("correction-check", strings.Replace(correctionPass(decision, item.finding, item.name), `"revision":1`, `"revision":13`, 1))
+	}
+	request = event("task-review", "1", `{"reporter":"Ada","revision":13,"source_revision":"base","source_digest":"B","risk":"Check <resize> selection"}`)
+	call("task-review", "1", strings.Replace(reviewReply(request, "B", "approved", "[]"), `"revision":1`, `"revision":13`, 1))
+	reports(bindSnapshot(check, "B"), "session-verify")
+	reports(`{"reporter":"Bo","revision":13,"decision":"approved","findings":[],"source_revision":"base","source_digest":"B"}`, "session-review")
 	call("session-finish")
 	if got := call("session-next", "--json"); !strings.Contains(got, `"action":"finished"`) {
 		t.Fatal(got)

@@ -1,7 +1,9 @@
 package plan
 
 import (
+	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/volkovku/wip/internal/rpc"
@@ -10,61 +12,12 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
-func legacy(parts []heading) (Definition, error) {
-	def := Definition{Goal: parts[0].title, Legacy: true}
-	var context strings.Builder
-	context.WriteString(parts[0].body)
-	skipping := false
-	for i := 1; i < len(parts); i++ {
-		part := parts[i]
-		if part.level == 1 || part.level == 2 && strings.HasPrefix(strings.ReplaceAll(part.title, "\t", " "), "Task ") {
-			return Definition{}, rpc.ErrInvalidPlan
-		}
-		if part.level == 2 {
-			skipping = part.title == "Checkpoint"
-		}
-		if skipping {
-			continue
-		}
-		if part.level == 2 && (part.title == "Implementation" || part.title == "Ordered implementation") {
-			if len(def.Tasks) > 0 {
-				return Definition{}, rpc.ErrInvalidPlan
-			}
-			var implementation strings.Builder
-			implementation.WriteString(part.body)
-			for i+1 < len(parts) && parts[i+1].level > 2 {
-				i++
-				implementation.WriteString("\n\n" + parts[i].raw + "\n" + parts[i].body)
-			}
-			tasks, err := legacyTasks(implementation.String(), &context)
-			if err != nil {
-				return Definition{}, err
-			}
-			def.Tasks = tasks
-			continue
-		}
-		if context.Len() > 0 {
-			context.WriteString("\n\n")
-		}
-		context.WriteString(part.raw)
-		if part.body != "" {
-			context.WriteString("\n" + part.body)
-		}
-	}
-	if len(def.Tasks) == 0 {
-		return Definition{}, rpc.ErrInvalidPlan
-	}
-	if context.Len() > 0 {
-		def.Context = fencedText(context.String())
-	}
-	return def, nil
-}
-
 var legacyItem = regexp.MustCompile(`^ {0,3}-[ \t]+\[([ xX])\][ \t]+(.+)$`)
 
-func legacyTasks(body string, context *strings.Builder) ([]Task, error) {
+func legacyTasks(body string, context *strings.Builder, criteria *int) ([]Task, error) {
 	doc := goldmark.DefaultParser().Parse(text.NewReader([]byte(body)))
 	var tasks []Task
+	var previous ast.Node
 	start := 0
 	for node := doc.FirstChild(); node != nil; node = node.NextSibling() {
 		list, ok := node.(*ast.List)
@@ -87,7 +40,7 @@ func legacyTasks(body string, context *strings.Builder) ([]Task, error) {
 				return nil, rpc.ErrInvalidPlan
 			}
 			if len(tasks) > 0 {
-				tasks[len(tasks)-1].Details = strings.Trim(body[start:offset], "\n")
+				mapDetails(&tasks[len(tasks)-1], previous, body, start, offset, criteria)
 			} else if strings.TrimSpace(body[:offset]) != "" {
 				if context.Len() > 0 {
 					context.WriteString("\n\n")
@@ -96,17 +49,13 @@ func legacyTasks(body string, context *strings.Builder) ([]Task, error) {
 			}
 			tasks = append(tasks, Task{ID: int64(len(tasks) + 1), Summary: strings.TrimSpace(match[2]), ImportedClosed: match[1] != " "})
 			start = offset + end
+			previous = item
 		}
 	}
 	if len(tasks) == 0 {
 		return nil, rpc.ErrInvalidPlan
 	}
-	tasks[len(tasks)-1].Details = strings.Trim(body[start:], "\n")
-	for i := range tasks {
-		if tasks[i].Details != "" {
-			tasks[i].Details = fencedText(tasks[i].Details)
-		}
-	}
+	mapDetails(&tasks[len(tasks)-1], previous, body, start, len(body), criteria)
 	return tasks, nil
 }
 
@@ -118,4 +67,140 @@ func fencedText(value string) string {
 	}
 	fence := strings.Repeat("`", longest+1)
 	return fence + "text\n" + value + "\n" + fence
+}
+
+func legacy(parts []heading) (Definition, error) {
+	def := Definition{Goal: parts[0].title, Legacy: true}
+	var context strings.Builder
+	context.WriteString(parts[0].body)
+	var sections []heading
+	var criteria int
+	for i := 1; i < len(parts); i++ {
+		part := parts[i]
+		if part.level == 1 || part.level == 2 && strings.HasPrefix(strings.ReplaceAll(part.title, "\t", " "), "Task ") {
+			return Definition{}, rpc.ErrInvalidPlan
+		}
+		var body strings.Builder
+		body.WriteString(part.body)
+		for i+1 < len(parts) && parts[i+1].level > 2 {
+			i++
+			body.WriteString("\n\n" + parts[i].raw + "\n" + parts[i].body)
+		}
+		part.body = strings.Trim(body.String(), "\n")
+		if part.level == 2 && (part.title == "Implementation" || part.title == "Ordered implementation") {
+			if len(def.Tasks) > 0 {
+				return Definition{}, rpc.ErrInvalidPlan
+			}
+			tasks, err := legacyTasks(part.body, &context, &criteria)
+			if err != nil {
+				return Definition{}, err
+			}
+			def.Tasks = tasks
+		} else {
+			sections = append(sections, part)
+		}
+	}
+	if len(def.Tasks) == 0 {
+		return Definition{}, rpc.ErrInvalidPlan
+	}
+	var requirements int
+	var unmapped []string
+	var sharedChecks []string
+	for _, part := range sections {
+		switch strings.ToLower(part.title) {
+		case "constraints", "shared constraints", "requirements", "shared requirements":
+			if strings.TrimSpace(part.body) != "" && validBody(part.body, false) && !strings.Contains(part.body, "\n### ") {
+				requirements++
+				def.Shared = append(def.Shared, Section{fmt.Sprintf("Requirement %d", requirements), part.body})
+				continue
+			}
+		case "checks", "required checks", "session checks":
+			if names, ok := checkNames(part.body); ok && validBody(part.body, true) {
+				sharedChecks = append(sharedChecks, names...)
+				continue
+			}
+			return Definition{}, rpc.ErrInvalidPlan
+		case "acceptance criteria", "criteria", "acceptance criteria and examples":
+			if strings.TrimSpace(part.body) == "" {
+				continue
+			}
+			names, ok := checkNames(part.body)
+			if !ok || !validBody(part.body, true) {
+				unmapped = append(unmapped, fencedText(part.body))
+				continue
+			}
+			for _, name := range names {
+				owner, body, found := strings.Cut(name, ":")
+				id, err := strconv.Atoi(strings.TrimPrefix(owner, "Task "))
+				if !found || !strings.HasPrefix(owner, "Task ") || err != nil || id < 1 || id > len(def.Tasks) || strings.TrimSpace(body) == "" {
+					unmapped = append(unmapped, "- "+name)
+					continue
+				}
+				criteria++
+				task := &def.Tasks[id-1]
+				task.Sections = append(task.Sections, Section{fmt.Sprintf("Criterion %d", criteria), strings.TrimSpace(body)})
+			}
+			continue
+		}
+		if context.Len() > 0 {
+			context.WriteString("\n\n")
+		}
+		context.WriteString(part.raw)
+		if part.body != "" {
+			context.WriteString("\n" + part.body)
+		}
+	}
+	if context.Len() > 0 {
+		def.Context = fencedText(context.String())
+	}
+	if len(sharedChecks) > 0 {
+		def.Shared = append(def.Shared, Section{"Checks", "- " + strings.Join(sharedChecks, "\n- ")})
+	}
+	def.Unmapped = strings.Join(unmapped, "\n")
+	return def, nil
+}
+
+// Only top-level detail bullets can declare obligations. Fenced examples,
+// nested checklists and unrecognized instructions remain literal text.
+func mapDetails(task *Task, parent ast.Node, body string, start, end int, criteria *int) {
+	var checks []string
+	var details strings.Builder
+	for node := parent.FirstChild(); node != nil; node = node.NextSibling() {
+		list, ok := node.(*ast.List)
+		if !ok {
+			continue
+		}
+		for item := list.FirstChild(); item != nil; item = item.NextSibling() {
+			child := item.FirstChild()
+			if child == nil || child.Lines().Len() != 1 || child.NextSibling() != nil {
+				continue
+			}
+			line := child.Lines().At(0)
+			label, value, ok := strings.Cut(body[line.Start:line.Stop], ":")
+			value = strings.TrimSpace(value)
+			if !ok || value == "" || (label != "Criterion" && label != "Check") {
+				continue
+			}
+			if label == "Check" {
+				checks = append(checks, value)
+			} else {
+				(*criteria)++
+				task.Sections = append(task.Sections, Section{fmt.Sprintf("Criterion %d", *criteria), value})
+			}
+			offset := strings.LastIndexByte(body[:line.Start], '\n') + 1
+			details.WriteString(body[start:offset])
+			start = line.Stop
+			if start < len(body) && body[start] == '\n' {
+				start++
+			}
+		}
+	}
+	details.WriteString(body[start:end])
+	task.Details = strings.Trim(details.String(), "\n")
+	if task.Details != "" {
+		task.Details = fencedText(task.Details)
+	}
+	if len(checks) > 0 {
+		task.Sections = append(task.Sections, Section{"Checks", "- " + strings.Join(checks, "\n- ")})
+	}
 }

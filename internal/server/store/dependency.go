@@ -13,6 +13,34 @@ func hasTask(def plan.Definition, id int64) bool {
 	return slices.ContainsFunc(def.Tasks, func(task plan.Task) bool { return task.ID == id })
 }
 
+type dependencyReader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func loadDependencies(ctx context.Context, db dependencyReader, session string, revision int64, def *plan.Definition) error {
+	rows, err := db.QueryContext(ctx, "SELECT task_id,prerequisite_id FROM task_dependencies WHERE session_id=? AND revision=? ORDER BY task_id,prerequisite_id", session, revision)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	tasks := make(map[int64]*plan.Task, len(def.Tasks))
+	for i := range def.Tasks {
+		task := &def.Tasks[i]
+		task.Requires = nil
+		tasks[task.ID] = task
+	}
+	for rows.Next() {
+		var id, required int64
+		if err := rows.Scan(&id, &required); err != nil {
+			return err
+		}
+		if task := tasks[id]; task != nil {
+			task.Requires = append(task.Requires, required)
+		}
+	}
+	return rows.Err()
+}
+
 func updateDependencies(ctx context.Context, tx *sql.Tx, method string, p rpc.PlanEdit, revision int64) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO task_dependencies(session_id,revision,task_id,prerequisite_id)
  SELECT session_id,?,task_id,prerequisite_id FROM task_dependencies WHERE session_id=? AND revision=?`, revision, p.SessionID, revision-1)
@@ -60,4 +88,59 @@ func updateDependencies(ctx context.Context, tx *sql.Tx, method string, p rpc.Pl
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO task_dependencies VALUES (?,?,?,?)", p.SessionID, revision, p.TaskID, p.Requires)
 	return err
+}
+
+// A missing Requires section keeps the previous edges of a retained task.
+// Explicit lists replace that task's prerequisites. Check the entire graph
+// before inserting any edge so forward references work in either order.
+func importDependencies(ctx context.Context, tx *sql.Tx, result rpc.PlanRevision, def *plan.Definition) error {
+	previous := plan.Definition{Tasks: slices.Clone(def.Tasks)}
+	if result.Revision > 1 {
+		if err := loadDependencies(ctx, tx, result.SessionID, result.Revision-1, &previous); err != nil {
+			return err
+		}
+	}
+	pending := make(map[int64]int, len(def.Tasks))
+	dependents := map[int64][]int64{}
+	var ready []int64
+	for i := range def.Tasks {
+		task := &def.Tasks[i]
+		if task.Requires == nil {
+			task.Requires = previous.Tasks[i].Requires
+		}
+		pending[task.ID] = len(task.Requires)
+		if len(task.Requires) == 0 {
+			ready = append(ready, task.ID)
+		}
+	}
+	for _, task := range def.Tasks {
+		for _, id := range task.Requires {
+			if id == task.ID {
+				return rpc.ErrInvalidDependency
+			}
+			if _, ok := pending[id]; !ok {
+				return rpc.ErrTaskNotFound
+			}
+			dependents[id] = append(dependents[id], task.ID)
+		}
+	}
+	for i := 0; i < len(ready); i++ {
+		for _, id := range dependents[ready[i]] {
+			pending[id]--
+			if pending[id] == 0 {
+				ready = append(ready, id)
+			}
+		}
+	}
+	if len(ready) != len(def.Tasks) {
+		return rpc.ErrDependencyCycle
+	}
+	for _, task := range def.Tasks {
+		for _, id := range task.Requires {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO task_dependencies VALUES (?,?,?,?)", result.SessionID, result.Revision, task.ID, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

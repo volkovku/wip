@@ -39,6 +39,9 @@ func sessionStatus(ctx context.Context, op cli.Operation) error {
 	if status.FinishedAt != nil {
 		fmt.Fprintln(&text, "Finished", *status.FinishedAt)
 	}
+	if n := status.Workflow.CheckpointEventID; n > 0 {
+		fmt.Fprintf(&text, "Checkpoint #%d · wip checkpoint-show --session-id %s\n", n, status.SessionID)
+	}
 	writeReports(&text, status.Workflow.LatestReports)
 	if n := status.Workflow.OmittedReports; n > 0 {
 		fmt.Fprintf(&text, "%d more agent reports. Run wip session-history --session-id %s\n", n, status.SessionID)

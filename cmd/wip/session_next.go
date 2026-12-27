@@ -22,5 +22,7 @@ func sessionNext(ctx context.Context, op cli.Operation) error {
 	if result.TaskID != nil {
 		text += fmt.Sprintf("Details available via wip task-show %d --session-id %s\n", *result.TaskID, result.SessionID)
 	}
-	return writePlan(op.JSON, result, text)
+	var corrections strings.Builder
+	writeCorrections(&corrections, result.Corrections)
+	return writePlan(op.JSON, result, text+corrections.String())
 }

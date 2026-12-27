@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -37,8 +38,21 @@ func TestSessionReview(t *testing.T) {
 	}
 	url := strings.TrimSuffix(strings.TrimSpace(run("server-start")), "/rpc") + "/dashboard/session/" + id
 	dashboardPage(t, url, 200, "Ben", "changes_requested", "Fix &lt;resize&gt;", "Add tests")
+	cli := editorCLI{t, cmd, id}
+	var history struct {
+		Events []struct {
+			ID int64 `json:"event_id"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal([]byte(cli.run("session-history", "--json")), &history); err != nil {
+		t.Fatal(err)
+	}
+	decision := history.Events[len(history.Events)-1].ID
+	cli.run("correction-add", reviewBatch(decision))
+	cli.run("correction-check", correctionPass(decision, 2, "second"))
+	cli.run("correction-check", correctionPass(decision, 1, "first"))
 	approve := cmd("session-review", "-", "--session-id", id)
-	approve.Stdin = strings.NewReader(approvalReport)
+	approve.Stdin = strings.NewReader(bindSnapshot(approvalReport, "B"))
 	if got := output(t, approve); !strings.Contains(got, "approved") {
 		t.Fatal(got)
 	}

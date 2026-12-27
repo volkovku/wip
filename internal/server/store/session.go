@@ -11,24 +11,29 @@ import (
 )
 
 type Session struct {
-	Review       *rpc.ReviewReport
-	Reports      []rpc.CheckSummary
-	Commands     *InvocationLog
-	Revisions    []int64
-	TaskIDs      []int64
-	Filter       *int64
-	SelectedTask int64
-	Events       []Event
-	Status       rpc.SessionStatus
-	Next         rpc.SessionNext
-	Shared       []plan.Section
-	Tasks        []SessionTask
-	Steps        []Step
+	Corrections      []rpc.CorrectionState
+	ReviewSuperseded bool
+	Checkpoint       *rpc.CheckpointResult
+	Review           *rpc.ReviewReport
+	Reports          []rpc.CheckSummary
+	Commands         *InvocationLog
+	Revisions        []int64
+	TaskIDs          []int64
+	Filter           *int64
+	SelectedTask     int64
+	Events           []Event
+	Status           rpc.SessionStatus
+	Next             rpc.SessionNext
+	Shared           []plan.Section
+	Tasks            []SessionTask
+	Steps            []Step
 }
 
 type SessionTask struct {
-	Reports []rpc.CheckSummary
-	Handoff *rpc.Handoff
+	TaskReview  *rpc.TaskReviewState
+	Corrections []rpc.CorrectionState
+	Reports     []rpc.CheckSummary
+	Handoff     *rpc.Handoff
 	plan.Task
 	State, Holder string
 	BlockReason   *string
@@ -56,7 +61,14 @@ func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, comman
 	if err != nil {
 		return Session{}, err
 	}
-	result := Session{Status: status, Next: next, Filter: task, Reports: w.reports, Review: w.review}
+	result := Session{Corrections: w.finalFindings.items, ReviewSuperseded: w.review != nil && !w.reviewCurrent, Status: status, Next: next, Filter: task, Reports: w.reports, Review: w.review}
+	if status.Workflow.CheckpointEventID > 0 {
+		checkpoint, err := latestCheckpoint(ctx, tx, id)
+		if err != nil {
+			return Session{}, err
+		}
+		result.Checkpoint = &checkpoint
+	}
 	if task != nil {
 		result.SelectedTask = *task
 	}
@@ -71,7 +83,7 @@ func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, comman
 			taskIndex[task.TaskID] = i
 			result.Tasks = append(result.Tasks, SessionTask{
 				Task: def.Tasks[i], State: task.Status, Holder: task.holder,
-				BlockReason: task.blockReason, Unmet: task.unmet,
+				BlockReason: task.blockReason, Unmet: task.unmet, TaskReview: task.review, Corrections: task.corrections.items,
 			})
 		}
 		if err := result.readTaskChecks(ctx, tx, taskIndex); err != nil {

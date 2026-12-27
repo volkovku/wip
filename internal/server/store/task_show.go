@@ -54,6 +54,11 @@ func taskDetail(ctx context.Context, tx *sql.Tx, id string, task int64) (rpc.Tas
 	}
 	state := w.tasks[0]
 	result := rpc.TaskDetail{QueryIdentity: w.identity, TaskSummary: state.TaskSummary, Version: state.version, SharedRequirements: []rpc.Rule{}, Requirements: []rpc.Rule{}, Criteria: []rpc.Rule{}, UnmetPrerequisites: []int64{}}
+	result.TaskReview = state.review
+	result.Corrections = state.corrections.items
+	if result.Corrections == nil {
+		result.Corrections = w.finalFindings.items
+	}
 	result.BlockReason = state.blockReason
 	result.UnmetPrerequisites = state.unmet
 	if state.stepID.Valid {

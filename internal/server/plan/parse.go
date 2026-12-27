@@ -16,10 +16,12 @@ type Definition struct {
 	Legacy        bool `json:"-"`
 	Goal, Context string
 	Shared        []Section
+	Unmapped      string `json:",omitempty"`
 	Tasks         []Task
 }
 type Task struct {
 	ImportedClosed   bool
+	Requires         []int64 `json:"-"`
 	ID               int64
 	Summary, Details string
 	Sections         []Section
@@ -175,6 +177,34 @@ func Parse(markdown string) (Definition, error) {
 		}
 		section := Section{Title: kind, Body: part.body}
 		switch kind {
+		case "Requires":
+			if !local || rest != "" || seen[kind] || !validBody(part.body, true) {
+				return Definition{}, rpc.ErrInvalidPlan
+			}
+			seen[kind] = true
+			task := &plan.Tasks[len(plan.Tasks)-1]
+			names, ok := checkNames(part.body)
+			if !ok {
+				return Definition{}, rpc.ErrInvalidPlan
+			}
+			required := ids{}
+			for _, name := range names {
+				id, err := required.claim(name)
+				if err == rpc.ErrDuplicatePlanID {
+					return Definition{}, rpc.ErrDuplicateDependency
+				}
+				if err != nil {
+					return Definition{}, err
+				}
+				task.Requires = append(task.Requires, id)
+			}
+			continue
+		case "Unmapped":
+			if local || rest != "criteria" || plan.Unmapped != "" {
+				return Definition{}, rpc.ErrInvalidPlan
+			}
+			plan.Unmapped = part.body
+			continue
 		case "Requirement", "Criterion":
 			used := requirements
 			if kind == "Criterion" {

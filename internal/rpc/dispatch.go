@@ -108,6 +108,10 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = taskList(ctx, params, sessions)
 	case "task.show":
 		reply.Result, reply.Error = taskShow(ctx, params, sessions)
+	case "checkpoint.set":
+		reply.Result, reply.Error = checkpointSet(ctx, params, sessions.SetCheckpoint, started, id)
+	case "checkpoint.show":
+		reply.Result, reply.Error = checkpointShow(ctx, params, sessions.ShowCheckpoint)
 	case "session.history":
 		reply.Result, reply.Error = sessionHistory(ctx, params, sessions, invocation.ID)
 	case "session.next":
@@ -137,12 +141,20 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = planPreview(ctx, params, sessions.ReadPlan)
 	case "plan.import":
 		reply.Result, reply.Error = planImport(ctx, params, sessions.ImportPlan, started, id)
+	case "correction.add":
+		reply.Result, reply.Error = addCorrections(ctx, params, sessions.AddCorrections, started, id, invocation.ID)
+	case "correction.check":
+		reply.Result, reply.Error = checkCorrection(ctx, params, sessions.CheckCorrection, started, id, invocation.ID)
+	case "task.review":
+		reply.Result, reply.Error = taskReview(ctx, params, sessions.RecordTaskReview, started, id, invocation.ID)
 	case "task.check":
 		reply.Result, reply.Error = taskCheck(ctx, params, sessions.RecordCheck, started, id, invocation.ID)
 	case "task.handoff":
 		reply.Result, reply.Error = taskHandoff(ctx, params, sessions.HandoffTask, started, id, invocation.ID)
 	case "task.done":
 		reply.Result, reply.Error = taskDone(ctx, params, sessions.CompleteTask, started, id, invocation.ID)
+	case "task.reopen":
+		reply.Result, reply.Error = taskReopen(ctx, params, sessions.ReopenTask, started, id, invocation.ID)
 	case "task.block":
 		reply.Result, reply.Error = taskBlock(ctx, params, sessions.BlockTask, started, id, invocation.ID)
 	case "task.unblock":

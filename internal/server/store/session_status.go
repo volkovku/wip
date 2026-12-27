@@ -55,6 +55,9 @@ FROM sessions WHERE session_id=?`, id).Scan(&status.SessionID, &status.ProjectID
 		status.State = "paused"
 	}
 	status.Workflow = rpc.Workflow{Revision: next.Revision, Approval: next.Approval, Stage: next.Action, Completed: next.Completed, Total: next.Total, Blocked: w.blocked, Reason: shortText(next.Reason), LatestReports: []rpc.CheckSummary{}}
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(event_id),0) FROM checkpoints WHERE session_id=?", id).Scan(&status.Workflow.CheckpointEventID); err != nil {
+		return status, w, next, err
+	}
 	if err := status.Workflow.FitReports(w.reports); err != nil {
 		return status, w, next, err
 	}

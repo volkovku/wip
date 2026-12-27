@@ -9,6 +9,14 @@ func stepResult(result json.RawMessage, err error) (json.RawMessage, *Error) {
 	switch {
 	case err == nil:
 		return result, nil
+	case errors.Is(err, ErrCheckpointNotFound):
+		return nil, &Error{CodeCheckpointNotFound, err.Error()}
+	case errors.Is(err, ErrStaleCheckpoint):
+		return nil, &Error{CodeStaleCheckpoint, err.Error()}
+	case errors.Is(err, ErrStaleSource):
+		return nil, &Error{CodeStaleSource, err.Error()}
+	case errors.Is(err, ErrSourceConflict):
+		return nil, &Error{CodeSourceConflict, err.Error()}
 	case errors.Is(err, ErrSessionNotFound):
 		return nil, &Error{CodeSessionNotFound, "session not found"}
 	case errors.Is(err, ErrTaskNotFound):
@@ -17,6 +25,10 @@ func stepResult(result json.RawMessage, err error) (json.RawMessage, *Error) {
 		return nil, &Error{CodeStepNotFound, "step not found"}
 	case errors.Is(err, ErrStepFinished):
 		return nil, &Error{CodeStepFinished, "step already finished"}
+	case errors.Is(err, ErrInvalidCorrection):
+		return nil, &Error{CodeInvalidCorrection, err.Error()}
+	case errors.Is(err, ErrStaleReview):
+		return nil, &Error{CodeStaleReview, err.Error()}
 	case errors.Is(err, ErrSessionPending):
 		return nil, &Error{CodeSessionPending, err.Error()}
 	case errors.Is(err, ErrSessionPaused):

@@ -36,6 +36,7 @@
         <dt>Branch</dt><dd>{{.Status.Branch}}</dd>
         <dt>Worktree</dt><dd>{{.Status.WorkingTree}}</dd>
         <dt>Started</dt><dd>{{template "time" .Status.StartedAt}}</dd>
+        {{with .Checkpoint}}<dt>Checkpoint #{{.EventID}}</dt><dd>{{template "checkpoint" .Report}}</dd>{{end}}
         <dt>Activity</dt><dd>{{template "time" .Status.LastActivityAt}}</dd>
         {{with .Status.FinishedAt}}<dt>Finished</dt><dd>{{template "time" .}}</dd>{{end}}
       </dl>
@@ -53,6 +54,8 @@
           {{with .Details}}<p>{{.}}</p>{{end}}
           {{if $.Shared}}<a href="#shared">Shared requirements and checks</a>{{end}}
           {{range .Sections}}{{template "section" .}}{{end}}
+          {{with .Corrections}}{{template "corrections" .}}{{end}}
+          {{with .TaskReview}}<h3>Task review · event #{{.EventID}}</h3>{{template "taskReview" .Report}}{{end}}
           {{if .Reports}}<h3>Agent reports</h3>{{range .Reports}}{{template "check" .}}{{end}}{{end}}
           {{range .Steps}}{{template "step" .}}{{end}}
           {{with .Handoff}}
@@ -68,6 +71,8 @@
       <aside>
         <h2>Session agent reports</h2>
         {{range .Reports}}{{template "check" .}}{{else}}<p>No {{if .Status.Workflow.Revision}}session {{end}}check reports</p>{{end}}
+        {{if .ReviewSuperseded}}<p>Superseded review</p>{{end}}
+        {{with .Corrections}}{{template "corrections" .}}{{end}}
         {{with .Review}}{{template "review" .}}{{else}}<p>No review recorded</p>{{end}}
         {{if .Steps}}
         <h2>Steps</h2>
@@ -99,6 +104,10 @@
         {{with .Text}}<p>{{.}}</p>{{end}}
         {{with .Reason}}<p>{{.}}</p>{{end}}
         {{with .Review}}{{template "review" .}}{{end}}
+        {{with .Checkpoint}}{{template "checkpoint" .}}{{end}}
+        {{with .TaskReview}}{{template "taskReview" .}}{{end}}
+        {{with .CorrectionBatch}}<h3>Review #{{.ReviewID}}</h3>{{range .Corrections}}<p>Finding #{{.Finding}} · {{.Location}} · {{.Trigger}} · {{.Check}}</p>{{end}}{{end}}
+        {{with .CorrectionCheck}}<h3>Review #{{.ReviewID}} · finding #{{.Finding}}</h3>{{template "check" .CheckSummary}}<p>Source revision · {{.SourceRevision}}</p><p>Source digest · {{.SourceDigest}}</p>{{end}}
         {{with .CheckReport}}
         <h3>Agent report</h3>
         {{template "check" .CheckSummary}}
@@ -118,6 +127,17 @@
 </html>
 {{define "time"}}<time datetime="{{.}}" title="{{.}}">{{.}}</time>{{end}}
 {{define "section"}}<h3>{{.Title}}</h3><p>{{.Body}}</p>{{end}}
+{{define "checkpoint"}}
+<p>Agent report · {{.Reporter}} · Revision {{.Revision}}</p>
+<p>Base commit · {{.BaseCommit}}</p>
+<p>Initial snapshot · {{.InitialSnapshot}}</p>
+{{with .VerifiedSnapshot}}<p>Verified snapshot · {{.}}</p><p>Verified digest · {{$.VerifiedDigest}}</p>{{end}}
+{{with .TaskID}}<p>Unfinished task #{{.}} · Starting snapshot · {{$.TaskSnapshot}}</p>{{end}}
+{{range .CheckRefs}}<p>Check · {{.}}</p>{{end}}
+{{range $key,$value := .Environment}}<p>{{$key}}={{$value}}</p>{{end}}
+{{with .NextAction}}<p>Next action · {{.}}</p>{{end}}
+{{with .Blocker}}<p>Blocker · {{.}}</p>{{end}}
+{{end}}
 {{define "check"}}<p>{{with .CriterionID}}Criterion #{{.}} · {{end}}{{.Name}} · {{.Outcome}} · {{.Reporter}} · {{template "time" .FinishedAt}}</p>{{end}}
 {{define "step"}}
 <article>
@@ -147,7 +167,21 @@
   <dl>{{range $name,$count := .ByOutcome}}<dt>{{$name}}</dt><dd>{{$count}}</dd>{{end}}</dl>
 </div>
 {{end}}
+{{define "corrections"}}
+<h3>Review corrections</h3>
+{{range .}}<p>Review #{{.ReviewID}} · finding #{{.Finding}} · {{.Text}}</p><p>{{.Location}} · {{.Trigger}} · {{.Check}}</p>{{with .Latest}}{{template "check" .CheckSummary}}{{end}}{{end}}
+{{end}}
+{{define "taskReview"}}
+<p>{{.Reporter}} · Revision {{.Revision}}</p>
+<p>Source revision · {{.SourceRevision}}</p>
+<p>Source digest · {{.SourceDigest}}</p>
+{{with .Risk}}<p>Risk · {{.}}</p>{{end}}
+{{if .RequestID}}<p>Request #{{.RequestID}} · {{.Decision}}</p>{{end}}
+{{with .Findings}}{{range .}}<p>{{.}}</p>{{end}}{{end}}
+{{end}}
 {{define "review"}}
 <h3>Review · {{.Reporter}} · {{.Decision}}</h3>
+{{with .SourceRevision}}<p>Source revision · {{.}}</p>{{end}}
+{{with .SourceDigest}}<p>Source digest · {{.}}</p>{{end}}
 {{range .Findings}}<p>{{.}}</p>{{end}}
 {{end}}

@@ -67,6 +67,8 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `session-status` | `session.status` | `session_id` |
 | `session-next` | `session.next` | `session_id` |
 | `session-verify` | `session.verify` | `session_id`, `report` |
+| `checkpoint-set` | `checkpoint.set` | `session_id`, `report` |
+| `checkpoint-show` | `checkpoint.show` | `session_id` |
 | `task-list` | `task.list` | `session_id` |
 | `task-show` | `task.show` | `session_id`, positive integer `task_id` |
 | `plan-import` | `plan.import` | `session_id`, `markdown` |
@@ -76,6 +78,10 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `plan-reject` | `plan.reject` | `session_id`, integer `revision`, `reason`, optional `actor` |
 | `task-start` | `task.start` | `session_id`, integer `task_id`, optional `actor` and `if_version` |
 | `task-done` | `task.done` | `session_id`, integer `task_id`, optional `actor` and `if_version` |
+| `task-reopen` | `task.reopen` | `session_id`, integer `task_id`, `reason`, optional `actor` and `if_version` |
+| `task-review` | `task.review` | `session_id`, integer `task_id`, `report` |
+| `correction-add` | `correction.add` | `session_id`, `report` |
+| `correction-check` | `correction.check` | `session_id`, `report` |
 | `task-block` | `task.block` | `session_id`, integer `task_id`, `reason`, optional `actor` and `if_version` |
 | `task-unblock` | `task.unblock` | `session_id`, integer `task_id`, optional `actor` and `if_version` |
 | `task-handoff` | `task.handoff` | `session_id`, integer `task_id`, `report`, optional `if_version` |
@@ -180,9 +186,9 @@ The [discovery commands](WORKFLOW.md#finding-a-session) query collections withou
 
 The CLI reads the explicitly named regular file and sends its UTF-8 text alone with the session selector. The server checks the decoded 1 MiB limit and parses top-level headings and lists with Goldmark. See [plan revisions](WORKFLOW.md#plan-revisions) for the format and legacy conversion.
 
-An immediate SQLite transaction allocates the next revision, stores the ordered definition, preserves task state and reserves omitted IDs. An unfinished task step blocks removal. The transaction updates activity and records one successful `plan-import` invocation linked to a `plan-imported` event with the revision. The session issue remains the source for status.
+An immediate SQLite transaction allocates the next revision, stores the ordered definition and reserves omitted IDs. An unfinished task step blocks removal. Stable IDs preserve progress for unchanged obligations. Changes to applicable requirements, criteria or required task checks reopen affected tasks in the same transaction. The transaction updates activity and records one successful `plan-import` invocation linked to a `plan-imported` event with the revision. The session issue remains the source for status.
 
-Each [individual edit](WORKFLOW.md#task-editing-and-dependencies) creates a pending revision under the same writer lock. The server allocates IDs inside the session, preserves previous revisions and copies the dependency graph forward with any requested change. A Markdown import starts with an empty graph. A new task can initialize the plan from the session issue. Task order and stable IDs are independent.
+Each [individual edit](WORKFLOW.md#task-editing-and-dependencies) creates a pending revision under the same writer lock. The server allocates IDs inside the session, preserves previous revisions and copies the dependency graph forward with any requested change. A Markdown round trip preserves prerequisite IDs across reordering. Validate the graph before accepting a new revision. A new task can initialize the plan from the session issue. Task order and stable IDs are independent.
 
 An invalid position returns -32030. Dependency errors use -32031 for invalid endpoints, -32032 for a duplicate, -32033 for a cycle, -32034 for deleting a linked task and -32035 for a missing edge. Missing requirements and criteria return -32036 and -32037 respectively.
 
@@ -208,6 +214,8 @@ The server reads the task version in the same snapshot as its details. The lates
 
 A `task.done` transaction repeats the approval, membership, version and eligibility checks. It evaluates the current task's criteria and named checks in plan order. Pending evidence returns -32023 with the first unmet item, its state and a reload command. An invalid or foreign `criterion_id` returns -32602.
 
+An explicit `task.reopen` changes a completed task back to open under its existing ID. It records a reason without changing the plan revision. The reopen event separates attempts. Task checks preceding it remain in history. Closure requires fresh evidence for that task. Session verification and final approval must also follow the reopen.
+
 The server conditionally closes the open task. For a live claim it finishes the paired step as `succeeded` with `finish_observed=false` and appends `step-finished` before `task-completed`. Both events use the completion actor, approved revision, invocation and timestamp. Only the step event and invocation link to the step. An unclaimed task records just `task-completed`. The completion event ID supplies the new task version in either case. The transaction commits the final invocation and activity together with those changes. The dispatcher sends one refresh after commit.
 
 The server checks the resulting task details against the encoded limit with a CLI UUID before committing claims, blocks, handoffs, task check reports or individual plan edits. A shared requirement edit checks every current task. A task-specific edit checks its affected task, and a deletion skips the removed task. It reserves space for the longest approval and a 19-digit event ID. Oversized details return -32022. A block creates a `task-blocked` event carrying its reason. Clearing it records `task-unblocked`. A `task-handoff` event identifies the exact report through its handoff ID. Each event supplies the resulting version.
@@ -230,7 +238,11 @@ Status and next evaluate all applicable session results before shortening the st
 
 Schema 13 stores comment and decision text with the event. Schema 14 stores review reports against the exact plan revision. The history view exposes the text and findings. The command log records metadata only. A pause keeps claims, blocks and open steps intact. Invalid pause and resume transitions return -32024 and -32025 respectively.
 
-The server checks approval, completion and passing session checks before accepting a review in an active session. A request for changes records findings. The latest review for this revision controls the [next action](WORKFLOW.md#decisions-and-evidence). Finish checks the same conditions again and requires an approved review and no open steps. Outstanding work returns -32026. Recording the finish and its event is atomic.
+Schema 15 associates each session checkpoint with its event. The server compares `if_event_id` against the latest checkpoint in the write transaction. The base commit stays fixed. Snapshot paths, digests and explicitly supplied environment settings are agent reports. A checkpoint in imported Markdown can describe prior work but cannot create a verification result or grant approval.
+
+Schema 16 records early reviews and corrections. A task review reply identifies the request event and its source. A correction batch identifies the review event, with one-based finding numbers local to that review. The approved plan remains intact. A focused check for a correction has its own scope. After a final correction, required session checks must pass again.
+
+The server checks approval, task completion, outstanding findings and passing session checks before accepting final approval. Once the source is known, the required session reports and final approval must identify the same base commit and digest. An early approval cannot satisfy the final review requirement. The server derives the [next action](WORKFLOW.md#decisions-and-evidence) from these records. Finish repeats the checks and requires an approved final review and no open steps. Outstanding work returns -32026. Recording the finish and its event is atomic.
 
 ## Command tracking
 
