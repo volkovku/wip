@@ -138,3 +138,32 @@ func TestPlanEditDraft(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPlanEditEmptyPlanFence(t *testing.T) {
+	c := newEditor(t, "")
+	defer output(t, c.cmd("server-stop"))
+	const unfinished = "~~~\nUnfinished"
+	before := c.run("session-history", "--json")
+	c.reject("invalid plan", "plan-edit", "--goal", "Read", "--description", unfinished)
+	if got := c.run("session-history", "--json"); got != before {
+		t.Fatal(got)
+	}
+	if got := c.run("plan-edit", "--goal", "Read"); got != "1 pending\n" {
+		t.Fatal(got)
+	}
+	original := c.run("plan-export")
+	c.reject("invalid plan", "plan-edit", "--description", unfinished)
+	if got := c.run("plan-export"); got != original {
+		t.Fatal(got)
+	}
+	const complete = "~~~\n## Task 9 Example\n~~~"
+	if got := c.run("plan-edit", "--description", complete); got != "2 pending\n" {
+		t.Fatal(got)
+	}
+	if got := c.run("task-add", "--summary", "First"); got != "1\n" {
+		t.Fatal(got)
+	}
+	if got := c.run("plan-export"); got != "<!-- wip: revision 3, approval pending -->\n\n# Read\n"+complete+"\n\n## Task 1 First\n" {
+		t.Fatal(got)
+	}
+}

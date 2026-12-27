@@ -103,7 +103,12 @@ func EditPlan(db *sql.DB, now func() time.Time) rpc.PlanEditor {
 				}
 				def.Tasks = append(def.Tasks, task)
 			}
-			if err := checkRepresentation(def); err != nil {
+			representation := def
+			if method == "plan.edit" && params.Description != nil && len(def.Tasks) == 0 {
+				// Check that a description cannot swallow the first task heading.
+				representation.Tasks = []plan.Task{{ID: 1, Summary: "First task"}}
+			}
+			if err := checkRepresentation(representation); err != nil {
 				return nil, err
 			}
 			if result.TaskID > 0 {
