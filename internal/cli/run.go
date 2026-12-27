@@ -14,10 +14,13 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
+	Edit        rpc.PlanEdit
+	Text        string
 	Commands    bool
 	Stdin       bool
 	Report      *rpc.Handoff
 	Check       rpc.CheckReport
+	Review      *rpc.ReviewReport
 	Reason      string
 	Actor       string
 	PlanFile    string
@@ -50,9 +53,13 @@ Flags:
 
 // Run handles one invocation and returns its process exit code.
 func Run(args []string, out, diagnostics io.Writer, execute func(Operation) error) int {
+	return RunWithReporting(args, out, diagnostics, execute, nil)
+}
+
+func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Operation) error, report func(Operation)) int {
 	root := &cobra.Command{
 		Use:           "wip",
-		Short:         "Track agent work. Project and session discovery commands are pending in this build.",
+		Short:         "Track agent work.",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE:          func(cmd *cobra.Command, args []string) error { return cmd.Help() },
@@ -90,7 +97,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 			if strings.HasPrefix(args[i], "-test.") {
 				return fmt.Errorf("unknown flag %q", args[i])
 			}
-			if step || strings.HasPrefix(cmd.Name(), "password-") || cmd.Name() == "session-history" || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "session-verify" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || strings.HasPrefix(cmd.Name(), "task-") || strings.HasPrefix(cmd.Name(), "plan-") {
+			if cmd.Flags().Lookup("session-id") != nil || strings.HasPrefix(cmd.Name(), "password-") {
 				name, _, _ := strings.Cut(args[i], "=")
 				if strings.HasPrefix(cmd.Name(), "password-") && strings.HasPrefix(name, "-hh") {
 					return fmt.Errorf("specify each flag only once")
@@ -109,7 +116,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 				continue
 			}
 			if flag := cmd.Flags().Lookup(strings.TrimPrefix(args[i], "--")); flag != nil && flag.NoOptDefVal == "" {
-				if (args[i] == "--actor" || args[i] == "--reason") && i+1 < len(args) && strings.HasPrefix(args[i+1], "--") {
+				if cmd.Flags().Lookup("session-id") != nil && missingFlagValue(args, i) {
 					return fmt.Errorf("provide a value for %s or use %s=<text> for values starting with --", args[i], args[i])
 				}
 				i++
@@ -164,13 +171,11 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 				return execute(*op)
 			},
 		}
-		if name == "project-list" || name == "session-list" {
-			cmd.Long += " Command execution is pending in this build."
-		}
 		cmd.Flags().BoolVar(&op.JSON, "json", false, "Print JSON output")
 		root.AddCommand(cmd)
 		return cmd
 	}
+	registerEditor(command, validateFlags, &target)
 	command("password-status", "", "Show saved dashboard protection", &Operation{})
 	command("password-clear", "", "Disable dashboard protection", &Operation{})
 	set := &Operation{}
@@ -405,6 +410,44 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		return nil
 	}
 
+	addNote := func(name, method, description string, op *Operation) *cobra.Command {
+		cmd := command(name, method, description, op)
+		cmd.Use = name + " <text>"
+		cmd.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
+		cmd.Flags().StringVar(&op.Actor, "actor", "", "Actor name (default agent)")
+		cmd.Flags().String("task-id", "", "Task ID")
+		cmd.Args = oneArgument
+		cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+			if err := validateSessionID(op.SessionID); err != nil {
+				return err
+			}
+			if cmd.Flags().Changed("actor") && !rpc.ValidActor(op.Actor) {
+				return fmt.Errorf("--actor must be a nonblank name without controls")
+			}
+			if cmd.Flags().Changed("task-id") {
+				id, err := positiveID(cmd.Flags().Lookup("task-id").Value.String())
+				if err != nil {
+					return fmt.Errorf("--task-id must be a positive decimal integer")
+				}
+				op.TaskID = &id
+			}
+			if rpc.ValidateReason(args[0]) != nil {
+				return fmt.Errorf("text must be nonblank UTF-8 without unsafe controls")
+			}
+			if cmd.Flags().Changed("reason") {
+				if err := rpc.ValidateReason(op.Reason); err != nil {
+					return err
+				}
+			}
+			op.Text = args[0]
+			return nil
+		}
+		return cmd
+	}
+	addNote("comment-add", "comment.add", "Append a comment to history", &Operation{})
+	decision := &Operation{}
+	addDecision := addNote("decision-add", "decision.add", "Append a decision to history", decision)
+	addDecision.Flags().StringVar(&decision.Reason, "reason", "", "Optional rationale")
 	listTasks := &Operation{}
 	tasks := command("task-list", "task.list", "List tasks in plan order", listTasks)
 	tasks.Flags().StringVar(&listTasks.SessionID, "session-id", "", "Session UUID")
@@ -464,6 +507,50 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		}
 		return nil
 	}
+	sessionChange := func(name, method, description string, op *Operation) *cobra.Command {
+		cmd := command(name, method, description, op)
+		cmd.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
+		cmd.Flags().StringVar(&op.Actor, "actor", "", "Actor name (default agent)")
+		cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("actor") && !rpc.ValidActor(op.Actor) {
+				return fmt.Errorf("--actor must be a nonblank name without controls")
+			}
+			if cmd.Flags().Changed("reason") {
+				if err := rpc.ValidateReason(op.Reason); err != nil {
+					return err
+				}
+			}
+			return validateSessionID(op.SessionID)
+		}
+		return cmd
+	}
+	pause := &Operation{}
+	sessionChange("session-pause", "session.pause", "Pause a session", pause).Flags().StringVar(&pause.Reason, "reason", "", "Reason to pause")
+	sessionChange("session-resume", "session.resume", "Resume a session", &Operation{})
+	review := &Operation{}
+	reviewCmd := command("session-review", "session.review", "Record a review decision", review)
+	reviewCmd.Use = "session-review <report>"
+	reviewCmd.Args = oneArgument
+	reviewCmd.Flags().StringVar(&review.SessionID, "session-id", "", "Session UUID")
+	reviewCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if err := validateSessionID(review.SessionID); err != nil {
+			return err
+		}
+		if args[0] == "-" {
+			review.Stdin = true
+			return nil
+		}
+		var err error
+		review.Review, err = rpc.ParseReview([]byte(args[0]))
+		if err != nil {
+			return fmt.Errorf("invalid review report")
+		}
+		return nil
+	}
+	finishSession := &Operation{}
+	finishCmd := command("session-finish", "session.finish", "Finish an approved session", finishSession)
+	finishCmd.Flags().StringVar(&finishSession.SessionID, "session-id", "", "Session UUID")
+	finishCmd.PreRunE = func(cmd *cobra.Command, args []string) error { return validateSessionID(finishSession.SessionID) }
 	status := &Operation{}
 	show := command("session-status", "session.status", "Show session status", status)
 	show.Flags().StringVar(&status.SessionID, "session-id", "", "Session UUID")
@@ -521,6 +608,12 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 	}
 	if cmd == nil || cmd.Name() == "help" {
 		cmd = root
+	}
+	if code == 2 && report != nil && cmd != root {
+		op := rejectedOperation(cmd, args)
+		if op.SessionID != "" {
+			report(op)
+		}
 	}
 	if redact && code == 2 {
 		err = fmt.Errorf("invalid password command arguments")

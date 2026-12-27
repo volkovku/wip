@@ -40,6 +40,17 @@ func TestRPCErrorCodes(t *testing.T) {
 		{"CodeNotBlocked", rpc.CodeNotBlocked, -32021},
 		{"CodeTaskTooLarge", rpc.CodeTaskTooLarge, -32022},
 		{"CodeTaskEvidencePending", rpc.CodeTaskEvidencePending, -32023},
+		{"CodeSessionPaused", rpc.CodeSessionPaused, -32024},
+		{"CodeSessionNotPaused", rpc.CodeSessionNotPaused, -32025},
+		{"CodeSessionPending", rpc.CodeSessionPending, -32026},
+		{"CodeInvalidPosition", rpc.CodeInvalidPosition, -32030},
+		{"CodeInvalidDependency", rpc.CodeInvalidDependency, -32031},
+		{"CodeDuplicateDependency", rpc.CodeDuplicateDependency, -32032},
+		{"CodeDependencyCycle", rpc.CodeDependencyCycle, -32033},
+		{"CodeLinkedTask", rpc.CodeLinkedTask, -32034},
+		{"CodeDependencyNotFound", rpc.CodeDependencyNotFound, -32035},
+		{"CodeRequirementNotFound", rpc.CodeRequirementNotFound, -32036},
+		{"CodeCriterionNotFound", rpc.CodeCriterionNotFound, -32037},
 	} {
 		if tc.code != tc.wire {
 			t.Errorf("%s = %d, want %d", tc.name, tc.code, tc.wire)

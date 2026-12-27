@@ -46,10 +46,19 @@ func sessionHistory(ctx context.Context, op cli.Operation) error {
 			fmt.Fprint(&text, " · observed")
 		}
 		fmt.Fprintln(&text)
+		if event.Text != "" {
+			fmt.Fprintln(&text, cli.TerminalText(event.Text))
+		}
 		if event.Reason != "" {
 			fmt.Fprintln(&text, cli.TerminalText(event.Reason))
 		}
 		writeHandoff(&text, event.Report)
+		if review := event.Review; review != nil {
+			fmt.Fprintln(&text, "Review", review.Decision)
+			for _, finding := range review.Findings {
+				fmt.Fprintln(&text, cli.TerminalText(finding))
+			}
+		}
 		if report := event.CheckReport; report != nil {
 			writeReports(&text, []rpc.CheckSummary{report.CheckSummary})
 			fmt.Fprintln(&text, "Started", report.StartedAt)

@@ -11,6 +11,7 @@ import (
 )
 
 type Session struct {
+	Review       *rpc.ReviewReport
 	Reports      []rpc.CheckSummary
 	Commands     *InvocationLog
 	Revisions    []int64
@@ -55,7 +56,7 @@ func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, comman
 	if err != nil {
 		return Session{}, err
 	}
-	result := Session{Status: status, Next: next, Filter: task, Reports: w.reports}
+	result := Session{Status: status, Next: next, Filter: task, Reports: w.reports, Review: w.review}
 	if task != nil {
 		result.SelectedTask = *task
 	}

@@ -35,13 +35,20 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	}
 	var task *int64
 	var actor *string
-	if strings.HasPrefix(method, "task.") || method == "session.history" {
+	if strings.HasPrefix(method, "dependency.") || strings.HasPrefix(method, "requirement.") || strings.HasPrefix(method, "criterion.") || strings.HasPrefix(method, "task.") || method == "session.history" || method == "step.start" || method == "comment.add" || method == "decision.add" {
 		task = queryTaskID(fields)
 	}
-	if method == "task.start" || method == "task.done" || method == "task.block" || method == "task.unblock" {
+	if method == "plan.approve" || method == "plan.reject" {
+		actor = taskActor(fields)
+		if _, ok := fields["actor"]; !ok {
+			owner := "owner"
+			actor = &owner
+		}
+	}
+	if method == "session.pause" || method == "session.resume" || method == "session.finish" || method == "decision.add" || method == "comment.add" || method == "task.start" || method == "task.done" || method == "task.block" || method == "task.unblock" {
 		actor = taskActor(fields)
 	}
-	if method == "task.handoff" || method == "task.check" || method == "session.verify" {
+	if method == "task.handoff" || method == "task.check" || method == "session.verify" || method == "session.review" {
 		report := object(fields["report"])
 		if reporter := report["reporter"]; reporter != nil {
 			actor = taskActor(map[string]json.RawMessage{"actor": reporter})
@@ -85,7 +92,7 @@ func validDecision(revision *int64, approval *string, action string, total, comp
 	if revision == nil {
 		return approval == nil && total == 0 && completed == 0 && (action == "import" || action == "finished" || action == "session-resume")
 	}
-	if *revision <= 0 || approval == nil || total <= 0 {
+	if *revision <= 0 || approval == nil || total < 0 {
 		return false
 	}
 	switch action {
@@ -94,8 +101,11 @@ func validDecision(revision *int64, approval *string, action string, total, comp
 	case "approve":
 		return *approval == "pending"
 	case "correct":
+		if *approval == "approved" {
+			return completed == total
+		}
 		return *approval == "rejected"
-	case "verify", "review":
+	case "verify", "review", "session-finish", "step-finish":
 		return *approval == "approved" && completed == total
 	case "start", "resume", "continue", "blocked":
 		return *approval == "approved" && completed < total

@@ -21,6 +21,9 @@ func ImportPlan(db *sql.DB, now func() time.Time) rpc.PlanImporter {
 			if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(revision),0)+1 FROM plans WHERE session_id=?", params.SessionID).Scan(&revision); err != nil {
 				return nil, err
 			}
+			if revision == 1 && len(definition.Tasks) == 0 {
+				return nil, rpc.ErrInvalidPlan
+			}
 			if revision > 1 {
 				if definition.Legacy {
 					return nil, rpc.ErrLegacyPlan
@@ -52,28 +55,13 @@ func ImportPlan(db *sql.DB, now func() time.Time) rpc.PlanImporter {
 					return nil, rpc.ErrLegacyTaskConflict
 				}
 			}
-			scope.revision = &revision
-			result := rpc.PlanRevision{StartResult: rpc.StartResult{SessionID: params.SessionID, ProjectID: scope.ProjectID}, Revision: revision, Approval: "pending"}
-			if err := definition.CheckSize(result, ""); err != nil {
-				return nil, err
-			}
-			body, err := json.Marshal(definition)
-			if err != nil {
-				return nil, err
-			}
-			if err := updateTasks(ctx, tx, params.SessionID, string(body)); err != nil {
-				return nil, err
-			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO plans VALUES (?,?,?)", params.SessionID, revision, string(body)); err != nil {
-				return nil, err
-			}
-			return result, nil
+			return saveRevision(ctx, tx, scope, revision, definition)
 		})
 	}
 }
 
 func updateTasks(ctx context.Context, tx *sql.Tx, session, definition string) error {
-	const incoming = `WITH incoming AS (SELECT json_extract(value,'$.ID') AS task_id,json_extract(value,'$.ImportedClosed') AS closed FROM json_each(?,'$.Tasks')) `
+	const incoming = `WITH incoming AS (SELECT json_extract(value,'$.ID') AS task_id,json_extract(value,'$.ImportedClosed') AS closed FROM json_each(?,'$.Tasks') WHERE type='object') `
 	var reused, active bool
 	err := tx.QueryRowContext(ctx, incoming+`SELECT
  EXISTS(SELECT 1 FROM retired_tasks WHERE session_id=? AND task_id IN (SELECT task_id FROM incoming)),

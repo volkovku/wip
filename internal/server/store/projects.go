@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 
 	"github.com/volkovku/wip/internal/rpc"
@@ -46,4 +47,37 @@ func Projects(ctx context.Context, db *sql.DB) ([]Project, error) {
 		group.Sessions = append(group.Sessions, session)
 	}
 	return projects, rows.Err()
+}
+
+func ProjectList(db *sql.DB) func(context.Context) ([]rpc.ProjectSummary, error) {
+	return func(ctx context.Context) ([]rpc.ProjectSummary, error) {
+		groups, err := Projects(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		result := make([]rpc.ProjectSummary, 0, len(groups))
+		for _, group := range groups {
+			result = append(result, rpc.ProjectSummary{ProjectID: group.ID, Sessions: len(group.Sessions)})
+		}
+		return result, nil
+	}
+}
+
+func SessionList(db *sql.DB) func(context.Context, string) ([]rpc.SessionSummary, error) {
+	return func(ctx context.Context, project string) ([]rpc.SessionSummary, error) {
+		groups, err := Projects(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		result := []rpc.SessionSummary{}
+		for _, group := range groups {
+			if project != "" && group.ID != project {
+				continue
+			}
+			for _, session := range group.Sessions {
+				result = append(result, rpc.SessionSummary{StartResult: rpc.StartResult{ProjectID: group.ID, SessionID: session.ID}, State: strings.ToLower(session.State), Issue: session.Issue})
+			}
+		}
+		return result, nil
+	}
 }

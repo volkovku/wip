@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/volkovku/wip/internal/rpc"
 	"github.com/volkovku/wip/internal/server/store"
@@ -34,5 +35,49 @@ func TestReadInvocations(t *testing.T) {
 	}
 	if _, err := store.ReadInvocations(t.Context(), db, "missing", nil, nil); err != rpc.ErrSessionNotFound {
 		t.Fatal(err)
+	}
+}
+
+func TestRecoverInvocations(t *testing.T) {
+	isolate(t, t.TempDir())
+	db := openStore(t)
+	addSession(t, db, session)
+	addSession(t, db, otherSession)
+	start := time.UnixMicro(start)
+	track := store.TrackQuery(db, time.Now)
+	first, err := track(t.Context(), session, "task-show", nil, nil, false, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := track(t.Context(), otherSession, "session-status", nil, nil, false, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Finish(t.Context(), nil, 12); err != nil {
+		t.Fatal(err)
+	}
+	closeStore(t, db)
+	before := time.Now().UnixMicro()
+	db = openStore(t)
+	after := time.Now().UnixMicro()
+	retry, err := store.TrackQuery(db, time.Now)(t.Context(), session, "task-show", nil, nil, false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := retry.Finish(t.Context(), nil, 42); err != nil {
+		t.Fatal(err)
+	}
+	log, err := store.ReadInvocations(t.Context(), db, session, nil, nil)
+	if err != nil || len(log.Rows) != 2 {
+		t.Fatal(log, err)
+	}
+	row := log.Rows[0]
+	end, err := time.Parse(time.RFC3339Nano, row.Finished)
+	if err != nil || end.UnixMicro() < before || end.UnixMicro() > after || row.Outcome != "interrupted" || row.ID != first.ID || row.DurationMS != nil || row.ResponseBytes != nil || row.Started != start.UTC().Format(time.RFC3339Nano) || log.Rows[1].ID != retry.ID || retry.ID <= other.ID || log.Rows[1].Outcome != "succeeded" {
+		t.Fatal(log, err)
+	}
+	log, err = store.ReadInvocations(t.Context(), db, otherSession, nil, nil)
+	if err != nil || len(log.Rows) != 1 || log.Rows[0].Outcome != "succeeded" || log.Work.ResponseBytes != 12 {
+		t.Fatal(log, err)
 	}
 }

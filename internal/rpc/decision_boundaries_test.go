@@ -63,7 +63,7 @@ func TestDecisionLimits(t *testing.T) {
 		t.Fatal(rec.Code)
 	}
 	var count int
-	if err := db.QueryRow("SELECT (SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations WHERE outcome!='failed')+(SELECT count(*) FROM steps)").Scan(&count); err != nil || count != 8 {
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations WHERE outcome!='failed')+(SELECT count(*) FROM steps)").Scan(&count); err != nil || count != 12 {
 		t.Fatal(count, err)
 	}
 	if err := db.QueryRow("SELECT count(*) FROM command_invocations WHERE command='task-start' AND outcome='failed' AND response_bytes IS NULL").Scan(&count); err != nil || count != 1 {

@@ -1,14 +1,16 @@
 # wip — Work in progress
 
-`wip` helps agents resume work without reading the whole plan or the previous conversation. The Linux build starts, inspects and stops a local HTTP JSON-RPC server. The server opens and migrates the [local SQLite store](docs/STACK.md#persistence). Agents can start a session, save the returned UUID, import and preview plan revisions, claim and complete approved tasks, record blockers, hand off work, record task and session checks, inspect history, record named steps and recover the next action and its task details after a server restart.
+`wip` keeps a local record of a project’s sessions, plans, progress and agent reports. A new agent can find the next action without reading the full history. A person can follow the same work in a [read-only dashboard](#follow-work-in-the-browser).
 
-## Planned service
+Start with the [installation and recovery guide](docs/INSTALL.md) for a complete session from an empty database. See the [command reference](docs/WORKFLOW.md#session-commands) for flags and the [resume benchmark](docs/RESUME.md) for measured examples.
 
-Owners can approve or reject the current revision. The [read-only dashboard](#follow-work-in-the-browser) shows projects, sessions, plan revisions and history. The first release will add CLI discovery and individual task editing.
+## How it works
 
-Agents provide the project ID, issue, branch, worktree, progress and check results. `wip` stores these records without contacting supplied URLs, accessing Git, inspecting source files or running checks.
+The Linux executable starts one local server. Only the server accesses SQLite. The CLI uses authenticated HTTP JSON-RPC. An agent supplies the project ID, issue, branch and working tree. URLs, commands and paths stay inert. The application never inspects the working tree, contacts an issue tracker or runs a reported check.
 
-The [invocation log](docs/WORKFLOW.md#retrospective-analysis) records successful session creation, plan changes and step transitions. It also tracks task claims, completions, blocks, unblocks, handoffs, check reports, history and the four agent queries, including errors attributable to known sessions. Use the dashboard or `wip session-history --session-id "$session_id" --commands` to inspect calls. [WIP-22](docs/tasks/WIP-22-command-tracking.md) covers the remaining commands and client-side rejections.
+Use `project-list` and `session-list` to recover an ID. Within a session, import a Markdown plan or add individual tasks. Changes to order, dependencies, requirements or criteria create a revision for approval. Hand off a claim, pause work or record a decision without losing that revision. After task completion, `session-next` points to outstanding verification, review or closure.
+
+The [invocation log](docs/WORKFLOW.md#retrospective-analysis) separates command attempts from workflow events. Use the dashboard or `wip session-history --session-id "$session_id" --commands` to inspect calls and totals.
 
 ## Linux build and smoke test
 
@@ -26,7 +28,7 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip password-clear --help
 ```
 
-All eight help commands exit with code 0 and print usage to stdout. Root help lists 28 commands. Help and argument validation work offline without a server or a database.
+All eight help commands exit with code 0 and print usage to stdout. Root help lists 49 commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status
@@ -119,7 +121,7 @@ See the [glossary](GLOSSARY.md), [architecture](docs/ARCHITECTURE.md), [technolo
 
 ## Original proposal
 
-The historical examples below use the provisional command name `work`. See the [current command reference](docs/WORKFLOW.md#command-names) for the planned interface.
+The historical examples below use the provisional command name `work`. See the [current command reference](docs/WORKFLOW.md#command-names) for the supported interface.
 
 ### Why this might help
 
@@ -166,7 +168,7 @@ Select the second of two links with the same target. Resize the terminal.
 
 ### A small first experiment
 
-Start with a local Go CLI over the existing Markdown plan. Try `status`, `list`, `next` and `show` first. Reuse the existing HTML preview. Compare this with the [current shell queries](../skills/docs/cli-tools.md#compact-handoff-checks) on a few real features.
+Start with a local Go CLI over the existing Markdown plan. Try `status`, `list`, `next` and `show` first. Reuse the existing HTML preview. Compare this with the [current shell queries](docs/RESUME.md) on a few real features.
 
 Give a fresh worker just the checkout and plan location. Check whether it can identify the next action, recover the right acceptance criteria and recognize a pending review. Measure how much text it reads and how often it needs the full plan.
 

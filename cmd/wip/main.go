@@ -20,7 +20,17 @@ func main() {
 		}
 		return
 	}
-	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr, execute))
+	started := time.Now()
+	report := func(op cli.Operation) { reportRejection(op, started) }
+	run := func(op cli.Operation) error {
+		err := execute(op)
+		var input localInputError
+		if errors.As(err, &input) || errors.Is(err, rpc.ErrRequestTooLarge) {
+			report(op)
+		}
+		return err
+	}
+	os.Exit(cli.RunWithReporting(os.Args[1:], os.Stdout, os.Stderr, run, report))
 }
 
 func execute(op cli.Operation) error {
@@ -37,6 +47,10 @@ func execute(op cli.Operation) error {
 	defer cancel()
 	var state rpc.State
 	switch op.Command {
+	case "decision-add":
+		return decisionAdd(ctx, op)
+	case "comment-add":
+		return commentAdd(ctx, op)
 	case "plan-reject":
 		return planReject(ctx, op)
 	case "plan-approve":
@@ -47,10 +61,52 @@ func execute(op cli.Operation) error {
 		return planPreview(ctx, op)
 	case "plan-import":
 		return planImport(ctx, op)
+	case "task-edit":
+		return taskEdit(ctx, op)
+	case "task-move":
+		return taskMove(ctx, op)
+	case "task-delete":
+		return taskDelete(ctx, op)
+	case "dependency-add":
+		return dependencyAdd(ctx, op)
+	case "dependency-list":
+		return dependencyList(ctx, op)
+	case "dependency-remove":
+		return dependencyRemove(ctx, op)
+	case "requirement-add":
+		return requirementAdd(ctx, op)
+	case "requirement-edit":
+		return requirementEdit(ctx, op)
+	case "requirement-delete":
+		return requirementDelete(ctx, op)
+	case "requirement-list":
+		return requirementList(ctx, op)
+	case "criterion-add":
+		return criterionAdd(ctx, op)
+	case "criterion-edit":
+		return criterionEdit(ctx, op)
+	case "criterion-delete":
+		return criterionDelete(ctx, op)
+	case "criterion-list":
+		return criterionList(ctx, op)
+	case "task-add":
+		return taskAdd(ctx, op)
 	case "task-list":
 		return taskList(ctx, op)
 	case "task-show":
 		return taskShow(ctx, op)
+	case "project-list":
+		return projectList(ctx, op)
+	case "session-list":
+		return sessionList(ctx, op)
+	case "session-pause":
+		return sessionPause(ctx, op)
+	case "session-resume":
+		return sessionResume(ctx, op)
+	case "session-review":
+		return sessionReview(ctx, op)
+	case "session-finish":
+		return sessionFinish(ctx, op)
 	case "session-history":
 		return sessionHistory(ctx, op)
 	case "session-next":

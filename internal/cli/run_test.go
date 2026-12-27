@@ -135,8 +135,8 @@ func TestSessionStatus(t *testing.T) {
 
 func TestCanonicalHelp(t *testing.T) {
 	help := invoke("--help")
-	if !strings.Contains(help.stdout, "Project and session discovery commands are pending") {
-		t.Errorf("missing execution warning: %q", help.stdout)
+	if strings.Contains(help.stdout, "pending") {
+		t.Errorf("stale execution warning: %q", help.stdout)
 	}
 	var commands []string
 	_, list, ok := strings.Cut(help.stdout, "Available Commands:\n")
@@ -150,13 +150,13 @@ func TestCanonicalHelp(t *testing.T) {
 		}
 		commands = append(commands, fields[0])
 	}
-	want := []string{"password-clear", "password-set", "password-status", "plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "project-list", "server-start", "server-state", "server-stop", "session-history", "session-list", "session-next", "session-start", "session-status", "session-verify", "step-finish", "step-start", "task-block", "task-check", "task-done", "task-handoff", "task-list", "task-show", "task-start", "task-unblock"}
+	want := []string{"comment-add", "criterion-add", "criterion-delete", "criterion-edit", "criterion-list", "decision-add", "dependency-add", "dependency-list", "dependency-remove", "password-clear", "password-set", "password-status", "plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "project-list", "requirement-add", "requirement-delete", "requirement-edit", "requirement-list", "server-start", "server-state", "server-stop", "session-finish", "session-history", "session-list", "session-next", "session-pause", "session-resume", "session-review", "session-start", "session-status", "session-verify", "step-finish", "step-start", "task-add", "task-block", "task-check", "task-delete", "task-done", "task-edit", "task-handoff", "task-list", "task-move", "task-show", "task-start", "task-unblock"}
 	if !slices.Equal(commands, want) {
 		t.Errorf("commands: %q", commands)
 	}
 	for _, name := range want {
 		got := invoke(name, "--help")
-		if got.code != 0 || got.stderr != "" || len(got.calls) != 0 || !strings.Contains(got.stdout, "wip "+name) || !strings.Contains(got.stdout, "--json") || strings.Contains(got.stdout, "pending") != (name == "project-list" || name == "session-list") {
+		if got.code != 0 || got.stderr != "" || len(got.calls) != 0 || !strings.Contains(got.stdout, "wip "+name) || !strings.Contains(got.stdout, "--json") || strings.Contains(got.stdout, "pending") {
 			t.Errorf("%s help: %+v", name, got)
 		}
 	}

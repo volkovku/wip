@@ -16,14 +16,14 @@ func taskHandoff(ctx context.Context, op cli.Operation) error {
 		const limit = 8 << 20
 		raw, err := io.ReadAll(io.LimitReader(os.Stdin, limit+1))
 		if err != nil {
-			return err
+			return localInputError{err}
 		}
 		if len(raw) > limit {
-			return errors.New("report exceeds 8 MiB")
+			return localInputError{errors.New("report exceeds 8 MiB")}
 		}
 		op.Report, err = rpc.ParseHandoff(raw)
 		if err != nil {
-			return errors.New("invalid handoff report")
+			return localInputError{errors.New("invalid handoff report")}
 		}
 	}
 	params := taskChange(op)

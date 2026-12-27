@@ -14,10 +14,10 @@ import (
 func planImport(ctx context.Context, op cli.Operation) error {
 	markdown, err := readText(op.PlanFile, "plan")
 	if err != nil {
-		return err
+		return localInputError{err}
 	}
 	if err := rpc.ValidateMarkdown(markdown); err != nil {
-		return err
+		return localInputError{err}
 	}
 	result, err := bootstrap.ImportPlan(ctx, rpc.PlanImportParams{SessionID: op.SessionID, Markdown: markdown})
 	if err != nil {

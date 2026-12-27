@@ -62,19 +62,21 @@ func (history History) MarshalJSON() ([]byte, error) {
 }
 
 type Event struct {
-	ID           int64        `json:"event_id"`
-	InvocationID int64        `json:"invocation_id"`
-	TaskID       *int64       `json:"task_id,omitempty"`
-	StepID       *int64       `json:"step_id,omitempty"`
-	Revision     *int64       `json:"revision,omitempty"`
-	Actor        string       `json:"actor,omitempty"`
-	Reason       string       `json:"reason,omitempty"`
-	Kind         string       `json:"kind"`
-	Time         string       `json:"recorded_at"`
-	Outcome      string       `json:"outcome,omitempty"`
-	Observed     bool         `json:"finish_observed"`
-	Report       *Handoff     `json:"report,omitempty"`
-	CheckReport  *CheckReport `json:"check_report,omitempty"`
+	Text         string        `json:"text,omitempty"`
+	Review       *ReviewReport `json:"review,omitempty"`
+	ID           int64         `json:"event_id"`
+	InvocationID int64         `json:"invocation_id"`
+	TaskID       *int64        `json:"task_id,omitempty"`
+	StepID       *int64        `json:"step_id,omitempty"`
+	Revision     *int64        `json:"revision,omitempty"`
+	Actor        string        `json:"actor,omitempty"`
+	Reason       string        `json:"reason,omitempty"`
+	Kind         string        `json:"kind"`
+	Time         string        `json:"recorded_at"`
+	Outcome      string        `json:"outcome,omitempty"`
+	Observed     bool          `json:"finish_observed"`
+	Report       *Handoff      `json:"report,omitempty"`
+	CheckReport  *CheckReport  `json:"check_report,omitempty"`
 }
 type HistoryReader func(context.Context, HistoryParams) (History, error)
 
@@ -137,19 +139,38 @@ func validEvents(raw json.RawMessage, events []Event, task *int64) bool {
 }
 
 func (event Event) validFields(fields map[string]json.RawMessage) bool {
+	if event.Kind != "comment-added" && event.Kind != "decision-added" && fields["text"] != nil {
+		return false
+	}
+	if event.Kind != "session-review" && fields["review"] != nil {
+		return false
+	}
 	if event.Kind != "step-finished" && (event.Outcome != "" || event.Observed) {
 		return false
 	}
 	if event.Kind != "task-handoff" && fields["report"] != nil || event.Kind != "task-check" && event.Kind != "session-verify" && fields["check_report"] != nil {
 		return false
 	}
-	if event.Kind != "task-blocked" && event.Kind != "plan-rejected" && event.Reason != "" {
+	if event.Kind != "task-blocked" && event.Kind != "plan-rejected" && event.Kind != "session-paused" && event.Kind != "decision-added" && event.Reason != "" {
 		return false
 	}
 	switch event.Kind {
 	case "task-check", "session-verify":
 		report, err := ParseCheck(fields["check_report"])
 		return err == nil && (report.CriterionID == 0 || event.TaskID != nil) && (event.TaskID != nil) == (event.Kind == "task-check") && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter && event.CheckReport.StartedAt == report.StartedAt && event.CheckReport.FinishedAt == report.FinishedAt && (event.StepID == nil) == (report.Outcome == "invalidated")
+	case "session-review":
+		report, err := ParseReview(fields["review"])
+		return err == nil && event.TaskID == nil && event.StepID == nil && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter
+	case "session-finished":
+		return event.TaskID == nil && event.StepID == nil && event.Revision != nil && event.Actor != ""
+	case "session-paused", "session-resumed":
+		return event.TaskID == nil && event.StepID == nil && event.Revision == nil && event.Actor != ""
+	case "comment-added", "decision-added":
+		return event.StepID == nil && event.Revision == nil && event.Actor != "" && ValidateReason(event.Text) == nil
+	case "requirement-added", "requirement-edited", "requirement-deleted":
+		return event.Revision != nil && event.StepID == nil && event.Actor == ""
+	case "criterion-added", "criterion-edited", "criterion-deleted", "dependency-removed", "dependency-added", "task-deleted", "task-moved", "task-edited", "task-added":
+		return event.TaskID != nil && event.Revision != nil && event.StepID == nil && event.Actor == ""
 	case "session-started":
 		return event.TaskID == nil && event.StepID == nil && event.Revision == nil && event.Actor == ""
 	case "plan-imported", "plan-approved", "plan-rejected":

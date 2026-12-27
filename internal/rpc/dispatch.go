@@ -31,17 +31,57 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	reply.ID = id
 	params, valid := objectMembers(fields["params"])
 	var invocation Invocation
-	switch method {
-	case "session.history", "session.status", "session.next", "task.list", "task.show", "task.start", "task.block", "task.done", "task.unblock", "task.handoff", "task.check", "session.verify":
+	isWrite, tracked := sessionMethods[method]
+	if tracked {
+		if method == "step.finish" {
+			ctx = context.WithValue(ctx, stepKey{}, positiveID(params["step_id"]))
+		}
 		invocation, reply.Error = beginQuery(ctx, sessions.TrackQuery, method, params, started)
 		if reply.Error != nil {
 			return reply, false, http.StatusOK
 		}
 	}
+	if isWrite && invocation.ID != 0 {
+		ctx = context.WithValue(ctx, invocationKey{}, invocation.ID)
+	}
 	if !valid {
 		params = nil
 	}
 	switch method {
+	case "task.edit":
+		reply.Result, reply.Error = taskEdit(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "task.move":
+		reply.Result, reply.Error = taskMove(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "task.delete":
+		reply.Result, reply.Error = taskDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "dependency.add":
+		reply.Result, reply.Error = dependencyAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "dependency.list":
+		reply.Result, reply.Error = dependencyList(ctx, params, sessions.ListPlan)
+	case "dependency.remove":
+		reply.Result, reply.Error = dependencyRemove(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "requirement.add":
+		reply.Result, reply.Error = requirementAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "requirement.edit":
+		reply.Result, reply.Error = requirementEdit(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "requirement.delete":
+		reply.Result, reply.Error = requirementDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "requirement.list":
+		reply.Result, reply.Error = requirementList(ctx, params, sessions.ListPlan)
+	case "criterion.add":
+		reply.Result, reply.Error = criterionAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "criterion.edit":
+		reply.Result, reply.Error = criterionEdit(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "criterion.delete":
+		reply.Result, reply.Error = criterionDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "criterion.list":
+		reply.Result, reply.Error = criterionList(ctx, params, sessions.ListPlan)
+	case "task.add":
+		reply.Result, reply.Error = taskAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "project.list":
+		reply.Result, reply.Error = projectList(ctx, params, sessions)
+	case "session.list":
+		reply.Result, reply.Error = sessionList(ctx, params, sessions)
 	case "server.state", "server.stop":
 		if params == nil || len(params) != 0 {
 			reply.Error = &Error{CodeInvalidParams, "Invalid params"}
@@ -58,6 +98,12 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 			return reply, true, http.StatusOK
 		}
 		reply.Result = serverState(endpoint)
+	case "decision.add":
+		reply.Result, reply.Error = decisionAdd(ctx, params, sessions.AddDecision, started, id)
+	case "comment.add":
+		reply.Result, reply.Error = commentAdd(ctx, params, sessions.AddComment, started, id)
+	case "invocation.report":
+		reply.Result, reply.Error = invocationReport(ctx, params, sessions.ReportRejection)
 	case "task.list":
 		reply.Result, reply.Error = taskList(ctx, params, sessions)
 	case "task.show":
@@ -68,6 +114,14 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = sessionNext(ctx, params, sessions)
 	case "session.verify":
 		reply.Result, reply.Error = sessionVerify(ctx, params, sessions.RecordCheck, started, id, invocation.ID)
+	case "session.pause":
+		reply.Result, reply.Error = sessionPause(ctx, params, sessions.PauseSession, started, id, invocation.ID)
+	case "session.resume":
+		reply.Result, reply.Error = sessionResume(ctx, params, sessions.ResumeSession, started, id, invocation.ID)
+	case "session.review":
+		reply.Result, reply.Error = sessionReview(ctx, params, sessions.RecordReview, started, id, invocation.ID)
+	case "session.finish":
+		reply.Result, reply.Error = sessionFinish(ctx, params, sessions.FinishSession, started, id, invocation.ID)
 	case "session.status":
 		reply.status = true
 		reply.Result, reply.Error = sessionStatus(ctx, params, sessions)
@@ -102,17 +156,13 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	default:
 		reply.Error = &Error{CodeMethodNotFound, "Method not found"}
 	}
-	if reply.Result != nil && sessions.Committed != nil {
-		switch method {
-		case "session.start", "step.start", "step.finish", "task.start", "task.block", "task.done", "task.unblock", "task.handoff", "task.check", "session.verify", "plan.import", "plan.approve", "plan.reject":
-			// The committed result contains the canonical ID, including on creation.
-			var session StartResult
-			if json.Unmarshal(reply.Result, &session) == nil {
-				sessions.Committed(session.SessionID)
-			}
+	if reply.Result != nil && sessions.Committed != nil && (method == "session.start" || isWrite) {
+		var session StartResult
+		if json.Unmarshal(reply.Result, &session) == nil {
+			sessions.Committed(session.SessionID)
 		}
 	}
-	if invocation.Finish != nil && (reply.Result == nil || method != "task.start" && method != "task.done" && method != "task.block" && method != "task.unblock" && method != "task.handoff" && method != "task.check" && method != "session.verify") {
+	if invocation.Finish != nil && (reply.Result == nil || !isWrite) {
 		size := len(reply.Result)
 		rejection := reply.Error
 		if rejection == nil && reply.Result == nil {

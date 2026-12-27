@@ -2,7 +2,7 @@
 
 Build a local Go application that lets an agent resume a session and a person follow it in a browser. See the [architecture](ARCHITECTURE.md) for client and server responsibilities, the [technology stack](STACK.md) for library choices and the [workflow](WORKFLOW.md) for examples.
 
-Work in the order shown. Task IDs stay fixed when new work is inserted. Open a task for its acceptance criteria and mark it complete here after verification. Each command appears under the task that introduces it. See the [command reference](WORKFLOW.md#command-names) for CLI syntax and JSON-RPC methods.
+Task IDs stay fixed. Open a task for its acceptance criteria. Each command appears under the task that introduces it. See the [command reference](WORKFLOW.md#command-names) for CLI syntax and JSON-RPC methods.
 
 ## 1. Start a session and find it again
 
@@ -12,8 +12,8 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
   - `server-start`, `server-state`, `server-stop`
 - [x] [WIP-04 — Store a session with agent-supplied metadata](tasks/WIP-04-projects-and-sessions.md)
   - `session-start`, `session-status`
-- [ ] [WIP-22 — Track every session command for retrospective analysis](tasks/WIP-22-command-tracking.md)
-- [ ] [WIP-16 — Find projects and sessions](tasks/WIP-16-session-discovery.md)
+- [x] [WIP-22 — Track every session command for retrospective analysis](tasks/WIP-22-command-tracking.md)
+- [x] [WIP-16 — Find projects and sessions](tasks/WIP-16-session-discovery.md)
   - `project-list`, `session-list`
 
 ## 2. Give the agent a short answer and the user a full view
@@ -22,11 +22,11 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
   - `step-start`, `step-finish`
 - [x] [WIP-06 — Store revisioned plans](tasks/WIP-06-plan-revisions.md)
   - `plan-import`, `plan-export`, `plan-preview`
-- [ ] [WIP-17 — Edit individual tasks and their order](tasks/WIP-17-task-editing.md)
+- [x] [WIP-17 — Edit individual tasks and their order](tasks/WIP-17-task-editing.md)
   - `task-add`, `task-edit`, `task-delete`, `task-move`
-- [ ] [WIP-18 — Manage task dependencies](tasks/WIP-18-task-dependencies.md)
+- [x] [WIP-18 — Manage task dependencies](tasks/WIP-18-task-dependencies.md)
   - `dependency-add`, `dependency-remove`, `dependency-list`
-- [ ] [WIP-19 — Manage requirements and acceptance criteria](tasks/WIP-19-requirements-and-criteria.md)
+- [x] [WIP-19 — Manage requirements and acceptance criteria](tasks/WIP-19-requirements-and-criteria.md)
   - `requirement-add`, `requirement-edit`, `requirement-delete`, `requirement-list`
   - `criterion-add`, `criterion-edit`, `criterion-delete`, `criterion-list`
 - [x] [WIP-07 — Bind approval to the plan](tasks/WIP-07-plan-approval.md)
@@ -41,18 +41,20 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
 
 - [x] [WIP-10 — Claim, hand off and resume tasks](tasks/WIP-10-task-handoff.md)
   - Extend `task-start` from WIP-07 and add `task-block`, `task-unblock`, `task-handoff`, `session-history`
-- [ ] [WIP-20 — Pause and resume a session](tasks/WIP-20-session-pause.md)
+- [x] [WIP-20 — Pause and resume a session](tasks/WIP-20-session-pause.md)
   - `session-pause`, `session-resume`
-- [ ] [WIP-21 — Record comments and decisions](tasks/WIP-21-comments-and-decisions.md)
+- [x] [WIP-21 — Record comments and decisions](tasks/WIP-21-comments-and-decisions.md)
   - `comment-add`, `decision-add`
 - [x] [WIP-11 — Store check results reported by agents](tasks/WIP-11-check-reports.md)
   - `task-check`, `session-verify`
 - [x] [WIP-12 — Complete a task atomically](tasks/WIP-12-task-completion.md)
   - `task-done`
-- [ ] [WIP-13 — Record final reports and close the session](tasks/WIP-13-session-review.md)
+- [x] [WIP-13 — Record final reports and close the session](tasks/WIP-13-session-review.md)
   - `session-review`, `session-finish`
 
 ## 4. Validate the first release
 
-- [ ] [WIP-14 — Measure a fresh agent's ability to resume](tasks/WIP-14-resume-benchmark.md)
-- [ ] [WIP-15 — Document and test a clean installation](tasks/WIP-15-installation-guide.md)
+See the [resume measurements](RESUME.md) and the [installation and recovery guide](INSTALL.md).
+
+- [x] [WIP-14 — Measure a fresh agent's ability to resume](tasks/WIP-14-resume-benchmark.md)
+- [x] [WIP-15 — Document and test a clean installation](tasks/WIP-15-installation-guide.md)

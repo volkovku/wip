@@ -28,6 +28,7 @@ func (task taskState) eligible() bool {
 }
 
 type workflow struct {
+	review    *rpc.ReviewReport
 	reports   []rpc.CheckSummary
 	view      planView
 	identity  rpc.QueryIdentity
@@ -90,9 +91,12 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 	}
 	if selected == 0 {
 		w.reports, err = latestChecks(ctx, tx, id, view.Revision, nil)
+		if err == nil {
+			w.review, err = latestReview(ctx, tx, id, view.Revision)
+		}
 	}
 	if selected != 0 && len(w.tasks) > 0 {
-		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? OR kind IN ('plan-imported','plan-approved','plan-rejected'))`, id, selected).Scan(&w.tasks[0].version)
+		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? OR revision=? AND kind IN ('plan-imported','plan-approved','plan-rejected','task-added','task-edited','task-moved','task-deleted','dependency-added','dependency-removed','requirement-added','requirement-edited','requirement-deleted','criterion-added','criterion-edited','criterion-deleted'))`, id, selected, view.Revision).Scan(&w.tasks[0].version)
 	}
 	return w, err
 }
@@ -136,6 +140,22 @@ func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, e
 			if body.Valid && !plan.ChecksPassed(body.String, w.reports) {
 				result.Action = "verify"
 				result.Reason = "Run the final session checks"
+			} else if w.review != nil {
+				if w.review.Decision == "changes_requested" {
+					result.Action = "correct"
+					result.Reason = "Correct review findings. " + excerpt(w.review.Findings[0], 512)
+				} else {
+					result.Action = "session-finish"
+					result.Reason = "Run session-finish"
+					var open sql.NullInt64
+					if err := tx.QueryRowContext(ctx, "SELECT min(step_id) FROM steps WHERE session_id=? AND finished_at IS NULL", w.view.SessionID).Scan(&open); err != nil {
+						return result, err
+					}
+					if open.Valid {
+						result.Action = "step-finish"
+						result.Reason = fmt.Sprintf("Run step-finish %d before closing the session", open.Int64)
+					}
+				}
 			}
 		} else if w.completed+w.blocked == len(w.tasks) {
 			result.Action = "blocked"

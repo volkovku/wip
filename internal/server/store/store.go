@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/adrg/xdg"
 	"github.com/pressly/goose/v3"
@@ -48,6 +49,12 @@ func Open(ctx context.Context) (*sql.DB, error) {
 	if err := initialize(ctx, db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("initialize store: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE command_invocations SET outcome='interrupted',
+		finished_at=max(started_at,?), duration_ms=NULL, response_bytes=NULL
+		WHERE outcome='running'`, time.Now().UnixMicro()); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("recover invocations: %w", err)
 	}
 	return db, nil
 }
