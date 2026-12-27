@@ -62,12 +62,12 @@ func RecordCheck(db *sql.DB, now func() time.Time) rpc.CheckWriter {
 				if err != nil {
 					return nil, err
 				}
-				// An invalidation after a verified checkpoint belongs to its reported pair.
+				// After a verified checkpoint, scope invalidations to the reported digest.
 				// A delayed invalidation must leave the current result revocable.
 				err = tx.QueryRowContext(ctx, `SELECT json_extract(report,'$.outcome') FROM check_reports
 WHERE session_id=?1 AND revision=?2 AND task_id IS ?3 AND event_id>?4 AND coalesce(json_extract(report,'$.criterion_id'),0)=?5 AND (?5<>0 OR name_key=?6)
-AND (task_id IS NOT NULL OR ?7 IS NULL OR ?8 IS NULL OR NOT `+hasVerifiedCheckpoint+`
- OR (json_extract(report,'$.source_revision')=?7 AND json_extract(report,'$.source_digest')=?8))
+AND (task_id IS NOT NULL OR ?8 IS NULL OR NOT `+hasVerifiedCheckpoint+`
+ OR (json_extract(report,'$.source_digest')=?8 AND (?7 IS NULL OR json_extract(report,'$.source_revision')=?7)))
 ORDER BY event_id DESC LIMIT 1`, params.SessionID, report.Revision, params.TaskID, after, report.CriterionID, plan.CheckName(report.Name), report.SourceRevision, report.SourceDigest).Scan(&last)
 				if err == sql.ErrNoRows || last == "invalidated" {
 					return nil, rpc.ErrNoCheck

@@ -41,7 +41,7 @@ func sourceRun(ctx context.Context, tx *sql.Tx, id string, revision int64, exclu
  UNION ALL
  SELECT event_id,report FROM session_reviews WHERE session_id=?1 AND revision=?2
  )
- SELECT event_id,base,digest,excluded FROM (
+ SELECT event_id,coalesce(base,''),digest,excluded FROM (
  SELECT event_id,json_extract(report,'$.source_revision') AS base,json_extract(report,'$.source_digest') AS digest,
  EXISTS (
  SELECT 1 FROM anchors a WHERE a.event_id=(SELECT max(event_id) FROM anchors WHERE event_id<reports.event_id)
@@ -53,7 +53,7 @@ func sourceRun(ctx context.Context, tx *sql.Tx, id string, revision int64, exclu
  FROM reports
  UNION ALL
  SELECT event_id,base,digest,0 FROM anchors
- ) WHERE trim(base)<>'' AND trim(digest)<>'' ORDER BY event_id DESC`, id, revision)
+ ) WHERE trim(digest)<>'' AND (excluded OR trim(base)<>'') ORDER BY event_id DESC`, id, revision)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -66,6 +66,8 @@ func sourceRun(ctx context.Context, tx *sql.Tx, id string, revision int64, exclu
 		if err := rows.Scan(&event, &source.Revision, &source.Digest, &late); err != nil {
 			return nil, 0, err
 		}
+		// A conflicting digest identifies a late report even without a base.
+		// Only complete pairs can reach source selection below.
 		if late {
 			if excluded != nil {
 				excluded[event] = true

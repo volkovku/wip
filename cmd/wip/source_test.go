@@ -96,6 +96,33 @@ func TestLateSuiteReportsAcrossRestart(t *testing.T) {
 	c.run("session-finish")
 }
 
+func TestLateDigestOnlySuite(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Checks\n- Suite\n## Task 1 One")
+	defer output(t, c.cmd("server-stop"))
+	c.run("plan-approve", "--revision", "1")
+	c.run("task-done", "1")
+	c.saveSnapshot(0, "B")
+	const pass = `{"reporter":"Ben","revision":1,"name":"Suite","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:01:00Z","source_revision":"base","source_digest":"B"}`
+	c.run("session-verify", pass)
+	c.run("session-review", bindSnapshot(approvalReport, "B"))
+	c.expectNext("session-finish")
+	late := strings.Replace(pass, `"source_revision":"base","source_digest":"B"`, `"source_digest":"A"`, 1)
+	c.run("session-verify", late)
+	c.expectNext("session-finish")
+	c.run("session-verify", strings.Replace(late, "passed", "invalidated", 1))
+	c.expectNext("session-finish")
+	history := c.run("session-history", "--json")
+	if strings.Count(history, `"source_digest":"A"`) != 2 || !strings.Contains(history, `"outcome":"invalidated"`) {
+		t.Fatal(history)
+	}
+	c.run("session-verify", strings.Replace(pass, "passed", "invalidated", 1))
+	c.expectNext("verify")
+	c.run("session-verify", pass)
+	c.expectNext("session-finish")
+	c.run("session-verify", strings.Replace(pass, `,"source_revision":"base","source_digest":"B"`, "", 1))
+	c.expectNext("verify")
+}
+
 func TestFinalReviewSource(t *testing.T) {
 	cmd, _ := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
