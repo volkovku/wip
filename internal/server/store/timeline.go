@@ -104,7 +104,7 @@ func readEvents(ctx context.Context, tx *sql.Tx, id string, filter *int64) ([]Ev
 			}
 		}
 		if checkpoint != nil {
-			event.Checkpoint, err = rpc.ParseCheckpoint(checkpoint)
+			event.Checkpoint, err = rpc.DecodeCheckpointReport(checkpoint)
 			if err != nil {
 				return nil, err
 			}

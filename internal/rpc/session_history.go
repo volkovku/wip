@@ -172,7 +172,7 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 		report, err := ParseCheck(fields["check_report"])
 		return err == nil && (report.CriterionID == 0 || event.TaskID != nil) && (event.TaskID != nil) == (event.Kind == "task-check") && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter && event.CheckReport.StartedAt == report.StartedAt && event.CheckReport.FinishedAt == report.FinishedAt && (event.StepID == nil) == (report.Outcome == "invalidated")
 	case "checkpoint-set":
-		report, err := ParseCheckpoint(fields["checkpoint"])
+		report, err := DecodeCheckpointReport(fields["checkpoint"])
 		return err == nil && event.StepID == nil && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter && event.ID > report.IfEventID && (event.TaskID == nil && report.TaskID == 0 || event.TaskID != nil && *event.TaskID == report.TaskID)
 	case "correction-add":
 		batch, err := ParseCorrectionBatch(fields["correction_batch"])

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -114,6 +115,79 @@ func TestCheckpointScopeAndHistory(t *testing.T) {
 	page := dashboardPage(t, url+"?view=commands", 200, "Checkpoint", "Fix &lt;tag&gt;", "https://example.invalid/start", "checkpoint-set")
 	if strings.Contains(page, "Fix <tag>") || strings.Contains(page, `href="https://example.invalid/start"`) {
 		t.Fatal(page)
+	}
+	run("server-stop")
+}
+
+func TestCheckpointEscapedReport(t *testing.T) {
+	cmd, _ := sessionServer(t)
+	run := func(args ...string) string { return output(t, cmd(args...)) }
+	id := strings.TrimSpace(run("session-start", "--project-id", "a", "--issue", "goal", "--branch", "main", "--working-tree", "/missing"))
+	path := cmd("server-state").Dir + "/plan.md"
+	if err := os.WriteFile(path, []byte("# Goal\n## Task 1 One"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("plan-import", path, "--session-id", id)
+	const report = `{"reporter":"Ada","revision":1,"if_event_id":%d,"base_commit":"base","initial_snapshot":"/missing/start","check_refs":[],"environment":{},"next_action":"%s"}`
+	set := func(raw string) *exec.Cmd {
+		c := cmd("checkpoint-set", "-", "--session-id", id, "--json")
+		c.Stdin = strings.NewReader(raw)
+		return c
+	}
+	action := "<resume>" + strings.Repeat("&", 180000)
+	first := fmt.Sprintf(report, 0, action)
+	first += strings.Repeat(" ", 1<<20-len(first))
+	var saved struct {
+		EventID int64 `json:"event_id"`
+		Report  struct {
+			NextAction string `json:"next_action"`
+		}
+	}
+	if err := json.Unmarshal([]byte(output(t, set(first))), &saved); err != nil || saved.EventID <= 0 || saved.Report.NextAction != action {
+		t.Fatal("checkpoint acknowledgement lost the report", err)
+	}
+	show := func() string { return run("checkpoint-show", "--session-id", id, "--json") }
+	before := show()
+	if err := json.Unmarshal([]byte(before), &saved); err != nil || saved.Report.NextAction != action {
+		t.Fatal("checkpoint readback lost the report", err)
+	}
+	history := func() string { return run("session-history", "--session-id", id, "--json") }
+	events := history()
+	next := fmt.Sprintf(report, saved.EventID, "Resume")
+	tooLarge := set(next + strings.Repeat(" ", 1<<20+1-len(next)))
+	if out, err := tooLarge.CombinedOutput(); err == nil || !strings.Contains(string(out), "invalid checkpoint") {
+		t.Fatal("oversized checkpoint accepted", err)
+	}
+	if show() != before || history() != events {
+		t.Fatal("rejected update changed the checkpoint or history")
+	}
+	output(t, set(next))
+	if !strings.Contains(show(), `"next_action":"Resume"`) {
+		t.Fatal("checkpoint replacement failed")
+	}
+	var timeline struct {
+		Events []struct {
+			Checkpoint *struct {
+				NextAction string `json:"next_action"`
+			}
+		} `json:"events"`
+	}
+	if err := json.Unmarshal([]byte(history()), &timeline); err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	for _, event := range timeline.Events {
+		if event.Checkpoint != nil {
+			actions = append(actions, event.Checkpoint.NextAction)
+		}
+	}
+	if len(actions) != 2 || actions[0] != action || actions[1] != "Resume" {
+		t.Fatal("checkpoint history changed")
+	}
+	url := strings.TrimSuffix(strings.TrimSpace(run("server-start")), "/rpc") + "/dashboard/session/" + id
+	page := dashboardPage(t, url, 200, "Resume")
+	if !strings.Contains(page, "&lt;resume&gt;"+strings.Repeat("&amp;", 180000)) {
+		t.Fatal("dashboard lost escaped checkpoint text")
 	}
 	run("server-stop")
 }

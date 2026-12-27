@@ -46,9 +46,18 @@ type CheckpointReader func(context.Context, string) (CheckpointResult, error)
 type CheckpointWriter func(context.Context, CheckpointParams, time.Time, json.RawMessage) (json.RawMessage, error)
 
 func ParseCheckpoint(raw []byte) (*CheckpointReport, error) {
+	if len(raw) > 1<<20 {
+		return nil, ErrProtocol
+	}
+	return DecodeCheckpointReport(raw)
+}
+
+// DecodeCheckpointReport validates a stored report or reply. JSON escaping can
+// expand the original submission beyond the input limit.
+func DecodeCheckpointReport(raw []byte) (*CheckpointReport, error) {
 	var report CheckpointReport
 	fields := object(raw)
-	if len(raw) > 1<<20 || !requiredValues(fields, "if_event_id", "base_commit", "initial_snapshot") || jsonv2.Unmarshal(raw, &report, jsonv2.RejectUnknownMembers(true)) != nil || !ValidActor(report.Reporter) || report.Revision <= 0 || report.IfEventID < 0 || report.CheckRefs == nil || report.Environment == nil {
+	if !requiredValues(fields, "if_event_id", "base_commit", "initial_snapshot") || jsonv2.Unmarshal(raw, &report, jsonv2.RejectUnknownMembers(true)) != nil || !ValidActor(report.Reporter) || report.Revision <= 0 || report.IfEventID < 0 || report.CheckRefs == nil || report.Environment == nil {
 		return nil, ErrProtocol
 	}
 	for _, value := range fields {
@@ -91,7 +100,7 @@ func decodeCheckpoint(raw []byte, session string) (CheckpointResult, error) {
 		return CheckpointResult{}, ErrProtocol
 	}
 	fields := object(raw)
-	report, err := ParseCheckpoint(fields["report"])
+	report, err := DecodeCheckpointReport(fields["report"])
 	if err != nil || result.EventID <= report.IfEventID {
 		return CheckpointResult{}, ErrProtocol
 	}

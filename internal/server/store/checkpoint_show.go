@@ -42,7 +42,7 @@ WHERE s.session_id=?`, id).Scan(&result.ProjectID, &result.EventID, &raw)
 	if err != nil || raw == nil {
 		return result, err
 	}
-	result.Report, err = rpc.ParseCheckpoint(raw)
+	result.Report, err = rpc.DecodeCheckpointReport(raw)
 	return result, err
 }
 

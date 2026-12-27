@@ -112,7 +112,19 @@ func call(ctx context.Context, endpoint, credential, method string, params any) 
 	if err != nil {
 		return nil, err
 	}
-	body, err := json.Marshal(request{"2.0", id, method, params})
+	message := request{"2.0", id, method, params}
+	var body []byte
+	if method == "checkpoint.set" {
+		// The server limits the submitted report itself. Avoid expanding HTML
+		// characters when forwarding a valid report over JSON-RPC.
+		var buffer bytes.Buffer
+		encoder := json.NewEncoder(&buffer)
+		encoder.SetEscapeHTML(false)
+		err = encoder.Encode(message)
+		body = buffer.Bytes()
+	} else {
+		body, err = json.Marshal(message)
+	}
 	if err != nil {
 		return nil, err
 	}
