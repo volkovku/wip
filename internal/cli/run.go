@@ -462,7 +462,7 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 	planFile("plan-import", "plan.import", "Import a Markdown plan")
 	validate := planFile("plan-validate", "plan.validate", "Inspect a stored plan or Markdown candidate")
 	validate.Use = "plan-validate [file]"
-	validate.Long = `Inspect the latest visible plan, including a pending or rejected draft.
+	validate.Long = `Inspect the latest draft, even if rejected, or the current plan if no draft exists.
 Supply a file to check a Markdown candidate against the current session.
 See the mapped criteria and required checks for each task and the session.
 
