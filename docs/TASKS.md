@@ -103,3 +103,21 @@ These changes extend the [current workflow](WORKFLOW.md). Priorities indicate de
   - Keep `session-next`, task transitions and `session-finish` consistent with the latest checkpoint.
 - [x] [WIP-35 — Validate a Markdown plan before import](tasks/WIP-35-plan-validation.md)
   - Add `plan-validate` to report import errors, unmapped criteria and effective checks without saving a revision.
+
+## 7. Build and validate a plan through the CLI without a Markdown file
+
+Use the existing [plan revisions](WORKFLOW.md#plan-revisions) and [command naming convention](WORKFLOW.md#command-names). Require `--session-id` and cover text and `--json` output for every command below. Each successful edit saves one pending revision and its event atomically. Reads and rejected edits preserve workflow state. Track all attempts in the command log.
+
+### P0 Plan scope and required checks
+
+- [ ] [WIP-36 — Edit the plan goal and description](tasks/WIP-36-plan-edit.md)
+  - Add `plan-edit` to set the goal and description independently of the original issue.
+- [ ] [WIP-37 — Manage required checks for sessions and tasks](tasks/WIP-37-required-checks.md)
+  - Add `check-add`, `check-edit`, `check-delete` and `check-list`.
+
+### P1 Examples and validation
+
+- [ ] [WIP-38 — Manage task examples and terminal mockups](tasks/WIP-38-task-examples.md)
+  - Add `example-add`, `example-edit`, `example-delete` and `example-list`.
+- [ ] [WIP-39 — Validate a stored plan without a file](tasks/WIP-39-stored-plan-validation.md)
+  - Extend `plan-validate` and verify the full workflow from session creation through final review and completion.
