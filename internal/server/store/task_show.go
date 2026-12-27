@@ -170,7 +170,8 @@ func resultSections(result *rpc.TaskDetail, sections []plan.Section, shared bool
 				result.Checks = &section.Body
 			}
 		case "Examples":
-			result.Examples = &section.Body
+			text := section.Text()
+			result.Examples = &text
 		default:
 			kind, number, _ := strings.Cut(section.Title, " ")
 			id, err := strconv.ParseInt(number, 10, 64)

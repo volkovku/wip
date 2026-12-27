@@ -128,7 +128,7 @@
 </body>
 </html>
 {{define "time"}}<time datetime="{{.}}" title="{{.}}">{{.}}</time>{{end}}
-{{define "section"}}<h3>{{.Title}}</h3><p>{{.Body}}</p>{{end}}
+{{define "section"}}<h3>{{.Title}}</h3>{{if eq .Title "Examples"}}<pre class="examples"><span>{{.Text}}</span></pre>{{else}}<p>{{.Body}}</p>{{end}}{{end}}
 {{define "checkpoint"}}
 <p>Agent report · {{.Reporter}} · Revision {{.Revision}}</p>
 <p>Base commit · {{.BaseCommit}}</p>

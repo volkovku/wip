@@ -8,7 +8,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 Use `wip --help` for the command list and `wip <command> --help` for flags. The [installation guide](INSTALL.md) includes a complete example. Use the [discovery commands](#finding-a-session) to find a UUID, then pass it as `--session-id` to every [session command](#session-commands). Only `session-start` creates a session. It requires `--project-id`, `--issue`, `--branch` and `--working-tree`.
 
-All 58 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
+All 62 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
 
 ## Command names
 
@@ -227,7 +227,7 @@ The second link stays highlighted while visible.
 ## Task 5 Review the result
 ```
 
-Use one `#` goal and at least one `## Task <id> <summary>`. A goal or task can have a body. Before the tasks, use `## Requirement <id>` and at most one `## Checks` list. Within a task, use `### Requirement <id>`, `### Criterion <id>`, at most one `### Examples` section and one `### Checks` list. Named sections need content. Fenced examples preserve headings and checkboxes as text. IDs are positive decimal integers through 9223372036854775807. Task, requirement and criterion IDs are separate. Shared and local requirements share one ID space.
+Use one `#` goal and at least one `## Task <id> <summary>`. A goal or task can have a body. Before the tasks, use `## Requirement <id>` and at most one `## Checks` list. Within a task, use `### Requirement <id>`, `### Criterion <id>`, at most one `### Examples` section and one `### Checks` list. Named sections need content. Fenced examples preserve headings and checkboxes as text. IDs are positive decimal integers through 9223372036854775807. Task, requirement, criterion and example IDs are separate. Shared and local requirements share one ID space.
 
 Each import creates a revision starting at 1, even when the file is unchanged. Edit an export and import it to reorder tasks or change their definitions. Keep IDs to preserve state and step references. New tasks start open. Removing a task reserves its ID when the change takes effect. Finish its open steps first. Earlier revisions remain readable after restart and session completion. Imports require an open session. Metadata in the file cannot choose a revision, grant approval or change a task's state.
 
@@ -254,7 +254,7 @@ wip plan-reject --session-id "$session_id" --revision 3 --reason "Specify the po
 wip plan-discard --session-id "$session_id" --revision 3
 ```
 
-Edits, imports and rule or dependency lists use the latest proposal. Preview and export show the proposal and its approved base. JSON adds `active_revision` to draft results. The dashboard, `session-status` and `session-next` show both the approved plan and a pending or rejected draft. JSON reports `draft` with its revision, approval and optional rejection reason. Task details, progress, claims, checks, reviews and checkpoints use the approved revision while you revise the draft.
+Edits, imports and rule, example or dependency lists use the latest proposal. Preview and export show the proposal and its approved base. JSON adds `active_revision` to draft results. The dashboard, `session-status` and `session-next` show both the approved plan and a pending or rejected draft. JSON reports `draft` with its revision, approval and optional rejection reason. Task details, progress, claims, checks, reviews and checkpoints use the approved revision while you revise the draft.
 
 Approve the exact draft to activate it against current progress. The server checks removals again, including steps opened during drafting. An approval or discard of a superseded draft fails. A rejected draft can be revised, approved or discarded. Discard restores the approved plan as the default view and retains earlier revisions and decisions in history. New revision numbers always increase.
 
@@ -334,7 +334,43 @@ Requirement and criterion IDs are stable within the session. New IDs exceed prev
 
 Each successful edit creates one pending revision and one history event. The previous revision and its reports remain available. Review the new plan with `plan-preview` or `plan-export` and approve it before implementing the proposed changes. The editor accepts up to 1 MiB per text field and rejects changes that would alter the structure of the exported Markdown or exceed the 8 MiB limit for previews or exports. The server checks affected task details before the changes take effect.
 
-Creation prints the new ID. Other edits print the revision and `pending`. With `--json`, edits and lists return `session_id`, `project_id`, `revision` and `approval`. Edits include the affected `task_id`, `requirement_id` or `criterion_id` and the prerequisite ID as `requires` for dependency changes. RPC parameters use the same names as the CLI flags with underscores in place of hyphens. Positional IDs use the corresponding ID field and positional text uses `text`.
+Creation prints the new ID. Other edits print the revision and `pending`. With `--json`, edits and lists return `session_id`, `project_id`, `revision` and `approval`. Edits include the affected `task_id`, `requirement_id`, `criterion_id` or `example_id` and the prerequisite ID as `requires` for dependency changes. RPC parameters use the same names as the CLI flags with underscores in place of hyphens. Positional IDs use the corresponding ID field and positional text uses `text`.
+
+### Task examples
+
+| CLI command | JSON-RPC method | Result |
+| --- | --- | --- |
+| `example-add 3 <text>` | `example.add` | Append a layout or other example to task 3 and return its ID |
+| `example-edit <id> <text>` | `example.edit` | Replace one example in place |
+| `example-delete <id>` | `example.delete` | Remove one example and clear the section when empty |
+| `example-list 3` | `example.list` | List task 3's examples in insertion order |
+
+Pass the entire layout as one argument. This shell example uses two widths and replaces only the narrow layout.
+
+```sh
+wip example-add 3 '  ┌────────────────────┐
+  │ > Alpha  Beta      │
+  │ Enter Save  q Quit │
+  └────────────────────┘' --session-id "$session_id"
+narrow=$(wip example-add 3 '  ┌───────────┐
+  │ > Alpha   │
+  │ Enter Save│
+  │ q    Quit │
+  └───────────┘' --session-id "$session_id")
+wip example-edit "$narrow" '  ┌───────────┐
+  │ > Beta    │
+  │ Enter Save│
+  │ q    Quit │
+  └───────────┘' --session-id "$session_id"
+wip example-list 3 --session-id "$session_id" --json
+wip plan-preview --session-id "$session_id" > draft.html
+```
+
+The `examples` array contains `id` and `text`. IDs belong to the session and survive edits and task moves. Deleted or discarded IDs stay reserved. The list shows the latest proposal. `task-show` shows the active examples as one string joined by blank lines, or null when empty. Approve an example edit like any other plan change. Examples create no checks or criteria. A change to examples alone leaves completed tasks closed.
+
+Use nonblank UTF-8 text up to 1 MiB per example. The editor preserves spaces and line breaks and normalizes CRLF to LF. Preview and dashboard use monospaced text with horizontal scrolling. Headings, checkboxes, markup and URLs inside examples stay literal.
+
+A free-form `### Examples` section imports as one entry. Edited examples export under a single heading, each in a tilde fence tagged `wip-example`. The exporter chooses a fence longer than any run of tildes in the text, with at least three tildes. When editing the file, keep each opening and closing fence on its own line. Import preserves the IDs of unchanged examples on the same task.
 
 ### Task progress
 

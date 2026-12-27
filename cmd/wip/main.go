@@ -95,6 +95,14 @@ func execute(op cli.Operation) error {
 		return criterionDelete(ctx, op)
 	case "criterion-list":
 		return criterionList(ctx, op)
+	case "example-add":
+		return exampleAdd(ctx, op)
+	case "example-list":
+		return exampleList(ctx, op)
+	case "example-edit":
+		return exampleEdit(ctx, op)
+	case "example-delete":
+		return exampleDelete(ctx, op)
 	case "task-add":
 		return taskAdd(ctx, op)
 	case "task-list":

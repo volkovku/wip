@@ -117,7 +117,7 @@ Use the existing [plan revisions](WORKFLOW.md#plan-revisions) and [command namin
 
 ### P1 Examples and validation
 
-- [ ] [WIP-38 — Manage task examples and terminal mockups](tasks/WIP-38-task-examples.md)
+- [x] [WIP-38 — Manage task examples and terminal mockups](tasks/WIP-38-task-examples.md)
   - Add `example-add`, `example-edit`, `example-delete` and `example-list`.
 - [ ] [WIP-39 — Validate a stored plan without a file](tasks/WIP-39-stored-plan-validation.md)
   - Extend `plan-validate` and verify the full workflow from session creation through final review and completion.

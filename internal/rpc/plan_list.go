@@ -8,6 +8,7 @@ import (
 )
 
 type PlanList struct {
+	Examples     *[]Rule       `json:"examples,omitempty"`
 	Criteria     *[]ScopedRule `json:"criteria,omitempty"`
 	Requirements *[]ScopedRule `json:"requirements,omitempty"`
 	PlanRevision
@@ -39,6 +40,22 @@ func ListPlan(ctx context.Context, endpoint, credential, method string, params P
 }
 
 func (result PlanList) matches(method string) bool {
+	if method == "example.list" {
+		if result.Examples == nil || result.Prerequisites != nil || result.Criteria != nil || result.Requirements != nil {
+			return false
+		}
+		seen := map[int64]bool{}
+		for _, example := range *result.Examples {
+			if example.ID <= 0 || seen[example.ID] || ValidateMarkdown(example.Text) != nil {
+				return false
+			}
+			seen[example.ID] = true
+		}
+		return true
+	}
+	if result.Examples != nil {
+		return false
+	}
 	if method == "criterion.list" || method == "requirement.list" {
 		rules := result.Requirements
 		if method == "criterion.list" {

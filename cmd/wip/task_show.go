@@ -16,13 +16,6 @@ func taskShow(ctx context.Context, op cli.Operation) error {
 		return stepError(err)
 	}
 	var text strings.Builder
-	bodyText := func(value string) string {
-		lines := strings.Split(value, "\n")
-		for i, line := range lines {
-			lines[i] = cli.TerminalText(line)
-		}
-		return strings.Join(lines, "\n")
-	}
 	fmt.Fprintf(&text, "#%d %s\nStatus %s\nVersion %d\n", task.TaskID, cli.TerminalText(task.Summary), task.Status, task.Version)
 	if task.BlockReason != nil {
 		fmt.Fprintln(&text, "Block", cli.TerminalText(*task.BlockReason))
@@ -80,4 +73,12 @@ func writeHandoff(text *strings.Builder, report *rpc.Handoff) {
 			}
 		}
 	}
+}
+
+func bodyText(value string) string {
+	lines := strings.Split(value, "\n")
+	for i, line := range lines {
+		lines[i] = cli.TerminalText(line)
+	}
+	return strings.Join(lines, "\n")
 }

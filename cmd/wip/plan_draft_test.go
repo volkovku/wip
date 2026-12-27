@@ -260,3 +260,77 @@ func TestPlanDraftRejection(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestExampleDraft(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Task 3 Dialog\n### Examples\nWide\n## Task 4 Next")
+	defer output(t, c.cmd("server-stop"))
+	c.run("example-add", "3", "Narrow")
+	c.run("plan-approve", "--revision", "2")
+	c.run("task-done", "3")
+	approved := c.run("task-show", "3", "--json")
+	if !strings.Contains(approved, `"examples":"Wide\n\nNarrow"`) || !strings.Contains(approved, `"status":"closed"`) {
+		t.Fatal(approved)
+	}
+	before := c.run("session-history", "--json")
+	c.reject("example not found", "example-edit", "44", "Missing")
+	c.reject("example not found", "example-delete", "44")
+	for _, args := range [][]string{{"example-edit", "2", "\t\n"}, {"example-edit", "2", "\x1b"}, {"example-delete", "0"}} {
+		cmd := c.cmd(append(args, "--session-id", c.id)...)
+		if _, err := cmd.Output(); err == nil || cmd.ProcessState.ExitCode() != 2 {
+			t.Fatal(args)
+		}
+	}
+	if got := c.run("session-history", "--json"); got != before {
+		t.Fatal(got)
+	}
+	c.run("task-move", "3", "--position", "2")
+	if got := c.run("example-edit", "2", "Compact", "--json"); !strings.Contains(got, `"example_id":2`) || !strings.Contains(got, `"revision":4,"approval":"pending","task_id":3`) {
+		t.Fatal(got)
+	}
+	c.run("example-add", "4", "Discarded")
+	output(t, c.cmd("server-stop"))
+	output(t, c.cmd("server-start"))
+	if got := c.run("example-list", "3"); got != "#1 Wide\n#2 Compact\n" {
+		t.Fatal(got)
+	}
+	if got := c.run("task-show", "3", "--json"); got != approved {
+		t.Fatal(got)
+	}
+	c.run("plan-discard", "--revision", "5")
+	if got := c.run("example-list", "3"); got != "#1 Wide\n#2 Narrow\n" {
+		t.Fatal(got)
+	}
+	c.reject("example not found", "example-delete", "3")
+	if got := c.run("example-edit", "2", "Revised"); got != "6 pending\n" {
+		t.Fatal(got)
+	}
+	if got := c.run("task-show", "3", "--json"); got != approved {
+		t.Fatal(got)
+	}
+	c.run("plan-approve", "--revision", "6")
+	if got := c.run("task-show", "3", "--json"); !strings.Contains(got, `"status":"closed"`) || !strings.Contains(got, `"examples":"Wide\n\nRevised","criteria":[],"session_checks":null,"checks":null`) {
+		t.Fatal(got)
+	}
+	c.run("example-delete", "1")
+	if got := c.run("example-list", "3"); got != "#2 Revised\n" {
+		t.Fatal(got)
+	}
+	c.run("example-delete", "2")
+	if got := c.run("example-list", "3", "--json"); !strings.Contains(got, `"examples":[]`) {
+		t.Fatal(got)
+	}
+	c.views([]string{"Dialog", "Next"}, []string{"Examples", "Wide", "Revised"})
+	c.run("plan-approve", "--revision", "8")
+	if got := c.run("task-show", "3", "--json"); !strings.Contains(got, `"examples":null`) || !strings.Contains(got, `"status":"closed"`) {
+		t.Fatal(got)
+	}
+	if got := c.run("example-add", "3", "Fresh"); got != "4\n" {
+		t.Fatal(got)
+	}
+	if got := c.run("plan-export", "--revision", "4"); !strings.Contains(got, "Wide") || !strings.Contains(got, "Compact") || strings.Contains(got, "Narrow") {
+		t.Fatal(got)
+	}
+	if got := c.run("session-history", "3", "--json"); strings.Count(got, "example-edited") != 2 || strings.Count(got, "example-deleted") != 2 {
+		t.Fatal(got)
+	}
+}

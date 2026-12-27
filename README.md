@@ -33,7 +33,7 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip password-clear --help
 ```
 
-All nine help commands exit with code 0 and print usage to stdout. Root help lists 58 commands. Help and argument validation work offline without a server or a database.
+All nine help commands exit with code 0 and print usage to stdout. Root help lists 62 commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status

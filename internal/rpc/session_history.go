@@ -194,7 +194,7 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 		return event.StepID == nil && event.Revision == nil && event.Actor != "" && ValidateReason(event.Text) == nil
 	case "requirement-added", "requirement-edited", "requirement-deleted":
 		return event.Revision != nil && event.StepID == nil && event.Actor == ""
-	case "criterion-added", "criterion-edited", "criterion-deleted", "dependency-removed", "dependency-added", "task-deleted", "task-moved", "task-edited", "task-added":
+	case "example-added", "example-edited", "example-deleted", "criterion-added", "criterion-edited", "criterion-deleted", "dependency-removed", "dependency-added", "task-deleted", "task-moved", "task-edited", "task-added":
 		return event.TaskID != nil && event.Revision != nil && event.StepID == nil && event.Actor == ""
 	case "session-started":
 		return event.TaskID == nil && event.StepID == nil && event.Revision == nil && event.Actor == ""

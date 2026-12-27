@@ -41,7 +41,7 @@ func (def Definition) Render(revision rpc.PlanRevision, reason string) (string, 
 	}
 	for _, section := range def.Shared {
 		fmt.Fprintf(&md, "\n## %s\n", section.Title)
-		body(section.Body)
+		body(section.Markdown())
 	}
 	for _, task := range def.Tasks {
 		fmt.Fprintf(&md, "\n## Task %d %s\n", task.ID, headingText(task.Summary))
@@ -57,7 +57,7 @@ func (def Definition) Render(revision rpc.PlanRevision, reason string) (string, 
 		}
 		for _, section := range task.Sections {
 			fmt.Fprintf(&md, "\n### %s\n", section.Title)
-			body(section.Body)
+			body(section.Markdown())
 		}
 	}
 	var html strings.Builder
@@ -79,6 +79,7 @@ body { max-width: 52rem; margin: 3rem auto; padding: 0 1.5rem; color: #17283d; f
 header { border-bottom: 2px solid #29746b; }
 section { margin: 2rem 0; border-top: 1px solid #cbd6db; }
 pre { white-space: pre-wrap; font: inherit; }
+pre.examples { white-space: pre; overflow-x: auto; font-family: monospace; }
 h3 { color: #245c55; }
 </style>
 </head>
@@ -92,7 +93,7 @@ h3 { color: #245c55; }
  {{if .ImportedClosed}}<p>Closed by import from a legacy checkbox without check reports.</p>{{end}}
 {{with .Details}}<pre>{{.}}</pre>{{end}}
 {{with .Requires}}<h3>Requires</h3><ul>{{range .}}<li>Task {{.}}</li>{{end}}</ul>{{end}}
-{{range .Sections}}<h3>{{.Title}}</h3><pre>{{.Body}}</pre>{{end}}
+{{range .Sections}}<h3>{{.Title}}</h3>{{if eq .Title "Examples"}}<pre class="examples"><span>{{.Text}}</span></pre>{{else}}<pre>{{.Body}}</pre>{{end}}{{end}}
 </section>{{end}}
 </body>
 </html>

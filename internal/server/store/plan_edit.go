@@ -35,8 +35,21 @@ func EditPlan(db *sql.DB, now func() time.Time) rpc.PlanEditor {
 			} else if err := json.Unmarshal([]byte(view.definition), &def); err != nil {
 				return nil, err
 			}
+			if err := restoreExamples(ctx, tx, params.SessionID, def); err != nil {
+				return nil, err
+			}
 			var result rpc.EditResult
 			switch method {
+			case "example.edit", "example.delete":
+				result, err = changeExample(params, def)
+				if err != nil {
+					return nil, err
+				}
+			case "example.add":
+				result, err = addExample(ctx, tx, params, &def)
+				if err != nil {
+					return nil, err
+				}
 			case "criterion.add", "criterion.edit", "criterion.delete", "requirement.add", "requirement.edit", "requirement.delete":
 				result, err = changeRule(ctx, tx, method, params, &def)
 				if err != nil {
@@ -122,6 +135,7 @@ func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, defin
 	scope.revision = &revision
 	result := rpc.PlanRevision{StartResult: rpc.StartResult{SessionID: scope.SessionID, ProjectID: scope.ProjectID}, Revision: revision, Approval: "pending"}
 	var previous planView
+	var prior plan.Definition
 	if revision > 1 {
 		var err error
 		previous, err = loadPlan(ctx, tx, rpc.PlanSelector{SessionID: scope.SessionID})
@@ -132,21 +146,24 @@ func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, defin
 		if previous.Approval == "approved" {
 			result.ActiveRevision = previous.Revision
 		}
-		base := previous
+		if err := json.Unmarshal([]byte(previous.definition), &prior); err != nil {
+			return result, err
+		}
+		active := prior
 		if previous.ActiveRevision != 0 && method == "plan.import" {
-			base, err = loadPlan(ctx, tx, rpc.PlanSelector{SessionID: scope.SessionID, Revision: &previous.ActiveRevision})
+			base, err := loadPlan(ctx, tx, rpc.PlanSelector{SessionID: scope.SessionID, Revision: &previous.ActiveRevision})
 			if err != nil {
 				return result, err
 			}
-		}
-		var prior plan.Definition
-		if err := json.Unmarshal([]byte(base.definition), &prior); err != nil {
-			return result, err
+			active = plan.Definition{}
+			if err := json.Unmarshal([]byte(base.definition), &active); err != nil {
+				return result, err
+			}
 		}
 		// The export marker is descriptive. Restore it from stored task
 		// history before rendering, never from supplied Markdown.
 		closed := map[int64]bool{}
-		for _, task := range prior.Tasks {
+		for _, task := range active.Tasks {
 			if task.ImportedClosed {
 				closed[task.ID] = true
 			}
@@ -155,9 +172,14 @@ func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, defin
 			definition.Tasks[i].ImportedClosed = closed[definition.Tasks[i].ID]
 		}
 		if result.ActiveRevision == 0 {
-			if err := reopenChangedTasks(ctx, tx, scope, prior, definition); err != nil {
+			if err := reopenChangedTasks(ctx, tx, scope, active, definition); err != nil {
 				return result, err
 			}
+		}
+	}
+	if method == "plan.import" {
+		if err := assignExampleIDs(ctx, tx, scope.SessionID, prior, definition); err != nil {
+			return result, err
 		}
 	}
 	body, err := json.Marshal(definition)
@@ -202,7 +224,7 @@ func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, defin
 	return result, definition.CheckSize(largest, "")
 }
 
-var editEvents = map[string]string{"criterion.add": "criterion-added", "criterion.edit": "criterion-edited", "criterion.delete": "criterion-deleted", "requirement.add": "requirement-added", "requirement.edit": "requirement-edited", "requirement.delete": "requirement-deleted", "dependency.remove": "dependency-removed", "dependency.add": "dependency-added", "task.delete": "task-deleted", "task.add": "task-added", "task.edit": "task-edited", "task.move": "task-moved"}
+var editEvents = map[string]string{"example.add": "example-added", "example.edit": "example-edited", "example.delete": "example-deleted", "criterion.add": "criterion-added", "criterion.edit": "criterion-edited", "criterion.delete": "criterion-deleted", "requirement.add": "requirement-added", "requirement.edit": "requirement-edited", "requirement.delete": "requirement-deleted", "dependency.remove": "dependency-removed", "dependency.add": "dependency-added", "task.delete": "task-deleted", "task.add": "task-added", "task.edit": "task-edited", "task.move": "task-moved"}
 
 // A supplied body may contain headings or an unfinished fence. Compare the
 // complete export with the intended plan so content cannot silently move.
@@ -218,6 +240,15 @@ func checkRepresentation(def plan.Definition) error {
 	for i := range parsed.Tasks {
 		if i < len(def.Tasks) {
 			parsed.Tasks[i].ImportedClosed = def.Tasks[i].ImportedClosed
+			for j, section := range parsed.Tasks[i].Sections {
+				if j < len(def.Tasks[i].Sections) && section.Title == "Examples" {
+					for k := range section.Examples {
+						if k < len(def.Tasks[i].Sections[j].Examples) {
+							section.Examples[k].ID = def.Tasks[i].Sections[j].Examples[k].ID
+						}
+					}
+				}
+			}
 		}
 	}
 	if !reflect.DeepEqual(parsed, def) {

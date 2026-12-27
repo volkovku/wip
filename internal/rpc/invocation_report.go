@@ -34,7 +34,7 @@ func (r ClientRejection) valid() bool {
 	if r.Retrospective && method != "session.history" {
 		return false
 	}
-	if r.TaskID != nil && (*r.TaskID <= 0 || !strings.HasPrefix(method, "dependency.") && method != "criterion.add" && method != "criterion.list" && method != "requirement.add" && method != "requirement.list" && !strings.HasPrefix(method, "task.") && method != "session.history" && method != "step.start" && method != "comment.add" && method != "decision.add") {
+	if r.TaskID != nil && (*r.TaskID <= 0 || !strings.HasPrefix(method, "dependency.") && method != "example.add" && method != "example.list" && method != "criterion.add" && method != "criterion.list" && method != "requirement.add" && method != "requirement.list" && !strings.HasPrefix(method, "task.") && method != "session.history" && method != "step.start" && method != "comment.add" && method != "decision.add") {
 		return false
 	}
 	return r.StepID == nil || *r.StepID > 0 && method == "step.finish"

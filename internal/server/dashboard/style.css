@@ -161,6 +161,12 @@ details h3 {
   margin-top: 1rem;
 }
 
+pre.examples {
+  white-space: pre;
+  overflow-x: auto;
+  font-family: monospace;
+}
+
 details p, article p, aside p {
   margin: .35rem 0;
 }

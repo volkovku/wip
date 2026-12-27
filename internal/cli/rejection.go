@@ -63,7 +63,7 @@ func rejectedOperation(cmd *cobra.Command, args []string) Operation {
 			switch {
 			case op.Command == "step-finish":
 				op.StepID = id
-			case strings.HasPrefix(op.Command, "dependency-") || op.Command == "criterion-add" || op.Command == "criterion-list" || (strings.HasPrefix(op.Command, "task-") && op.Command != "task-add" && op.Command != "task-list") || op.Command == "session-history":
+			case strings.HasPrefix(op.Command, "dependency-") || op.Command == "example-add" || op.Command == "example-list" || op.Command == "criterion-add" || op.Command == "criterion-list" || (strings.HasPrefix(op.Command, "task-") && op.Command != "task-add" && op.Command != "task-list") || op.Command == "session-history":
 				op.TaskID = &id
 			}
 		}
