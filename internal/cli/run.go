@@ -14,6 +14,7 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
+	Edit        rpc.PlanEdit
 	Text        string
 	Commands    bool
 	Stdin       bool
@@ -115,7 +116,7 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 				continue
 			}
 			if flag := cmd.Flags().Lookup(strings.TrimPrefix(args[i], "--")); flag != nil && flag.NoOptDefVal == "" {
-				if (args[i] == "--actor" || args[i] == "--reason") && i+1 < len(args) && strings.HasPrefix(args[i+1], "--") {
+				if cmd.Flags().Lookup("session-id") != nil && missingFlagValue(args, i) {
 					return fmt.Errorf("provide a value for %s or use %s=<text> for values starting with --", args[i], args[i])
 				}
 				i++
@@ -174,6 +175,7 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 		root.AddCommand(cmd)
 		return cmd
 	}
+	registerEditor(command, validateFlags, &target)
 	command("password-status", "", "Show saved dashboard protection", &Operation{})
 	command("password-clear", "", "Disable dashboard protection", &Operation{})
 	set := &Operation{}

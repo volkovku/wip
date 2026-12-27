@@ -14,6 +14,8 @@ import (
 )
 
 type SessionMethods struct {
+	EditPlan      PlanEditor
+	ListPlan      PlanLister
 	FinishSession SessionWriter
 	RecordReview  ReviewWriter
 	PauseSession  SessionWriter

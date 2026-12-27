@@ -32,7 +32,7 @@ func rejectedOperation(cmd *cobra.Command, args []string) Operation {
 		if flag == nil {
 			continue
 		}
-		if !assigned && flag.NoOptDefVal == "" && i+1 < len(args) {
+		if !assigned && flag.NoOptDefVal == "" && i+1 < len(args) && !missingFlagValue(args, i) {
 			i++
 			value = args[i]
 		}
@@ -63,10 +63,16 @@ func rejectedOperation(cmd *cobra.Command, args []string) Operation {
 			switch {
 			case op.Command == "step-finish":
 				op.StepID = id
-			case strings.HasPrefix(op.Command, "task-") || op.Command == "session-history":
+			case strings.HasPrefix(op.Command, "dependency-") || op.Command == "criterion-add" || op.Command == "criterion-list" || (strings.HasPrefix(op.Command, "task-") && op.Command != "task-add" && op.Command != "task-list") || op.Command == "session-history":
 				op.TaskID = &id
 			}
 		}
 	}
 	return op
+}
+
+// These flags require explicit assignment for values that look like flags.
+// Leave the next token available for selector recovery on a rejected call.
+func missingFlagValue(args []string, i int) bool {
+	return i+1 < len(args) && strings.HasPrefix(args[i+1], "--")
 }

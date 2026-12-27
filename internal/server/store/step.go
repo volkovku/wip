@@ -89,6 +89,11 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 			return nil, err
 		}
 	}
+	for _, task := range step.editedTasks {
+		if err := checkTaskSize(ctx, tx, session, task); err != nil {
+			return nil, err
+		}
+	}
 	if command == "task-start" || command == "task-block" || command == "task-handoff" || command == "task-check" {
 		if err := checkTaskSize(ctx, tx, session, *step.TaskID); err != nil {
 			return nil, err
@@ -114,8 +119,9 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 }
 
 type transitionScope struct {
-	text       *string
-	invocation int64
+	editedTasks []int64
+	text        *string
+	invocation  int64
 	rpc.StepIdentity
 	reason    *string
 	actor     *string

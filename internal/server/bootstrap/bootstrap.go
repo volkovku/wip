@@ -191,6 +191,8 @@ func Serve() error {
 	}
 	rpcHandler := rpc.Handler(current.Endpoint, current.Credential, func() { close(stopping) }, rpc.SessionMethods{
 		Committed:       view.Notify,
+		EditPlan:        store.EditPlan(db, time.Now),
+		ListPlan:        store.ListPlan(db),
 		Projects:        store.ProjectList(db),
 		Sessions:        store.SessionList(db),
 		FinishSession:   store.FinishSession(db, time.Now),

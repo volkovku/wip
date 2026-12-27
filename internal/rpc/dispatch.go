@@ -48,6 +48,36 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		params = nil
 	}
 	switch method {
+	case "task.edit":
+		reply.Result, reply.Error = taskEdit(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "task.move":
+		reply.Result, reply.Error = taskMove(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "task.delete":
+		reply.Result, reply.Error = taskDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "dependency.add":
+		reply.Result, reply.Error = dependencyAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "dependency.list":
+		reply.Result, reply.Error = dependencyList(ctx, params, sessions.ListPlan)
+	case "dependency.remove":
+		reply.Result, reply.Error = dependencyRemove(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "requirement.add":
+		reply.Result, reply.Error = requirementAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "requirement.edit":
+		reply.Result, reply.Error = requirementEdit(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "requirement.delete":
+		reply.Result, reply.Error = requirementDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "requirement.list":
+		reply.Result, reply.Error = requirementList(ctx, params, sessions.ListPlan)
+	case "criterion.add":
+		reply.Result, reply.Error = criterionAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "criterion.edit":
+		reply.Result, reply.Error = criterionEdit(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "criterion.delete":
+		reply.Result, reply.Error = criterionDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "criterion.list":
+		reply.Result, reply.Error = criterionList(ctx, params, sessions.ListPlan)
+	case "task.add":
+		reply.Result, reply.Error = taskAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "project.list":
 		reply.Result, reply.Error = projectList(ctx, params, sessions)
 	case "session.list":

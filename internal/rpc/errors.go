@@ -37,4 +37,12 @@ const (
 	CodeSessionPaused       = -32024
 	CodeSessionNotPaused    = -32025
 	CodeSessionPending      = -32026
+	CodeInvalidPosition     = -32030
+	CodeInvalidDependency   = -32031
+	CodeDuplicateDependency = -32032
+	CodeDependencyCycle     = -32033
+	CodeLinkedTask          = -32034
+	CodeDependencyNotFound  = -32035
+	CodeRequirementNotFound = -32036
+	CodeCriterionNotFound   = -32037
 )

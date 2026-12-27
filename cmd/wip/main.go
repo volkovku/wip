@@ -61,6 +61,36 @@ func execute(op cli.Operation) error {
 		return planPreview(ctx, op)
 	case "plan-import":
 		return planImport(ctx, op)
+	case "task-edit":
+		return taskEdit(ctx, op)
+	case "task-move":
+		return taskMove(ctx, op)
+	case "task-delete":
+		return taskDelete(ctx, op)
+	case "dependency-add":
+		return dependencyAdd(ctx, op)
+	case "dependency-list":
+		return dependencyList(ctx, op)
+	case "dependency-remove":
+		return dependencyRemove(ctx, op)
+	case "requirement-add":
+		return requirementAdd(ctx, op)
+	case "requirement-edit":
+		return requirementEdit(ctx, op)
+	case "requirement-delete":
+		return requirementDelete(ctx, op)
+	case "requirement-list":
+		return requirementList(ctx, op)
+	case "criterion-add":
+		return criterionAdd(ctx, op)
+	case "criterion-edit":
+		return criterionEdit(ctx, op)
+	case "criterion-delete":
+		return criterionDelete(ctx, op)
+	case "criterion-list":
+		return criterionList(ctx, op)
+	case "task-add":
+		return taskAdd(ctx, op)
 	case "task-list":
 		return taskList(ctx, op)
 	case "task-show":

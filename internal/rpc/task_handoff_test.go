@@ -93,6 +93,22 @@ func TestHandoffDisplayBoundary(t *testing.T) {
 	status := check("session.status", querySession, `"last_activity_at"`)
 	history := check("session.history", querySession, `"event_id":4`)
 	now = now.Add(time.Second)
+	body := strings.Repeat("x", 2048)
+	for method, params := range map[string]string{
+		"task.edit":       strings.TrimSuffix(claimThree, "}") + `,"details":"` + body + `"}`,
+		"requirement.add": strings.TrimSuffix(querySession, "}") + `,"text":"` + body + `"}`,
+	} {
+		if got := sendStep(server, method, params).Body.String(); !hasErrorCode(got, rpc.CodeTaskTooLarge) {
+			t.Fatal(method, got)
+		}
+		if !bytes.Equal(before, show()) || status != check("session.status", querySession, `"last_activity_at"`) || history != check("session.history", querySession, `"event_id":4`) {
+			t.Fatal(method, "changed workflow")
+		}
+	}
+	edits := check("session.history", strings.TrimSuffix(querySession, "}")+`,"commands":true}`, `"task-edit":1`)
+	if !strings.Contains(edits, `"requirement-add":1`) || !strings.Contains(edits, `"command":"task-edit","origin":"server","outcome":"rejected"`) || !strings.Contains(edits, `"command":"requirement-add","origin":"server","outcome":"rejected"`) {
+		t.Fatal(edits)
+	}
 	actor := strings.Repeat("A", 1024)
 	if got := sendStep(server, "task.start", strings.TrimSuffix(claimThree, "}")+`,"actor":"`+actor+`"}`).Body.String(); !hasErrorCode(got, rpc.CodeTaskTooLarge) {
 		t.Fatal(got)

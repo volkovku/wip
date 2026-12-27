@@ -21,6 +21,9 @@ func headingText(value string) string {
 
 func (def Definition) Render(revision rpc.PlanRevision, reason string) (string, string, error) {
 	var md strings.Builder
+	if len(def.Tasks) == 0 {
+		md.WriteString(emptyExport)
+	}
 	fmt.Fprintf(&md, "<!-- wip: revision %d, approval %s -->\n\n# %s\n", revision.Revision, revision.Approval, headingText(def.Goal))
 	body := func(value string) {
 		if value != "" {

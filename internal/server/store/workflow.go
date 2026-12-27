@@ -96,7 +96,7 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 		}
 	}
 	if selected != 0 && len(w.tasks) > 0 {
-		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? OR kind IN ('plan-imported','plan-approved','plan-rejected'))`, id, selected).Scan(&w.tasks[0].version)
+		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? OR revision=? AND kind IN ('plan-imported','plan-approved','plan-rejected','task-added','task-edited','task-moved','task-deleted','dependency-added','dependency-removed','requirement-added','requirement-edited','requirement-deleted','criterion-added','criterion-edited','criterion-deleted'))`, id, selected, view.Revision).Scan(&w.tasks[0].version)
 	}
 	return w, err
 }

@@ -4,6 +4,10 @@ import "context"
 
 // Session methods with a true value finalize successful writes in their transaction.
 var sessionMethods = map[string]bool{
+	"task.add": true, "task.edit": true, "task.move": true, "task.delete": true,
+	"dependency.add": true, "dependency.remove": true, "dependency.list": false,
+	"requirement.add": true, "requirement.edit": true, "requirement.delete": true, "requirement.list": false,
+	"criterion.add": true, "criterion.edit": true, "criterion.delete": true, "criterion.list": false,
 	"session.pause": true, "session.resume": true, "session.review": true, "session.finish": true,
 	"comment.add":  true,
 	"decision.add": true,

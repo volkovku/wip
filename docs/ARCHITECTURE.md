@@ -85,7 +85,25 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `step-finish` | `step.finish` | `session_id`, integer `step_id`, `outcome` |
 | `comment-add` | `comment.add` | `session_id`, `text`, optional integer `task_id` and `actor` |
 | `decision-add` | `decision.add` | `session_id`, `text`, optional integer `task_id`, `actor` and `reason` |
-| Every other session operation | See the [command table](WORKFLOW.md#session-commands) | `session_id` plus operation-specific parameters |
+| `session-pause` | `session.pause` | `session_id`, optional `actor` and `reason` |
+| `session-resume` | `session.resume` | `session_id`, optional `actor` |
+| `session-review` | `session.review` | `session_id`, `report` |
+| `session-finish` | `session.finish` | `session_id` |
+| `task-add` | `task.add` | `session_id`, `summary`, optional `details` |
+| `task-edit` | `task.edit` | `session_id`, `task_id`, at least one of `summary` and `details` |
+| `task-delete` | `task.delete` | `session_id`, `task_id` |
+| `task-move` | `task.move` | `session_id`, `task_id`, one-based `position` |
+| `dependency-add` | `dependency.add` | `session_id`, `task_id`, `requires` |
+| `dependency-remove` | `dependency.remove` | `session_id`, `task_id`, `requires` |
+| `dependency-list` | `dependency.list` | `session_id`, `task_id` |
+| `requirement-add` | `requirement.add` | `session_id`, `text`, optional `task_id` |
+| `requirement-edit` | `requirement.edit` | `session_id`, `requirement_id`, `text` |
+| `requirement-delete` | `requirement.delete` | `session_id`, `requirement_id` |
+| `requirement-list` | `requirement.list` | `session_id`, optional `task_id` |
+| `criterion-add` | `criterion.add` | `session_id`, `task_id`, `text` |
+| `criterion-edit` | `criterion.edit` | `session_id`, `criterion_id`, `text` |
+| `criterion-delete` | `criterion.delete` | `session_id`, `criterion_id` |
+| `criterion-list` | `criterion.list` | `session_id`, `task_id` |
 
 For example, the CLI sends this request for a new session.
 
@@ -127,7 +145,7 @@ The next request needs only the new session ID to locate the work.
 }
 ```
 
-The current build supports lifecycle, session, plan, task progress, check reports, history and step methods. The table also includes planned methods. Requests and responses allow up to 8 MiB per encoded body, including the envelope. The server checks the encoded mutation result, echoed ID and newline before commit. Oversized bodies return HTTP 413. Only successful `session.status` replies allow an extra 49 bytes for `last_activity_at` and up to 8192 encoded bytes for the `workflow` member, including its comma and key. The server and client check the metadata and workflow allowances separately. Session creation checks the expanded status against that limit. The discovery record retains its separate 4 KiB limit.
+Requests and responses allow up to 8 MiB per encoded body, including the envelope. The server checks the encoded mutation result, echoed ID and newline before commit. Oversized bodies return HTTP 413. Only successful `session.status` replies allow an extra 49 bytes for `last_activity_at` and up to 8192 encoded bytes for the `workflow` member, including its comma and key. The server and client check the metadata and workflow allowances separately. Session creation checks the expanded status against that limit. The discovery record retains its separate 4 KiB limit.
 
 Use the standard JSON-RPC errors for malformed requests and invalid parameters. Reject invalid parameters with -32602 and an unknown session with -32001. Keep transport failures distinguishable from server rejections. Never automatically retry a mutation after losing its response.
 
@@ -164,6 +182,10 @@ The CLI reads the explicitly named regular file and sends its UTF-8 text alone w
 
 An immediate SQLite transaction allocates the next revision, stores the ordered definition, preserves task state and reserves omitted IDs. An unfinished task step blocks removal. The transaction updates activity and records one successful `plan-import` invocation linked to a `plan-imported` event with the revision. The session issue remains the source for status.
 
+Each [individual edit](WORKFLOW.md#task-editing-and-dependencies) creates a pending revision under the same writer lock. The server allocates IDs inside the session, preserves previous revisions and copies the dependency graph forward with any requested change. A Markdown import starts with an empty graph. A new task can initialize the plan from the session issue. Task order and stable IDs are independent.
+
+An invalid position returns -32030. Dependency errors use -32031 for invalid endpoints, -32032 for a duplicate, -32033 for a cycle, -32034 for deleting a linked task and -32035 for a missing edge. Missing requirements and criteria return -32036 and -32037 respectively.
+
 Each result includes canonical `session_id`, unchanged `project_id`, numeric `revision` and `approval`. Imports return `pending`. Decisions and views report the selected revision's state. Export adds `markdown` and preview adds `html`. Both render the same stored definition. The template escapes supplied text and embeds styling. Before committing an import or decision the server checks both encoded views with a CLI UUID, envelope and newline against the 8 MiB limit.
 
 Decision writes check the latest revision of an open session in the same immediate transaction as the event and invocation. Each `plan-approved` or `plan-rejected` event stores the revision, actor and UTC microsecond timestamp. Rejection stores its reason in the event. Views and server recommendations read the definition and latest decision in one query ordered by event ID. The preview includes current feedback as text. Export carries the state in its comment. A superseded revision returns -32015 and directs the caller to preview the latest revision.
@@ -182,13 +204,13 @@ Status reasons, task summary excerpts in recommendations and rejection or pause 
 
 A `task.start` transaction checks the latest revision's approval, membership in its definition and the task's open state. Missing approval returns -32016. A competing claim returns -32017. The server opens an `implementation` step and writes one invocation linked to `task-started` and `step-started` events in that order. Both events carry the actor and approved revision. The paired events identify the step holding the claim until it finishes. Ordinary step names have no effect on claims.
 
-The server reads the task version in the same snapshot as its details. The latest event ID for that task or a plan import or decision in that session supplies the version. Each task write checks optional `if_version` inside the immediate transaction. A mismatch returns -32018. A pause, manual block or unmet prerequisite prevents a claim or completion and returns -32019. A duplicate manual block returns -32020 and an absent manual block returns -32021. Conflicts include a canonical task reload command.
+The server reads the task version in the same snapshot as its details. The latest event ID for that task or a plan import, edit or decision in that session supplies the version. Each task progress write checks optional `if_version` inside the immediate transaction. A mismatch returns -32018. A pause, manual block or unmet prerequisite prevents a claim or completion and returns -32019. A duplicate manual block returns -32020 and an absent manual block returns -32021. Conflicts include a canonical task reload command.
 
 A `task.done` transaction repeats the approval, membership, version and eligibility checks. It evaluates the current task's criteria and named checks in plan order. Pending evidence returns -32023 with the first unmet item, its state and a reload command. An invalid or foreign `criterion_id` returns -32602.
 
 The server conditionally closes the open task. For a live claim it finishes the paired step as `succeeded` with `finish_observed=false` and appends `step-finished` before `task-completed`. Both events use the completion actor, approved revision, invocation and timestamp. Only the step event and invocation link to the step. An unclaimed task records just `task-completed`. The completion event ID supplies the new task version in either case. The transaction commits the final invocation and activity together with those changes. The dispatcher sends one refresh after commit.
 
-The server checks the resulting task details against the encoded limit with a CLI UUID before committing claims, blocks, handoffs or task check reports. It reserves space for the longest approval and a 19-digit event ID. Oversized details return -32022. A block creates a `task-blocked` event carrying its reason. Clearing it records `task-unblocked`. A `task-handoff` event identifies the exact report through its handoff ID. Each event supplies the resulting version.
+The server checks the resulting task details against the encoded limit with a CLI UUID before committing claims, blocks, handoffs, task check reports or individual plan edits. A shared requirement edit checks every current task. A task-specific edit checks its affected task, and a deletion skips the removed task. It reserves space for the longest approval and a 19-digit event ID. Oversized details return -32022. A block creates a `task-blocked` event carrying its reason. Clearing it records `task-unblocked`. A `task-handoff` event identifies the exact report through its handoff ID. Each event supplies the resulting version.
 
 The server validates named parameters and resolves the canonical session UUID. A task step requires an existing open task in that session. The server derives task scope from the stored step on finish. A conditional update closes only an open step. Both operations reject finished sessions.
 
@@ -203,6 +225,12 @@ Schema 12 links each report to one `task-check` or `session-verify` event. The s
 In one immediate transaction the server checks the current revision, open scope and optional task version. It saves the report, any finished step and the event, advances activity and finalizes the invocation. Invalidation requires the latest result in the same scope to be a pass or failure. Missing results and repeated invalidations return -32602. A revision mismatch returns -32015. A task report's event ID supplies its new version. Only a committed change triggers a dashboard refresh.
 
 Status and next evaluate all applicable session results before shortening the status response. Task details include only that task's latest results. The dashboard reads both scopes and the timeline in one snapshot. History supplies full metadata and returns an explicit size error if the entire response cannot fit.
+
+## Notes and session completion
+
+Schema 13 stores comment and decision text with the event. Schema 14 stores review reports against the exact plan revision. The history view exposes the text and findings. The command log records metadata only. A pause keeps claims, blocks and open steps intact. Invalid pause and resume transitions return -32024 and -32025 respectively.
+
+The server checks approval, completion and passing session checks before accepting a review in an active session. A request for changes records findings. The latest review for this revision controls the [next action](WORKFLOW.md#decisions-and-evidence). Finish checks the same conditions again and requires an approved review and no open steps. Outstanding work returns -32026. Recording the finish and its event is atomic.
 
 ## Command tracking
 

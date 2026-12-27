@@ -1,0 +1,243 @@
+package rpc
+
+import (
+	"context"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"strings"
+	"time"
+	"uuid"
+)
+
+type PlanEdit struct {
+	CriterionID   int64   `json:"criterion_id,omitempty"`
+	RequirementID int64   `json:"requirement_id,omitempty"`
+	Text          *string `json:"text,omitempty"`
+	Requires      int64   `json:"requires,omitempty"`
+	TaskID        int64   `json:"task_id,omitempty"`
+	Position      int64   `json:"position,omitempty"`
+	SessionID     string  `json:"session_id"`
+	Summary       *string `json:"summary,omitempty"`
+	Details       *string `json:"details,omitempty"`
+}
+
+type EditResult struct {
+	CriterionID   int64 `json:"criterion_id,omitempty"`
+	RequirementID int64 `json:"requirement_id,omitempty"`
+	Requires      int64 `json:"requires,omitempty"`
+	PlanRevision
+	TaskID int64 `json:"task_id,omitempty"`
+}
+
+type PlanEditor func(context.Context, string, PlanEdit, time.Time, json.RawMessage, int64) (json.RawMessage, error)
+
+func (p PlanEdit) Validate(method string) error {
+	if _, err := uuid.Parse(p.SessionID); err != nil {
+		return err
+	}
+	if p.TaskID < 0 || p.Position < 0 || p.Requires < 0 || p.RequirementID < 0 || p.CriterionID < 0 {
+		return errors.New("IDs and positions must be positive")
+	}
+	if p.Text != nil || p.RequirementID != 0 || p.CriterionID != 0 || method == "criterion.list" || method == "requirement.list" {
+		if p.Position != 0 || p.Requires != 0 || p.Summary != nil || p.Details != nil {
+			return errors.New("unexpected rule fields")
+		}
+		if p.Text != nil {
+			if err := ValidateMarkdown(*p.Text); err != nil {
+				return err
+			}
+		}
+		switch method {
+		case "criterion.add", "criterion.edit", "criterion.delete", "criterion.list":
+			if p.RequirementID == 0 && (p.TaskID > 0 || method == "criterion.edit" || method == "criterion.delete") {
+				return validateRule(method, p.TaskID, p.CriterionID, p.Text)
+			}
+		case "requirement.add", "requirement.edit", "requirement.delete", "requirement.list":
+			if p.CriterionID == 0 {
+				return validateRule(method, p.TaskID, p.RequirementID, p.Text)
+			}
+		}
+		return errors.New("invalid rule parameters")
+	}
+	if p.Summary != nil {
+		if err := ValidateMarkdown(*p.Summary); err != nil {
+			return errors.New("invalid summary: " + err.Error())
+		}
+		if strings.ContainsAny(*p.Summary, "\r\n") {
+			return errors.New("summary must be one line")
+		}
+	}
+	if p.Details != nil && *p.Details != "" {
+		if err := ValidateMarkdown(*p.Details); err != nil {
+			return errors.New("invalid details: " + err.Error())
+		}
+	}
+	switch method {
+	case "task.add":
+		if p.TaskID == 0 && p.Summary != nil && p.Position == 0 && p.Requires == 0 {
+			return nil
+		}
+		return errors.New("summary is required")
+	case "task.edit":
+		if p.TaskID > 0 && (p.Summary != nil || p.Details != nil) && p.Position == 0 && p.Requires == 0 {
+			return nil
+		}
+		return errors.New("provide a summary or details")
+	}
+	if p.Summary != nil || p.Details != nil {
+		return errors.New("unexpected task fields")
+	}
+	switch method {
+	case "task.delete", "dependency.list":
+		if p.TaskID > 0 && p.Position == 0 && p.Requires == 0 {
+			return nil
+		}
+	case "task.move":
+		if p.TaskID > 0 && p.Position > 0 && p.Requires == 0 {
+			return nil
+		}
+	case "dependency.add", "dependency.remove":
+		if p.TaskID > 0 && p.Position == 0 && p.Requires > 0 {
+			return nil
+		}
+	}
+	return errors.New("invalid editor parameters")
+}
+
+func EditPlan(ctx context.Context, endpoint, credential, method string, params PlanEdit) (EditResult, error) {
+	if err := params.Validate(method); err != nil {
+		return EditResult{}, err
+	}
+	session, _ := uuid.Parse(params.SessionID)
+	raw, err := call(ctx, endpoint, credential, method, params)
+	if err != nil {
+		return EditResult{}, err
+	}
+	var result EditResult
+	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !result.valid(session.String()) || result.Approval != "pending" || !result.matches(method, params) {
+		return EditResult{}, ErrProtocol
+	}
+	return result, nil
+}
+
+func planEdit(ctx context.Context, method string, fields map[string]json.RawMessage, write PlanEditor, started time.Time, id json.RawMessage, invocation int64) (json.RawMessage, *Error) {
+	invalid := &Error{CodeInvalidParams, "Invalid params"}
+	var params PlanEdit
+	for key, raw := range fields {
+		switch key {
+		case "criterion_id":
+			if jsonv2.Unmarshal(raw, &params.CriterionID) != nil || params.CriterionID <= 0 {
+				return nil, invalid
+			}
+		case "requirement_id":
+			if jsonv2.Unmarshal(raw, &params.RequirementID) != nil || params.RequirementID <= 0 {
+				return nil, invalid
+			}
+		case "text":
+			if jsonv2.Unmarshal(raw, &params.Text) != nil || params.Text == nil {
+				return nil, invalid
+			}
+		case "task_id":
+			if jsonv2.Unmarshal(raw, &params.TaskID) != nil || params.TaskID <= 0 {
+				return nil, invalid
+			}
+		case "requires":
+			if jsonv2.Unmarshal(raw, &params.Requires) != nil || params.Requires <= 0 {
+				return nil, invalid
+			}
+		case "position":
+			if jsonv2.Unmarshal(raw, &params.Position) != nil || params.Position <= 0 {
+				return nil, invalid
+			}
+		case "session_id":
+			params.SessionID = querySessionID(fields)
+		case "summary":
+			if jsonv2.Unmarshal(raw, &params.Summary) != nil || params.Summary == nil {
+				return nil, invalid
+			}
+		case "details":
+			if jsonv2.Unmarshal(raw, &params.Details) != nil || params.Details == nil {
+				return nil, invalid
+			}
+		default:
+			return nil, invalid
+		}
+	}
+	if err := params.Validate(method); err != nil {
+		return nil, invalid
+	}
+	if write == nil {
+		return nil, &Error{CodeMethodNotFound, "Method not found"}
+	}
+	result, err := write(ctx, method, params, started, id, invocation)
+	switch err {
+	case ErrTaskNotFound, ErrTaskTooLarge:
+		return stepResult(nil, err)
+	case ErrInvalidDependency:
+		return nil, &Error{CodeInvalidDependency, err.Error()}
+	case ErrDuplicateDependency:
+		return nil, &Error{CodeDuplicateDependency, err.Error()}
+	case ErrDependencyCycle:
+		return nil, &Error{CodeDependencyCycle, err.Error()}
+	case ErrCriterionNotFound:
+		return nil, &Error{CodeCriterionNotFound, err.Error()}
+	case ErrRequirementNotFound:
+		return nil, &Error{CodeRequirementNotFound, err.Error()}
+	case ErrDependencyNotFound:
+		return nil, &Error{CodeDependencyNotFound, err.Error()}
+	case ErrLinkedTask:
+		return nil, &Error{CodeLinkedTask, err.Error()}
+	case ErrInvalidPosition:
+		return nil, &Error{CodeInvalidPosition, ErrInvalidPosition.Error()}
+	}
+	return planResult(result, err)
+}
+
+var ErrInvalidPosition = errors.New("invalid position in plan")
+var ErrInvalidDependency = errors.New("task cannot require itself")
+var ErrDuplicateDependency = errors.New("dependency already exists")
+var ErrDependencyCycle = errors.New("dependency creates a cycle")
+var ErrLinkedTask = errors.New("remove dependencies involving this task first")
+
+var ErrDependencyNotFound = errors.New("dependency not found")
+
+var ErrRequirementNotFound = errors.New("requirement not found")
+
+func validateRule(method string, task, id int64, text *string) error {
+	_, action, _ := strings.Cut(method, ".")
+	switch action {
+	case "add":
+		if id == 0 && text != nil {
+			return nil
+		}
+	case "edit":
+		if task == 0 && id > 0 && text != nil {
+			return nil
+		}
+	case "delete":
+		if task == 0 && id > 0 && text == nil {
+			return nil
+		}
+	case "list":
+		if id == 0 && text == nil {
+			return nil
+		}
+	}
+	return errors.New("invalid rule parameters")
+}
+
+func (r EditResult) matches(method string, p PlanEdit) bool {
+	if strings.HasPrefix(method, "criterion.") {
+		return r.CriterionID > 0 && (p.CriterionID == 0 || r.CriterionID == p.CriterionID) && r.Requires == 0 && r.RequirementID == 0 && r.TaskID > 0 && (p.TaskID == 0 || r.TaskID == p.TaskID)
+	}
+	if r.CriterionID != 0 {
+		return false
+	}
+	if strings.HasPrefix(method, "requirement.") {
+		return r.RequirementID > 0 && (p.RequirementID == 0 || p.RequirementID == r.RequirementID) && r.Requires == 0 && r.TaskID >= 0 && (method != "requirement.add" || p.TaskID == r.TaskID)
+	}
+	return r.Requires == p.Requires && r.RequirementID == 0 && r.TaskID > 0 && (p.TaskID == 0 || r.TaskID == p.TaskID)
+}
+
+var ErrCriterionNotFound = errors.New("criterion not found")

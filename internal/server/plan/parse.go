@@ -134,7 +134,11 @@ func validBlocks(doc ast.Node, body string, checks bool) bool {
 	return true
 }
 
+const emptyExport = "<!-- wip: no tasks -->\n"
+
 func Parse(markdown string) (Definition, error) {
+	empty := strings.HasPrefix(markdown, emptyExport)
+	markdown = strings.TrimPrefix(markdown, emptyExport)
 	parts := headings(strings.ReplaceAll(markdown, "\r\n", "\n"))
 	if len(parts) == 0 || parts[0].level != 1 || parts[0].title == "" || !validBody(parts[0].body, false) {
 		return Definition{}, rpc.ErrInvalidPlan
@@ -199,7 +203,7 @@ func Parse(markdown string) (Definition, error) {
 			plan.Shared = append(plan.Shared, section)
 		}
 	}
-	if len(plan.Tasks) == 0 {
+	if len(plan.Tasks) == 0 && !empty {
 		return Definition{}, rpc.ErrInvalidPlan
 	}
 	return plan, nil

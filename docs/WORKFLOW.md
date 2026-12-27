@@ -6,17 +6,9 @@ This document defines the first release behavior for the [implementation tasks](
 
 ## Current CLI
 
-The [Linux build](../README.md#linux-build-and-smoke-test) supports local help and validation for `server-start`, `server-state`, `server-stop`, `project-list`, `session-list`, `session-start`, `session-status`, `session-next`, `task-list`, `task-show`, `step-start`, `step-finish`, `comment-add`, `decision-add`, `plan-import`, `plan-export`, `plan-preview`, `plan-approve`, `plan-reject`, `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check`, `task-done`, `session-verify`, `session-history`, `password-set`, `password-status` and `password-clear`. Use `wip --help` or add `--help` to a command for its flags. Help exits with code 0.
+Use `wip --help` for the command list and `wip <command> --help` for flags. The [installation guide](INSTALL.md) includes a complete example. Use the [discovery commands](#finding-a-session) to find a UUID, then pass it as `--session-id` to every [session command](#session-commands). Only `session-start` creates a session. It requires `--project-id`, `--issue`, `--branch` and `--working-tree`.
 
-- `session-list` accepts an optional `--project-id` filter. Omit it for all projects.
-- `session-start` requires `--project-id`, `--issue`, `--branch` and `--working-tree`. The CLI preserves the supplied text and labels.
-- `session-status`, `session-next`, `task-list` and `task-show` require a UUID in `--session-id`. `task-show` and all six task writes take a positive decimal task ID through 9223372036854775807. `session-history` accepts an optional task ID and requires `--session-id`. The CLI checks syntax and rejects repeated flags locally.
-- `step-start` requires a name and `--session-id`. Use `--task-id` for an existing open task.
-- `step-finish` requires a step ID, `--session-id` and `--outcome`.
-
-Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All 30 commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
-
-The three server commands, the three password commands, session creation, all four agent queries, all five plan commands, all six task writes, session verification, history, both note commands and both step commands work now. Discovery commands `project-list` and `session-list` are pending. When a command needs an absent server, the CLI suggests `wip server-start`. Runtime failures, including an unknown session or an unreadable issue file, exit with code 1. The remaining sections also describe commands planned for the first release.
+All 49 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
 
 ## Command names
 
@@ -147,11 +139,9 @@ All four queries return the canonical `session_id` and unchanged `project_id`. W
 - `task-list` returns the revision, approval and ordered `tasks` with `task_id`, `status` and `summary`. Closed tasks take precedence over blocks, then active claims and open work.
 - `task-show` includes the selected task, `version`, `details`, `shared_requirements`, `requirements`, `examples`, `criteria`, `session_checks`, `checks`, `claim`, `block_reason`, `unmet_prerequisites` and the latest `handoff`. When task reports exist for this revision, `latest_reports` includes their summaries in descending event order. Requirements and criteria carry `id` and `text`. A claim includes `actor` and `step_id`, even under a block. Missing optional values are null and empty collections are arrays.
 
-Pause, block, dependency and handoff records influence these reads. Pause and dependency editing are planned.
+Pause, block, dependency and handoff records influence these reads.
 
 ## Session commands
-
-The current build supports the four agent queries, plan revisions and decisions, task claims, completions, blocks, unblocks, handoffs, task and session check reports, both step commands, comments, decisions and both history views. The tables also describe commands planned for the first release.
 
 Every command below requires `--session-id <session_id>`. The CLI passes this value as `params.session_id` on every call. Task numbers are local to that session. Examples use task 3. Use `--json` for machine-readable output with both `project_id` and `session_id`. Reject missing or unknown session IDs even if only one session is open.
 
@@ -251,7 +241,9 @@ The actor defaults to `owner`. Actor names identify the caller's reported attrib
 | `dependency-remove 3 --requires 2` | `dependency.remove` | Remove that prerequisite |
 | `dependency-list 3` | `dependency.list` | List direct prerequisites and their current states |
 
-Reject cycles, self-dependencies and references to missing tasks. Remove dependencies involving a task before deleting it. A task becomes eligible only when all prerequisites are complete and any manual block has been cleared.
+Use `--session-id` on every command. With no existing plan, `task-add` takes the goal from the issue and creates revision 1. If the goal contains unsafe control characters, import a plan with a safe title first. The original issue stays intact. Later tasks append to the current plan. A summary is one nonblank line. Omit a field to preserve it or use `--details=` to clear details. Task positions start at 1. Removing the last task leaves an empty pending revision. Its export has a `<!-- wip: no tasks -->` marker for re-import into an existing plan. The next task gets a new ID above every previous task ID.
+
+Remove dependencies involving a task before deleting it. Reject cycles, self-dependencies, duplicates and references to missing tasks. A task becomes eligible only when all prerequisites are complete and any manual block has been cleared. Individual edits carry dependencies forward. Markdown imports replace the plan and start with no dependency edges. `dependency-list` shows direct prerequisites by ascending task ID and includes their current status. Its JSON result contains `prerequisites` with `task_id` and `status` for each entry.
 
 ### Requirements and criteria
 
@@ -266,7 +258,11 @@ Reject cycles, self-dependencies and references to missing tasks. Remove depende
 | `criterion-delete <id>` | `criterion.delete` | Remove a criterion from the current plan |
 | `criterion-list 3` | `criterion.list` | List task 3's acceptance criteria |
 
-Requirement and criterion IDs are stable within the session. A change to task definitions, order, dependencies, requirements or criteria creates a new plan revision. `plan-preview`, `plan-export` and `task-show` read that same revision.
+Requirement and criterion IDs are stable within the session. New IDs exceed previous IDs of the same kind, including deleted entries. With no task filter, `requirement-list` returns the shared requirements followed by local requirements in plan order. A task filter keeps shared and matching local requirements. The `requirements` and `criteria` arrays contain `id`, `text` and `task_id` for local entries. Shared entries omit `task_id`. Lists preserve approval and create no workflow events.
+
+Each successful edit creates one pending revision and one history event. The previous revision and its reports remain available. Review the new plan with `plan-preview` or `plan-export` and approve it before continuing implementation. The editor accepts up to 1 MiB per text field and rejects changes that would alter the structure of the exported Markdown or exceed the 8 MiB limit for previews, exports or affected task details. Shared requirement changes check all current tasks.
+
+Creation prints the new ID. Other edits print the revision and `pending`. With `--json`, edits and lists return `session_id`, `project_id`, `revision` and `approval`. Edits include the affected `task_id`, `requirement_id` or `criterion_id` and the prerequisite ID as `requires` for dependency changes. RPC parameters use the same names as the CLI flags with underscores in place of hyphens. Positional IDs use the corresponding ID field and positional text uses `text`.
 
 ### Task progress
 
@@ -283,7 +279,7 @@ Requirement and criterion IDs are stable within the session. A change to task de
 
 Use `wip task-start 3 --session-id "$session_id" --actor worker` to claim an open task in the approved current revision. The actor defaults to `agent`. Only one worker can hold the claim at a time. The command prints the new implementation step ID and supports the same JSON fields as `step-start`.
 
-Use `--if-version N` with `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check` or `task-done` to require the version displayed by `task-show`. The server compares the latest event ID for this task or a plan import or decision in this session. A change to another task or a read leaves the version stable. On conflict, reload the task with the suggested command before deciding whether to retry.
+Use `--if-version N` with `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check` or `task-done` to require the version displayed by `task-show`. The server compares the latest event ID for this task or a plan import, edit or decision in this session. Progress on another task and reads leave the version stable. A new plan revision affects every task. On conflict, reload the task with the suggested command before deciding whether to retry.
 
 A manual block holds open or active work. A block or an unmet prerequisite prevents starting or completing the task. Unblocking clears the manual reason and preserves any prerequisites and live claim. Use `--actor` to attribute either operation, defaulting to `agent`. The reason follows the same text rules as plan rejection. A pause prevents claims and completion. During a pause or pending approval, workers can still block, unblock and hand off current open tasks.
 
@@ -377,7 +373,7 @@ Evaluate `session-next` using only stored records. Return the same decision unti
 1. Report a finished session or recommend `session-resume` for a paused one. Otherwise request a missing plan, corrections to a rejected plan or approval of a pending revision.
 2. In an approved plan, skip closed and blocked tasks. Continue an eligible live claim with its holder, resume a task with a handoff or start an open task, in that order. Break ties in saved order. A named step alone has no effect on selection. A handoff does not create a block. When no task is eligible, report the blockers and direct the agent to task details.
 3. When all tasks are closed, request outstanding session checks, then the required review. Route unresolved findings back to corrective work.
-4. Recommend `session-finish` when the stored plan approval, final check reports and required review satisfy the recorded criteria. Preserve the final reports with the completed session.
+4. Once the review is approved, recommend closing any remaining open steps, then recommend `session-finish`. Preserve the final reports with the completed session.
 
 Bind approval to the plan's requirements, task definitions and acceptance criteria. Changing those requires a new approval. Updating progress leaves the approval intact.
 
