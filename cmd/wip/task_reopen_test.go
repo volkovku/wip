@@ -75,3 +75,24 @@ func TestTaskReopenCLI(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPausedTaskReopen(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Task 1 First")
+	defer output(t, c.cmd("server-stop"))
+	c.run("plan-approve", "--revision", "1")
+	c.run("task-done", "1")
+	c.run("session-pause", "--reason", "Wait")
+	before := c.run("session-history", "--json")
+	c.reject("paused", "task-reopen", "1", "--reason", "Repeat")
+	if got := c.run("session-history", "--json"); got != before {
+		t.Fatal(got)
+	}
+	if got := c.run("session-status", "--json"); !strings.Contains(got, `"completed":1,"total":1`) {
+		t.Fatal(got)
+	}
+	c.run("session-resume")
+	c.run("task-reopen", "1", "--reason", "Repeat")
+	if got := c.run("task-show", "1", "--json"); !strings.Contains(got, `"status":"open"`) {
+		t.Fatal(got)
+	}
+}

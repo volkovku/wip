@@ -16,6 +16,9 @@ func ReopenTask(db *sql.DB, now func() time.Time) rpc.TaskWriter {
 			if err != nil {
 				return nil, err
 			}
+			if w.view.paused {
+				return nil, rpc.ErrSessionPaused
+			}
 			if state.Status != "closed" {
 				return nil, rpc.ErrTaskOpen
 			}
