@@ -32,6 +32,7 @@ func (task taskState) eligible() bool {
 type workflow struct {
 	source         *rpc.Source
 	sourceBoundary int64
+	checkpointBase string
 	reviewCurrent  bool
 	applicable     []rpc.CheckSummary
 	finalFindings  findingState
@@ -105,6 +106,10 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 	if selected == 0 {
 		var event int64
 		w.source, w.sourceBoundary, err = sourceRun(ctx, tx, id, view.Revision)
+		if err != nil {
+			return w, err
+		}
+		w.checkpointBase, err = checkpointBase(ctx, tx, id)
 		if err != nil {
 			return w, err
 		}

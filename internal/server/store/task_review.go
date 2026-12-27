@@ -106,7 +106,8 @@ func (w workflow) recommendTaskReview(next *rpc.SessionNext) bool {
 		if task.corrections.risk != "" {
 			risk = task.corrections.risk
 		}
-		if task.review.Report.Decision == "changes_requested" || !matchesRequest(task.review, w.source, w.sourceBoundary) {
+		wrongBase := w.checkpointBase != "" && task.review.Report.SourceRevision != w.checkpointBase
+		if task.review.Report.Decision == "changes_requested" || wrongBase || !matchesRequest(task.review, w.source, w.sourceBoundary) {
 			next.Actor = "agent"
 			next.Reason = fmt.Sprintf("Create a fresh task-review request for task #%d · %s", task.TaskID, excerpt(risk, 512))
 		} else {

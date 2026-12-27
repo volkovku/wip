@@ -116,6 +116,86 @@ func TestCorrectionSourceUntilRenewedReview(t *testing.T) {
 	}
 }
 
+func TestFinalCorrectionCheckpointAuthority(t *testing.T) {
+	for _, source := range []string{"B", "C"} {
+		t.Run(source, func(t *testing.T) {
+			c := reviewSetup(t)
+			c.run("task-done", "2")
+			suite := strings.Replace(earlyPass, "./ui", "./...", 1)
+			c.run("session-verify", suite)
+			review := c.reviewEvent("session-review", bindSnapshot(changesReport, "A"))
+			c.run("correction-add", reviewBatch(review))
+			c.run("correction-check", correctionPass(review, 2, "second"))
+			c.run("correction-check", correctionPass(review, 1, "first"))
+			c.saveSnapshot(0, source)
+			c.run("session-verify", suite)
+			output(t, c.cmd("server-stop"))
+			output(t, c.cmd("server-start"))
+			c.expectNext("verify")
+			c.reject("checks", "session-review", bindSnapshot(approvalReport, "A"))
+			c.reject("checks", "session-finish")
+			if source == "C" {
+				c.run("session-verify", strings.Replace(suite, `"A"`, `"B"`, 1))
+				c.expectNext("verify")
+				c.reject("checks", "session-review", bindSnapshot(approvalReport, "B"))
+			}
+			c.run("session-verify", strings.Replace(suite, `"A"`, `"`+source+`"`, 1))
+			c.expectNext("review")
+			c.run("session-review", bindSnapshot(approvalReport, source))
+			c.expectNext("session-finish")
+			c.run("session-finish")
+		})
+	}
+}
+
+func TestEarlyCorrectionSourceAuthority(t *testing.T) {
+	for _, source := range []string{"B", "C"} {
+		t.Run(source, func(t *testing.T) {
+			c := reviewSetup(t)
+			request := c.reviewEvent("task-review", "1", earlyRequest)
+			decision := c.reviewEvent("task-review", "1", reviewReply(request, "A", "changes_requested", `["Missing first case","Missing second case"]`))
+			c.run("correction-add", reviewBatch(decision))
+			c.run("correction-check", correctionPass(decision, 2, "second"))
+			c.run("correction-check", correctionPass(decision, 1, "first"))
+			if source == "C" {
+				c.saveSnapshot(0, "C")
+			}
+			suite := strings.Replace(earlyPass, "./ui", "./...", 1)
+			c.run("session-verify", suite)
+			output(t, c.cmd("server-stop"))
+			output(t, c.cmd("server-start"))
+			c.reject("stale", "task-review", "1", earlyRequest)
+			next := c.reviewEvent("task-review", "1", strings.Replace(earlyRequest, `"A"`, `"`+source+`"`, 1))
+			c.run("session-verify", suite)
+			c.expectNext("task-review", `"actor":"reviewer"`, fmt.Sprintf("Request #%d", next))
+			c.reject("stale", "task-review", "1", reviewReply(next, "A", "approved", "[]"))
+			c.run("task-review", "1", reviewReply(next, source, "approved", "[]"))
+			c.expectNext("start", `"task_id":2`)
+			c.run("task-done", "2")
+			c.expectNext("verify")
+			c.reject("checks", "session-review", bindSnapshot(approvalReport, "A"))
+			c.run("session-verify", suite)
+			c.expectNext("review")
+			c.run("session-review", bindSnapshot(approvalReport, "A"))
+			c.expectNext("session-finish")
+		})
+	}
+}
+
+func TestEarlyReviewWithBaseOnlyCheckpoint(t *testing.T) {
+	c := reviewSetup(t)
+	request := c.reviewEvent("task-review", "1", earlyRequest)
+	c.run("checkpoint-set", `{"reporter":"Ada","revision":1,"if_event_id":0,"base_commit":"other","initial_snapshot":"/missing/start","check_refs":[],"environment":{},"next_action":"Review the link contract"}`)
+	output(t, c.cmd("server-stop"))
+	output(t, c.cmd("server-start"))
+	c.reject("source revision", "task-review", "1", reviewReply(request, "A", "approved", "[]"))
+	c.expectNext("task-review", `"actor":"agent"`, "fresh task-review", "resize")
+	next := c.reviewEvent("task-review", "1", strings.Replace(earlyRequest, "base", "other", 1))
+	c.expectNext("task-review", `"actor":"reviewer"`, fmt.Sprintf("Request #%d", next))
+	c.run("task-review", "1", strings.Replace(reviewReply(next, "A", "approved", "[]"), "base", "other", 1))
+	c.expectNext("start", `"task_id":2`)
+}
+
 func TestReopenDuringEarlyCorrections(t *testing.T) {
 	c := reviewSetup(t)
 	request := c.reviewEvent("task-review", "1", earlyRequest)
