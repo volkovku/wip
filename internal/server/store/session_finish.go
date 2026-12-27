@@ -14,6 +14,10 @@ func (w workflow) requireReady(ctx context.Context, tx *sql.Tx, review bool) err
 	if w.view.paused {
 		return rpc.ErrSessionPaused
 	}
+	// Recording a review does not close the session.
+	if review {
+		w.checkpointBlocker = ""
+	}
 	next, err := w.recommend(ctx, tx)
 	if err != nil {
 		return err

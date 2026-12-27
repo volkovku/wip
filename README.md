@@ -10,7 +10,7 @@ The Linux executable starts one local server. Only the server accesses SQLite. T
 
 Use `project-list` and `session-list` to recover an ID. Within a session, import a Markdown plan or add individual tasks. Changes to order, dependencies, requirements or criteria create a revision for approval. Hand off a claim, pause work or record a decision without losing that revision. After task completion, `session-next` points to outstanding verification, review or closure.
 
-Use `checkpoint-set` to record where work stopped. A new worker can use `checkpoint-show` to distinguish the last verified snapshot from unfinished changes. For [a complete example](docs/INSTALL.md#hand-off-work-and-report-results), follow one task from handoff through verification and review of the same source.
+Use `checkpoint-set` to record where work stopped. A new worker can use `checkpoint-show` to distinguish the last verified snapshot from unfinished changes. Match required task reports to that snapshot before closing each task. A [checkpoint blocker](docs/WORKFLOW.md#session-checkpoints) holds the entire session until a worker replaces the report. For [a complete example](docs/INSTALL.md#hand-off-work-and-report-results), follow one task from handoff through verification and review of the same source.
 
 An agent can [reopen a task](docs/WORKFLOW.md#task-progress) or request an early review with `task-review`. Use `correction-add` and `correction-check` to track fixes to review findings within the agreed scope. Changes to the requirements still need the owner's approval.
 

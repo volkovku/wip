@@ -237,13 +237,15 @@ Schema 12 links each report to one `task-check` or `session-verify` event. The s
 
 In one immediate transaction the server checks the current revision, open scope and optional task version. It saves the report, any finished step and the event, advances activity and finalizes the invocation. Invalidation requires the latest result in the same scope to be a pass or failure. Missing results and repeated invalidations return -32602. A revision mismatch returns -32015. A task report's event ID supplies its new version. Only a committed change triggers a dashboard refresh.
 
-Status and next evaluate all applicable session results before shortening the status response. Task details include only that task's latest results. The dashboard reads both scopes and the timeline in one snapshot. History supplies full metadata and returns an explicit size error if the entire response cannot fit.
+Status and next evaluate all applicable session results before shortening the status response. Task details, dashboard summaries and the completion transaction use the same report selection. For open tasks, the latest verified checkpoint in the current revision determines the base and digest. The server filters by source and task attempt before selecting the last result by name or criterion. It retains the evidence at closure for closed tasks. Switching digests can expose earlier reports, so the checkpoint transaction checks the resulting task detail sizes before committing. The dashboard reads both scopes and the timeline in one snapshot. History supplies full metadata and returns an explicit size error if the entire response cannot fit.
 
 ## Notes and session completion
 
 Schema 13 stores comment and decision text with the event. Schema 14 stores review reports against the exact plan revision. The history view exposes the text and findings. The command log records metadata only. A pause keeps claims, blocks and open steps intact. Invalid pause and resume transitions return -32024 and -32025 respectively.
 
 Schema 15 associates each session checkpoint with its event. The server compares `if_event_id` against the latest checkpoint in the write transaction. The base commit stays fixed. Snapshot paths, digests and explicitly supplied environment settings are agent reports. A checkpoint in imported Markdown can describe prior work but cannot create a verification result or grant approval.
+
+Only the latest checkpoint in the current revision supplies the session blocker. Finished, paused and unapproved states take precedence in recommendations. In approved, unpaused work a blocker sets the stage to `blocked` and prevents task starts and completion (-32019) and session completion (-32026). Reads and writes derive this state from the checkpoint within their own transactions.
 
 Schema 16 records early reviews and corrections. A task review reply identifies the request event and its source. A correction batch identifies the review event, with one-based finding numbers local to that review. The approved plan remains intact. A focused check for a correction has its own scope. After a final correction, required session checks must pass again.
 

@@ -23,6 +23,7 @@ func TestTaskDoneRace(t *testing.T) {
 		{"claimed", true, "task.done", claimThree},
 		{"unclaimed", false, "task.done", claimThree},
 		{"explicit finish", true, "step.finish", finishClaim},
+		{"checkpoint", true, "checkpoint.set", checkpointB},
 		{"invalidation", true, "task.check", taskCheckPrefix + strings.Replace(checkInput, "failed", "invalidated", 1) + "}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -30,7 +31,7 @@ func TestTaskDoneRace(t *testing.T) {
 			var refreshes atomic.Int32
 			server, _ := stepServerWithCommit(t, func() time.Time { return now }, func(string) { refreshes.Add(1) })
 			doc := planThree
-			if tc.method == "task.check" {
+			if tc.method == "task.check" || tc.method == "checkpoint.set" {
 				doc = strings.Replace(doc, "Three", `Three\n### Checks\n- go test ./...`, 1)
 			}
 			expectDoneCall(t, server, "plan.import", doc, `"revision":1`)
@@ -40,6 +41,9 @@ func TestTaskDoneRace(t *testing.T) {
 			}
 			if tc.method == "task.check" {
 				expectDoneCall(t, server, "task.check", taskCheckPrefix+strings.Replace(checkInput, "failed", "passed", 1)+"}", `"passed"`)
+			}
+			if tc.method == "checkpoint.set" {
+				expectDoneCall(t, server, "task.check", taskCheckPrefix+strings.TrimSuffix(strings.Replace(checkInput, "failed", "passed", 1), "}")+`,"source_revision":"base","source_digest":"A"}}`, `"passed"`)
 			}
 			refreshes.Store(0)
 			now = now.Add(time.Microsecond)
@@ -61,8 +65,23 @@ func TestTaskDoneRace(t *testing.T) {
 			history := expectDoneCall(t, server, "session.history", claimThree)
 			log := expectDoneCall(t, server, "session.history", strings.TrimSuffix(claimThree, "}")+`,"commands":true}`)
 			status := expectDoneCall(t, server, "session.status", querySession, `"last_activity_at":"2026-01-01T00:00:00.000001Z"`)
-			if tc.method == "task.check" && hasErrorCode(done, rpc.CodeTaskEvidencePending) {
-				if !strings.Contains(other, `"outcome":"invalidated"`) || !strings.Contains(status, `"completed":0`) || !strings.Contains(log, `"command":"task-done","actor_id":"agent","origin":"server","outcome":"rejected"`) || strings.Contains(history, "task-completed") || strings.Contains(history, "step-finished") || refreshes.Load() != 1 {
+			if tc.method == "checkpoint.set" {
+				if !strings.Contains(other, `"verified_digest":"B"`) {
+					t.Fatal(other)
+				}
+				if strings.Contains(done, `"version":`) {
+					expectDoneCall(t, server, "task.show", claimThree, `"status":"closed"`, `"outcome":"passed"`)
+					if refreshes.Load() != 2 || !strings.Contains(status, `"completed":1`) || !strings.Contains(history, "step-finished") {
+						t.Fatal(done, other, history, status)
+					}
+					return
+				}
+			}
+			if (tc.method == "task.check" || tc.method == "checkpoint.set") && hasErrorCode(done, rpc.CodeTaskEvidencePending) {
+				if tc.method == "task.check" && !strings.Contains(other, `"outcome":"invalidated"`) {
+					t.Fatal(other)
+				}
+				if !strings.Contains(status, `"completed":0`) || !strings.Contains(log, `"command":"task-done","actor_id":"agent","origin":"server","outcome":"rejected"`) || strings.Contains(history, "task-completed") || strings.Contains(history, "step-finished") || refreshes.Load() != 1 {
 					t.Fatal(done, other, history, status, log)
 				}
 				expectDoneCall(t, server, "task.show", claimThree, `"claim":{"actor":"agent","step_id":1}`)

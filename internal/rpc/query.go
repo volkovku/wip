@@ -113,7 +113,9 @@ func validDecision(revision *int64, approval *string, action string, total, comp
 		return *approval == "approved" && completed > 0
 	case "verify", "review", "session-finish", "step-finish":
 		return *approval == "approved" && completed == total
-	case "start", "resume", "continue", "blocked":
+	case "blocked":
+		return *approval == "approved"
+	case "start", "resume", "continue":
 		return *approval == "approved" && completed < total
 	}
 	return false

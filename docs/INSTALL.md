@@ -71,13 +71,13 @@ wip step-finish "$step_id" --outcome succeeded --session-id "$session_id"
 wip task-show 1 --session-id "$session_id"
 wip task-start 1 --actor Ben --session-id "$session_id"
 wip task-check 1 --session-id "$session_id" - <<'REPORT'
-{"reporter":"Ben","revision":1,"criterion_id":1,"name":"Selection","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:00:08Z","evidence":["/missing/resize.log"]}
+{"reporter":"Ben","revision":1,"criterion_id":1,"name":"Selection","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:00:08Z","source_revision":"abc123","source_digest":"digest-A","evidence":["/missing/resize.log"]}
 REPORT
-wip task-done 1 --actor Ben --session-id "$session_id"
 wip checkpoint-set --session-id "$session_id" - <<'REPORT'
 {"reporter":"Ben","revision":1,"if_event_id":0,"base_commit":"abc123","initial_snapshot":"/missing/start","verified_snapshot":"/missing/selection","verified_digest":"digest-A","check_refs":["Selection"],"environment":{},"next_action":"Run the final build"}
 REPORT
 wip checkpoint-show --session-id "$session_id"
+wip task-done 1 --actor Ben --session-id "$session_id"
 wip session-verify --session-id "$session_id" \
   '{"reporter":"Ben","revision":1,"name":"Build","outcome":"passed","started_at":"2026-12-27T09:01:00Z","finished_at":"2026-12-27T09:02:00Z","source_revision":"abc123","source_digest":"digest-A"}'
 wip session-next --session-id "$session_id"
