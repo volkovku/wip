@@ -1,0 +1,127 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+
+	"github.com/volkovku/wip/internal/rpc"
+	"github.com/volkovku/wip/internal/server/plan"
+)
+
+func RecordCheck(db *sql.DB, now func() time.Time) rpc.CheckWriter {
+	return func(ctx context.Context, params rpc.CheckParams, started time.Time, id json.RawMessage) (json.RawMessage, error) {
+		command := "task-check"
+		if params.TaskID == nil {
+			command = "session-verify"
+		}
+		return transition(ctx, db, now, started, id, params.SessionID, command, command, func(tx *sql.Tx, scope *transitionScope, at int64) (any, error) {
+			report := params.Report
+			var view planView
+			var err error
+			if params.TaskID == nil {
+				view, err = loadPlan(ctx, tx, rpc.PlanSelector{SessionID: params.SessionID})
+			} else {
+				w, _, taskErr := currentTask(ctx, tx, rpc.TaskStartParams{SessionID: params.SessionID, TaskID: *params.TaskID, IfVersion: params.IfVersion})
+				view, err = w.view, taskErr
+			}
+			if err != nil {
+				return nil, err
+			}
+			if view.Revision != report.Revision {
+				return nil, rpc.ErrStaleRevision
+			}
+			scope.invocation = params.InvocationID
+			scope.actor = &report.Reporter
+			scope.revision = &report.Revision
+			scope.TaskID = params.TaskID
+			scope.check = &report
+			result := &rpc.CheckResult{StartResult: view.StartResult, Revision: report.Revision, TaskID: params.TaskID, CheckSummary: report.CheckSummary}
+			if report.Outcome == "invalidated" {
+				var last string
+				err := tx.QueryRowContext(ctx, `SELECT json_extract(report,'$.outcome') FROM check_reports
+WHERE session_id=? AND revision=? AND task_id IS ? AND name_key=? ORDER BY event_id DESC LIMIT 1`, params.SessionID, report.Revision, params.TaskID, plan.CheckName(report.Name)).Scan(&last)
+				if err == sql.ErrNoRows || last == "invalidated" {
+					return nil, rpc.ErrNoCheck
+				}
+				return result, err
+			}
+			start, err := time.Parse(time.RFC3339Nano, report.StartedAt)
+			if err != nil {
+				return nil, err
+			}
+			finish, err := time.Parse(time.RFC3339Nano, report.FinishedAt)
+			if err != nil {
+				return nil, err
+			}
+			outcome := "failed"
+			if report.Outcome == "passed" {
+				outcome = "succeeded"
+			}
+			err = tx.QueryRowContext(ctx, `INSERT INTO steps(session_id,task_id,name,started_at,finished_at,outcome)
+VALUES (?,?,?,?,?,?) RETURNING step_id`, params.SessionID, params.TaskID, report.Name, start.UnixMicro(), finish.UnixMicro(), outcome).Scan(&scope.StepID)
+			if err != nil {
+				return nil, err
+			}
+			result.StepID = &scope.StepID
+			return result, nil
+		})
+	}
+}
+
+func saveCheck(ctx context.Context, tx *sql.Tx, result *rpc.CheckResult, report *rpc.CheckReport, event int64) error {
+	result.EventID = event
+	if result.TaskID != nil {
+		result.Version = &result.EventID
+	}
+	raw, err := json.Marshal(report)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO check_reports(event_id,session_id,revision,task_id,name_key,report)
+VALUES (?,?,?,?,?,?)`, event, result.SessionID, result.Revision, result.TaskID, plan.CheckName(report.Name), string(raw))
+	return err
+}
+
+func latestChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64) ([]rpc.CheckSummary, error) {
+	var reports []rpc.CheckSummary
+	err := readChecks(ctx, tx, session, revision, task, false, func(_ int64, summary rpc.CheckSummary) {
+		reports = append(reports, summary)
+	})
+	return reports, err
+}
+
+func (s *Session) readTaskChecks(ctx context.Context, tx *sql.Tx, taskIndex map[int64]int) error {
+	return readChecks(ctx, tx, s.Status.SessionID, *s.Status.Workflow.Revision, nil, true, func(task int64, summary rpc.CheckSummary) {
+		if i, ok := taskIndex[task]; ok {
+			s.Tasks[i].Reports = append(s.Tasks[i].Reports, summary)
+		}
+	})
+}
+
+func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64, allTasks bool, accept func(int64, rpc.CheckSummary)) error {
+	scope := "task_id IS ?"
+	args := []any{session, revision, task}
+	if allTasks {
+		scope = "task_id IS NOT NULL"
+		args = args[:2]
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT coalesce(task_id,0),json_extract(report,'$.name'),json_extract(report,'$.outcome'),json_extract(report,'$.reporter'),json_extract(report,'$.finished_at')
+FROM check_reports WHERE event_id IN (
+SELECT max(event_id) FROM check_reports WHERE session_id=? AND revision=? AND `+scope+` GROUP BY task_id,name_key)
+ORDER BY event_id DESC`, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var taskID int64
+		var summary rpc.CheckSummary
+		if err := rows.Scan(&taskID, &summary.Name, &summary.Outcome, &summary.Reporter, &summary.FinishedAt); err != nil {
+			return err
+		}
+		accept(taskID, summary)
+	}
+	return rows.Err()
+}

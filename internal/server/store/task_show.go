@@ -79,6 +79,10 @@ func taskDetail(ctx context.Context, tx *sql.Tx, id string, task int64) (rpc.Tas
 	if err := resultSections(&result, selected.Sections, false); err != nil {
 		return rpc.TaskDetail{}, err
 	}
+	result.LatestReports, err = latestChecks(ctx, tx, id, w.view.Revision, &task)
+	if err != nil {
+		return rpc.TaskDetail{}, err
+	}
 	if state.handoff {
 		var report string
 		err = tx.QueryRowContext(ctx, `SELECT json_object('reporter',reporter,'done',json(done),'remaining',json(remaining),'decisions',json(decisions),'uncertainties',json(uncertainties))

@@ -10,18 +10,19 @@ import (
 type TaskDetail struct {
 	QueryIdentity
 	TaskSummary
-	Version            int64    `json:"version"`
-	Details            string   `json:"details"`
-	SharedRequirements []Rule   `json:"shared_requirements"`
-	Requirements       []Rule   `json:"requirements"`
-	Examples           *string  `json:"examples"`
-	Criteria           []Rule   `json:"criteria"`
-	SessionChecks      *string  `json:"session_checks"`
-	Checks             *string  `json:"checks"`
-	Claim              *Claim   `json:"claim"`
-	BlockReason        *string  `json:"block_reason"`
-	UnmetPrerequisites []int64  `json:"unmet_prerequisites"`
-	Handoff            *Handoff `json:"handoff"`
+	Version            int64          `json:"version"`
+	Details            string         `json:"details"`
+	SharedRequirements []Rule         `json:"shared_requirements"`
+	Requirements       []Rule         `json:"requirements"`
+	Examples           *string        `json:"examples"`
+	Criteria           []Rule         `json:"criteria"`
+	SessionChecks      *string        `json:"session_checks"`
+	Checks             *string        `json:"checks"`
+	Claim              *Claim         `json:"claim"`
+	BlockReason        *string        `json:"block_reason"`
+	UnmetPrerequisites []int64        `json:"unmet_prerequisites"`
+	Handoff            *Handoff       `json:"handoff"`
+	LatestReports      []CheckSummary `json:"latest_reports,omitempty"`
 }
 type Rule struct {
 	ID   int64  `json:"id"`
@@ -53,13 +54,16 @@ func GetTaskShow(ctx context.Context, endpoint, credential, selector string, tas
 	}
 	var result TaskDetail
 	fields := object(raw)
-	if len(fields) != 19 || !requiredValues(fields, "details") || jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil {
+	if len(fields) != 19 && (len(fields) != 20 || fields["latest_reports"] == nil) || !requiredValues(fields, "details") || jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil {
 		return TaskDetail{}, ErrProtocol
 	}
 	for _, key := range []string{"examples", "session_checks", "checks", "claim", "block_reason", "handoff"} {
 		if fields[key] == nil {
 			return TaskDetail{}, ErrProtocol
 		}
+	}
+	if fields["latest_reports"] != nil && (len(result.LatestReports) == 0 || !validSummaries(result.LatestReports)) {
+		return TaskDetail{}, ErrProtocol
 	}
 	if result.Handoff != nil {
 		if _, err := ParseHandoff(fields["handoff"]); err != nil {

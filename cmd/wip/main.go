@@ -55,10 +55,14 @@ func execute(op cli.Operation) error {
 		return sessionHistory(ctx, op)
 	case "session-next":
 		return sessionNext(ctx, op)
+	case "session-verify":
+		return sessionVerify(ctx, op)
 	case "session-status":
 		return sessionStatus(ctx, op)
 	case "step-finish":
 		return stepFinish(ctx, op)
+	case "task-check":
+		return taskCheck(ctx, op)
 	case "task-handoff":
 		return taskHandoff(ctx, op)
 	case "task-block":

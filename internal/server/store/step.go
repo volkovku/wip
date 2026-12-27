@@ -57,7 +57,12 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	if update, ok := payload.(*rpc.TaskUpdate); ok {
 		update.Version = event
 	}
-	if command == "task-start" || command == "task-block" || command == "task-handoff" {
+	if check, ok := payload.(*rpc.CheckResult); ok {
+		if err := saveCheck(ctx, tx, check, step.check, event); err != nil {
+			return nil, err
+		}
+	}
+	if command == "task-start" || command == "task-block" || command == "task-handoff" || command == "task-check" {
 		if err := checkTaskSize(ctx, tx, session, *step.TaskID); err != nil {
 			return nil, err
 		}
@@ -88,6 +93,7 @@ type transitionScope struct {
 	actor     *string
 	revision  *int64
 	handoffID *int64
+	check     *rpc.CheckReport
 }
 
 func (s transitionScope) stepID() any {

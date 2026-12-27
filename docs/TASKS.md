@@ -45,7 +45,7 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
   - `session-pause`, `session-resume`
 - [ ] [WIP-21 — Record comments and decisions](tasks/WIP-21-comments-and-decisions.md)
   - `comment-add`, `decision-add`
-- [ ] [WIP-11 — Store check results reported by agents](tasks/WIP-11-check-reports.md)
+- [x] [WIP-11 — Store check results reported by agents](tasks/WIP-11-check-reports.md)
   - `task-check`, `session-verify`
 - [ ] [WIP-12 — Complete a task atomically](tasks/WIP-12-task-completion.md)
   - `task-done`

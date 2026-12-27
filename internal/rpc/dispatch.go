@@ -32,7 +32,7 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	params, valid := objectMembers(fields["params"])
 	var invocation Invocation
 	switch method {
-	case "session.history", "session.status", "session.next", "task.list", "task.show", "task.start", "task.block", "task.unblock", "task.handoff":
+	case "session.history", "session.status", "session.next", "task.list", "task.show", "task.start", "task.block", "task.unblock", "task.handoff", "task.check", "session.verify":
 		invocation, reply.Error = beginQuery(ctx, sessions.TrackQuery, method, params, started)
 		if reply.Error != nil {
 			return reply, false, http.StatusOK
@@ -66,6 +66,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = sessionHistory(ctx, params, sessions, invocation.ID)
 	case "session.next":
 		reply.Result, reply.Error = sessionNext(ctx, params, sessions)
+	case "session.verify":
+		reply.Result, reply.Error = sessionVerify(ctx, params, sessions.RecordCheck, started, id, invocation.ID)
 	case "session.status":
 		reply.status = true
 		reply.Result, reply.Error = sessionStatus(ctx, params, sessions)
@@ -81,6 +83,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = planPreview(ctx, params, sessions.ReadPlan)
 	case "plan.import":
 		reply.Result, reply.Error = planImport(ctx, params, sessions.ImportPlan, started, id)
+	case "task.check":
+		reply.Result, reply.Error = taskCheck(ctx, params, sessions.RecordCheck, started, id, invocation.ID)
 	case "task.handoff":
 		reply.Result, reply.Error = taskHandoff(ctx, params, sessions.HandoffTask, started, id, invocation.ID)
 	case "task.block":
@@ -98,7 +102,7 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	}
 	if reply.Result != nil && sessions.Committed != nil {
 		switch method {
-		case "session.start", "step.start", "step.finish", "task.start", "task.block", "task.unblock", "task.handoff", "plan.import", "plan.approve", "plan.reject":
+		case "session.start", "step.start", "step.finish", "task.start", "task.block", "task.unblock", "task.handoff", "task.check", "session.verify", "plan.import", "plan.approve", "plan.reject":
 			// The committed result contains the canonical ID, including on creation.
 			var session StartResult
 			if json.Unmarshal(reply.Result, &session) == nil {
@@ -106,7 +110,7 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 			}
 		}
 	}
-	if invocation.Finish != nil && (reply.Result == nil || method != "task.start" && method != "task.block" && method != "task.unblock" && method != "task.handoff") {
+	if invocation.Finish != nil && (reply.Result == nil || method != "task.start" && method != "task.block" && method != "task.unblock" && method != "task.handoff" && method != "task.check" && method != "session.verify") {
 		size := len(reply.Result)
 		rejection := reply.Error
 		if rejection == nil && reply.Result == nil {

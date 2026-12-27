@@ -77,9 +77,10 @@ func (s *Session) readHistory(ctx context.Context, tx *sql.Tx, taskIndex map[int
 func readEvents(ctx context.Context, tx *sql.Tx, id string, filter *int64) ([]Event, error) {
 	events, err := tx.QueryContext(ctx, `SELECT e.event_id, e.invocation_id, e.task_id, e.step_id, e.revision, coalesce(e.actor_id,''), coalesce(e.reason,''), e.kind, e.recorded_at,
  CASE WHEN e.kind='step-finished' THEN s.outcome ELSE '' END, coalesce(e.kind='step-finished' AND s.finish_observed,0),
- CASE WHEN h.handoff_id IS NOT NULL THEN json_object('reporter',h.reporter,'done',json(h.done),'remaining',json(h.remaining),'decisions',json(h.decisions),'uncertainties',json(h.uncertainties)) END
+ CASE WHEN h.handoff_id IS NOT NULL THEN json_object('reporter',h.reporter,'done',json(h.done),'remaining',json(h.remaining),'decisions',json(h.decisions),'uncertainties',json(h.uncertainties)) END, c.report
  FROM events e LEFT JOIN steps s USING(session_id,step_id)
  LEFT JOIN task_handoffs h ON h.handoff_id=e.handoff_id AND h.session_id=e.session_id AND h.task_id=e.task_id
+ LEFT JOIN check_reports c ON c.event_id=e.event_id AND c.session_id=e.session_id
  WHERE e.session_id=? AND (? IS NULL OR e.task_id=?) ORDER BY e.event_id`, id, filter, filter)
 	if err != nil {
 		return nil, err
@@ -89,8 +90,8 @@ func readEvents(ctx context.Context, tx *sql.Tx, id string, filter *int64) ([]Ev
 	for events.Next() {
 		var event Event
 		var at int64
-		var raw []byte
-		if err := events.Scan(&event.ID, &event.InvocationID, &event.TaskID, &event.StepID, &event.Revision, &event.Actor, &event.Reason, &event.Kind, &at, &event.Outcome, &event.Observed, &raw); err != nil {
+		var raw, check []byte
+		if err := events.Scan(&event.ID, &event.InvocationID, &event.TaskID, &event.StepID, &event.Revision, &event.Actor, &event.Reason, &event.Kind, &at, &event.Outcome, &event.Observed, &raw, &check); err != nil {
 			return nil, err
 		}
 		if raw != nil {
@@ -98,6 +99,13 @@ func readEvents(ctx context.Context, tx *sql.Tx, id string, filter *int64) ([]Ev
 			if err != nil {
 				return nil, err
 			}
+		}
+		if check != nil {
+			report, err := rpc.ParseCheck(check)
+			if err != nil {
+				return nil, err
+			}
+			event.CheckReport = &report
 		}
 		event.Time = time.UnixMicro(at).UTC().Format(time.RFC3339Nano)
 		timeline = append(timeline, event)

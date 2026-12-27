@@ -20,7 +20,7 @@ func TestSessionStatusRPC(t *testing.T) {
 		if selector != id {
 			return rpc.SessionStatus{}, rpc.ErrSessionNotFound
 		}
-		return rpc.SessionStatus{SessionID: id, ProjectID: "ader", Goal: "goal", State: "open", Branch: "main", WorkingTree: "/tree", LastActivityAt: "2026-12-26T12:00:00Z", StartedAt: "2026-12-26T12:00:00Z", Issue: rpc.Issue{Kind: "prompt", Value: "goal"}, Workflow: rpc.Workflow{Stage: "import", Reason: "Import a plan", LatestReports: []json.RawMessage{}}}, nil
+		return rpc.SessionStatus{SessionID: id, ProjectID: "ader", Goal: "goal", State: "open", Branch: "main", WorkingTree: "/tree", LastActivityAt: "2026-12-26T12:00:00Z", StartedAt: "2026-12-26T12:00:00Z", Issue: rpc.Issue{Kind: "prompt", Value: "goal"}, Workflow: rpc.Workflow{Stage: "import", Reason: "Import a plan", LatestReports: []rpc.CheckSummary{}}}, nil
 	}})
 	send := func(params string) string {
 		rec := httptest.NewRecorder()

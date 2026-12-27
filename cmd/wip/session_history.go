@@ -50,6 +50,25 @@ func sessionHistory(ctx context.Context, op cli.Operation) error {
 			fmt.Fprintln(&text, cli.TerminalText(event.Reason))
 		}
 		writeHandoff(&text, event.Report)
+		if report := event.CheckReport; report != nil {
+			writeReports(&text, []rpc.CheckSummary{report.CheckSummary})
+			fmt.Fprintln(&text, "Started", report.StartedAt)
+			for _, field := range []struct {
+				label string
+				value *string
+			}{
+				{"Source revision", report.SourceRevision}, {"Source digest", report.SourceDigest}, {"Command", report.Command}, {"Notes", report.Notes},
+			} {
+				if field.value != nil {
+					fmt.Fprintln(&text, field.label, cli.TerminalText(*field.value))
+				}
+			}
+			if report.Evidence != nil {
+				for _, ref := range *report.Evidence {
+					fmt.Fprintln(&text, "Evidence", cli.TerminalText(ref))
+				}
+			}
+		}
 	}
 	return writePlan(op.JSON, history, text.String())
 }

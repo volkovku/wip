@@ -201,6 +201,7 @@ func Serve() error {
 		StartTask:   store.StartTask(db, time.Now),
 		BlockTask:   store.BlockTask(db, time.Now),
 		HandoffTask: store.HandoffTask(db, time.Now),
+		RecordCheck: store.RecordCheck(db, time.Now),
 		UnblockTask: store.UnblockTask(db, time.Now),
 		RejectPlan:  store.RejectPlan(db, time.Now),
 		ApprovePlan: store.ApprovePlan(db, time.Now),

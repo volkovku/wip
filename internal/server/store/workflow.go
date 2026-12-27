@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/volkovku/wip/internal/rpc"
+	"github.com/volkovku/wip/internal/server/plan"
 )
 
 type taskState struct {
@@ -27,6 +28,7 @@ func (task taskState) eligible() bool {
 }
 
 type workflow struct {
+	reports   []rpc.CheckSummary
 	view      planView
 	identity  rpc.QueryIdentity
 	tasks     []taskState
@@ -86,6 +88,9 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 	if err := rows.Err(); err != nil {
 		return w, err
 	}
+	if selected == 0 {
+		w.reports, err = latestChecks(ctx, tx, id, view.Revision, nil)
+	}
 	if selected != 0 && len(w.tasks) > 0 {
 		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? OR kind IN ('plan-imported','plan-approved','plan-rejected'))`, id, selected).Scan(&w.tasks[0].version)
 	}
@@ -122,13 +127,13 @@ func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, e
 		result.Reason = fmt.Sprintf("Correct revision %d. %s", w.view.Revision, shortText(decision.Reason))
 	default:
 		if w.completed == len(w.tasks) {
-			var checks bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM json_each(?,'$.Shared') WHERE json_extract(value,'$.Title')='Checks')`, w.view.definition).Scan(&checks); err != nil {
+			var body sql.NullString
+			if err := tx.QueryRowContext(ctx, `SELECT json_extract(value,'$.Body') FROM json_each(?,'$.Shared') WHERE json_extract(value,'$.Title')='Checks'`, w.view.definition).Scan(&body); err != nil && err != sql.ErrNoRows {
 				return result, err
 			}
 			result.Action = "review"
 			result.Reason = "Review the completed work"
-			if checks {
+			if body.Valid && !plan.ChecksPassed(body.String, w.reports) {
 				result.Action = "verify"
 				result.Reason = "Run the final session checks"
 			}

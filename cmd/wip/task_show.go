@@ -56,6 +56,7 @@ func taskShow(ctx context.Context, op cli.Operation) error {
 	rules("Criterion", task.Criteria)
 	section("Session checks", task.SessionChecks)
 	section("Task checks", task.Checks)
+	writeReports(&text, task.LatestReports)
 	writeHandoff(&text, task.Handoff)
 	return writePlan(op.JSON, task, text.String())
 }

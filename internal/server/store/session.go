@@ -11,6 +11,7 @@ import (
 )
 
 type Session struct {
+	Reports      []rpc.CheckSummary
 	Commands     *InvocationLog
 	Revisions    []int64
 	TaskIDs      []int64
@@ -25,6 +26,7 @@ type Session struct {
 }
 
 type SessionTask struct {
+	Reports []rpc.CheckSummary
 	Handoff *rpc.Handoff
 	plan.Task
 	State, Holder string
@@ -53,7 +55,7 @@ func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, comman
 	if err != nil {
 		return Session{}, err
 	}
-	result := Session{Status: status, Next: next, Filter: task}
+	result := Session{Status: status, Next: next, Filter: task, Reports: w.reports}
 	if task != nil {
 		result.SelectedTask = *task
 	}
@@ -70,6 +72,9 @@ func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, comman
 				Task: def.Tasks[i], State: task.Status, Holder: task.holder,
 				BlockReason: task.blockReason, Unmet: task.unmet,
 			})
+		}
+		if err := result.readTaskChecks(ctx, tx, taskIndex); err != nil {
+			return Session{}, err
 		}
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT step_id, coalesce(task_id,0), name, started_at, finished_at, coalesce(outcome,'open'), finish_observed

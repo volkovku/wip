@@ -3,7 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+
 	"errors"
 	"time"
 
@@ -54,6 +54,9 @@ FROM sessions WHERE session_id=?`, id).Scan(&status.SessionID, &status.ProjectID
 	if w.view.paused && !w.view.finished {
 		status.State = "paused"
 	}
-	status.Workflow = rpc.Workflow{Revision: next.Revision, Approval: next.Approval, Stage: next.Action, Completed: next.Completed, Total: next.Total, Blocked: w.blocked, Reason: shortText(next.Reason), LatestReports: []json.RawMessage{}}
+	status.Workflow = rpc.Workflow{Revision: next.Revision, Approval: next.Approval, Stage: next.Action, Completed: next.Completed, Total: next.Total, Blocked: w.blocked, Reason: shortText(next.Reason), LatestReports: []rpc.CheckSummary{}}
+	if err := status.Workflow.FitReports(w.reports); err != nil {
+		return status, w, next, err
+	}
 	return status, w, next, nil
 }

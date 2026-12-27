@@ -150,7 +150,7 @@ func TestCanonicalHelp(t *testing.T) {
 		}
 		commands = append(commands, fields[0])
 	}
-	want := []string{"password-clear", "password-set", "password-status", "plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "project-list", "server-start", "server-state", "server-stop", "session-history", "session-list", "session-next", "session-start", "session-status", "step-finish", "step-start", "task-block", "task-handoff", "task-list", "task-show", "task-start", "task-unblock"}
+	want := []string{"password-clear", "password-set", "password-status", "plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "project-list", "server-start", "server-state", "server-stop", "session-history", "session-list", "session-next", "session-start", "session-status", "session-verify", "step-finish", "step-start", "task-block", "task-check", "task-handoff", "task-list", "task-show", "task-start", "task-unblock"}
 	if !slices.Equal(commands, want) {
 		t.Errorf("commands: %q", commands)
 	}

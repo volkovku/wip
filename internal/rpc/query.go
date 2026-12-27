@@ -41,7 +41,7 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	if method == "task.start" || method == "task.block" || method == "task.unblock" {
 		actor = taskActor(fields)
 	}
-	if method == "task.handoff" {
+	if method == "task.handoff" || method == "task.check" || method == "session.verify" {
 		report := object(fields["report"])
 		if reporter := report["reporter"]; reporter != nil {
 			actor = taskActor(map[string]json.RawMessage{"actor": reporter})

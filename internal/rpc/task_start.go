@@ -108,6 +108,10 @@ func taskError(err error) *Error {
 		return &Error{CodeNotBlocked, ErrNotBlocked.Error()}
 	case errors.Is(err, ErrTaskTooLarge):
 		return &Error{CodeTaskTooLarge, ErrTaskTooLarge.Error()}
+	case errors.Is(err, ErrNoCheck):
+		return &Error{CodeInvalidParams, ErrNoCheck.Error()}
+	case errors.Is(err, ErrStaleRevision):
+		return &Error{CodeStaleRevision, ErrStaleRevision.Error()}
 	case errors.Is(err, ErrPlanNotFound):
 		return &Error{CodePlanNotFound, "No plan"}
 	default:

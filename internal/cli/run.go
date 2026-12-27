@@ -17,6 +17,7 @@ type Operation struct {
 	Commands    bool
 	Stdin       bool
 	Report      *rpc.Handoff
+	Check       rpc.CheckReport
 	Reason      string
 	Actor       string
 	PlanFile    string
@@ -89,7 +90,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 			if strings.HasPrefix(args[i], "-test.") {
 				return fmt.Errorf("unknown flag %q", args[i])
 			}
-			if step || strings.HasPrefix(cmd.Name(), "password-") || cmd.Name() == "session-history" || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || strings.HasPrefix(cmd.Name(), "task-") || strings.HasPrefix(cmd.Name(), "plan-") {
+			if step || strings.HasPrefix(cmd.Name(), "password-") || cmd.Name() == "session-history" || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "session-verify" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || strings.HasPrefix(cmd.Name(), "task-") || strings.HasPrefix(cmd.Name(), "plan-") {
 				name, _, _ := strings.Cut(args[i], "=")
 				if strings.HasPrefix(cmd.Name(), "password-") && strings.HasPrefix(name, "-hh") {
 					return fmt.Errorf("specify each flag only once")
@@ -225,7 +226,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		cmd := command(name, method, description, op)
 		cmd.Use = name + " <task_id>"
 		cmd.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
-		if name != "task-handoff" {
+		if name != "task-handoff" && name != "task-check" {
 			cmd.Flags().StringVar(&op.Actor, "actor", "", "Actor name (default agent)")
 		}
 		cmd.Flags().String("if-version", "", "Require this task version")
@@ -291,6 +292,17 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		}
 		handoff.Report = report
 		return nil
+	}
+	check := &Operation{}
+	checkCmd := taskWrite("task-check", "task.check", "Save an agent's task check report", check)
+	checkCmd.Use = "task-check <task_id> <report>"
+	checkCmd.Args = handoffCmd.Args
+	validateCheck := checkCmd.PreRunE
+	checkCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if err := validateCheck(cmd, args); err != nil {
+			return err
+		}
+		return check.readCheck(args[1])
 	}
 	open.Args = oneArgument
 	open.PreRunE = func(cmd *cobra.Command, args []string) error {
@@ -434,6 +446,17 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 	nextCmd := command("session-next", "session.next", "Show the next action", next)
 	nextCmd.Flags().StringVar(&next.SessionID, "session-id", "", "Session UUID")
 	nextCmd.PreRunE = func(cmd *cobra.Command, args []string) error { return validateSessionID(next.SessionID) }
+	verify := &Operation{}
+	verifyCmd := command("session-verify", "session.verify", "Save an agent's session check report", verify)
+	verifyCmd.Use = "session-verify <report>"
+	verifyCmd.Args = oneArgument
+	verifyCmd.Flags().StringVar(&verify.SessionID, "session-id", "", "Session UUID")
+	verifyCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if err := validateSessionID(verify.SessionID); err != nil {
+			return err
+		}
+		return verify.readCheck(args[0])
+	}
 	status := &Operation{}
 	show := command("session-status", "session.status", "Show session status", status)
 	show.Flags().StringVar(&status.SessionID, "session-id", "", "Session UUID")
@@ -509,6 +532,19 @@ func validateSessionID(id string) error {
 	if _, err := uuid.Parse(id); err != nil {
 		return fmt.Errorf("--session-id must be a UUID")
 	}
+	return nil
+}
+
+func (op *Operation) readCheck(value string) error {
+	if value == "-" {
+		op.Stdin = true
+		return nil
+	}
+	report, err := rpc.ParseCheck([]byte(value))
+	if err != nil {
+		return fmt.Errorf("invalid check report")
+	}
+	op.Check = report
 	return nil
 }
 

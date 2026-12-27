@@ -66,6 +66,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `session-start` | `session.start` | `project_id`, `issue`, `branch`, `working_tree` |
 | `session-status` | `session.status` | `session_id` |
 | `session-next` | `session.next` | `session_id` |
+| `session-verify` | `session.verify` | `session_id`, `report` |
 | `task-list` | `task.list` | `session_id` |
 | `task-show` | `task.show` | `session_id`, positive integer `task_id` |
 | `plan-import` | `plan.import` | `session_id`, `markdown` |
@@ -77,6 +78,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `task-block` | `task.block` | `session_id`, integer `task_id`, `reason`, optional `actor` and `if_version` |
 | `task-unblock` | `task.unblock` | `session_id`, integer `task_id`, optional `actor` and `if_version` |
 | `task-handoff` | `task.handoff` | `session_id`, integer `task_id`, `report`, optional `if_version` |
+| `task-check` | `task.check` | `session_id`, integer `task_id`, `report`, optional `if_version` |
 | `session-history` | `session.history` | `session_id`, optional integer `task_id` and boolean `commands` |
 | `step-start` | `step.start` | `session_id`, `name`, optional integer `task_id` |
 | `step-finish` | `step.finish` | `session_id`, integer `step_id`, `outcome` |
@@ -122,7 +124,7 @@ The next request needs only the new session ID to locate the work.
 }
 ```
 
-The current build supports lifecycle, session, plan, task progress, history and step methods. The table also includes planned methods. Requests and responses allow up to 8 MiB per encoded body, including the envelope. The server checks the encoded mutation result, echoed ID and newline before commit. Oversized bodies return HTTP 413. Only successful `session.status` replies allow an extra 49 bytes for `last_activity_at` and up to 8192 encoded bytes for the `workflow` member, including its comma and key. The server and client check the metadata and workflow allowances separately. Session creation checks the expanded status against that limit. The discovery record retains its separate 4 KiB limit.
+The current build supports lifecycle, session, plan, task progress, check reports, history and step methods. The table also includes planned methods. Requests and responses allow up to 8 MiB per encoded body, including the envelope. The server checks the encoded mutation result, echoed ID and newline before commit. Oversized bodies return HTTP 413. Only successful `session.status` replies allow an extra 49 bytes for `last_activity_at` and up to 8192 encoded bytes for the `workflow` member, including its comma and key. The server and client check the metadata and workflow allowances separately. Session creation checks the expanded status against that limit. The discovery record retains its separate 4 KiB limit.
 
 Use the standard JSON-RPC errors for malformed requests and invalid parameters. Reject invalid parameters with -32602 and an unknown session with -32001. Keep transport failures distinguishable from server rejections. Never automatically retry a mutation after losing its response.
 
@@ -179,7 +181,7 @@ A `task.start` transaction checks the latest revision's approval, membership in 
 
 The server reads the task version in the same snapshot as its details. The latest event ID for that task or a plan import or decision in that session supplies the version. Each task write checks optional `if_version` inside the immediate transaction. A mismatch returns -32018. A pause, manual block or unmet prerequisite prevents a claim and returns -32019. A duplicate manual block returns -32020 and an absent manual block returns -32021. Conflicts include a canonical task reload command.
 
-The server checks the resulting task details against the encoded limit with a CLI UUID before committing claims, blocks or handoffs. It reserves space for the longest approval and a 19-digit event ID. Oversized details return -32022. A block creates a `task-blocked` event carrying its reason. Clearing it records `task-unblocked`. A `task-handoff` event identifies the exact report through its handoff ID. Each event supplies the resulting version.
+The server checks the resulting task details against the encoded limit with a CLI UUID before committing claims, blocks, handoffs or task check reports. It reserves space for the longest approval and a 19-digit event ID. Oversized details return -32022. A block creates a `task-blocked` event carrying its reason. Clearing it records `task-unblocked`. A `task-handoff` event identifies the exact report through its handoff ID. Each event supplies the resulting version.
 
 The server validates named parameters and resolves the canonical session UUID. A task step requires an existing open task in that session. The server derives task scope from the stored step on finish. A conditional update closes only an open step. Both operations reject finished sessions.
 
@@ -187,9 +189,17 @@ An immediate SQLite transaction serializes competing writes. Each successful tra
 
 Step errors use -32002 for a missing task, -32003 for a missing step, -32004 for an already finished step and -32005 for a closed scope. IDs outside the selected session report missing. Storage failures use -32603. See [steps and notes](WORKFLOW.md#steps-and-notes) for the result fields.
 
+## Agent check reports
+
+Schema 12 links each report to one `task-check` or `session-verify` event. The server stores the full [report](WORKFLOW.md#report-input) with the original name and a whitespace-normalized key. An index over session, revision, task, key and descending event ID supports latest-result reads. A null task ID selects the session scope. Report times describe the check. The event records the server time.
+
+In one immediate transaction the server checks the current revision, open scope and optional task version. It saves the report, any finished step and the event, advances activity and finalizes the invocation. Invalidation requires the latest result in the same scope to be a pass or failure. Missing results and repeated invalidations return -32602. A revision mismatch returns -32015. A task report's event ID supplies its new version. Only a committed change triggers a dashboard refresh.
+
+Status and next evaluate all applicable session results before shortening the status response. Task details include only that task's latest results. The dashboard reads both scopes and the timeline in one snapshot. History supplies full metadata and returns an explicit size error if the entire response cannot fit.
+
 ## Command tracking
 
-The current build stores successful `session-start`, `plan-import`, `plan-approve`, `plan-reject`, `step-start` and `step-finish` invocations with their linked events. The authenticated dispatcher tracks every attributable attempt on `task-start`, `task-block`, `task-unblock`, `task-handoff`, `session-history`, `session-status`, `session-next`, `task-list` and `task-show`. It records the running row before execution and finalizes successful writes in the workflow transaction. Oversized replies, including errors whose echoed ID pushes the envelope over the limit, count as failures with no response byte measurement. [WIP-22](tasks/WIP-22-command-tracking.md) covers the remaining rules below.
+The current build stores successful `session-start`, `plan-import`, `plan-approve`, `plan-reject`, `step-start` and `step-finish` invocations with their linked events. The authenticated dispatcher tracks every attributable attempt on `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check`, `session-verify`, `session-history`, `session-status`, `session-next`, `task-list` and `task-show`. It records the running row before execution and finalizes successful writes in the workflow transaction. Oversized replies, including errors whose echoed ID pushes the envelope over the limit, count as failures with no response byte measurement. [WIP-22](tasks/WIP-22-command-tracking.md) covers the remaining rules below.
 
 The dashboard and `session.history` share the event and invocation queries. Plain history reads workflow events in event ID order. With `commands=true`, the invocation query filters both rows and totals to IDs strictly below the lookup's own invocation ID. The lookup is retrospective and appears in later logs. Calls after finish and retrospective calls count once in the separate totals.
 

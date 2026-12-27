@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,6 +24,7 @@ type SessionMethods struct {
 	StartTask   TaskStarter
 	BlockTask   TaskWriter
 	HandoffTask TaskWriter
+	RecordCheck CheckWriter
 	UnblockTask TaskWriter
 	RejectPlan  PlanDecider
 	ApprovePlan PlanDecider
@@ -38,14 +40,16 @@ type SessionMethods struct {
 var ErrSessionNotFound = errors.New("session not found")
 
 type Workflow struct {
-	Revision      *int64            `json:"revision"`
-	Approval      *string           `json:"approval"`
-	Stage         string            `json:"stage"`
-	Completed     int               `json:"completed"`
-	Total         int               `json:"total"`
-	Blocked       int               `json:"blocked"`
-	Reason        string            `json:"reason"`
-	LatestReports []json.RawMessage `json:"latest_reports"`
+	Revision       *int64         `json:"revision"`
+	Approval       *string        `json:"approval"`
+	Stage          string         `json:"stage"`
+	Completed      int            `json:"completed"`
+	Total          int            `json:"total"`
+	Blocked        int            `json:"blocked"`
+	Reason         string         `json:"reason"`
+	LatestReports  []CheckSummary `json:"latest_reports"`
+	OmittedReports int            `json:"omitted_reports,omitempty"`
+	ReportsHint    string         `json:"reports_hint,omitempty"`
 }
 
 type SessionStatus struct {
@@ -158,13 +162,50 @@ func statusSizeFits(size int, result json.RawMessage) bool {
 	return workflow != nil && memberSize <= workflowAllowance && size-memberSize <= maxStatusBytes
 }
 
+// Fit whole summaries in event order, accounting for JSON escaping and the
+// optional omission count. The recommendation already includes every report.
+func (w *Workflow) FitReports(reports []CheckSummary) error {
+	w.LatestReports = []CheckSummary{}
+	w.OmittedReports = 0
+	w.ReportsHint = ""
+	base, err := json.Marshal(w)
+	if err != nil {
+		return err
+	}
+	size := len(`,"workflow":`) + len(base)
+	for i, report := range reports {
+		raw, err := json.Marshal(report)
+		if err != nil {
+			return err
+		}
+		size += len(raw)
+		if i > 0 {
+			size++
+		}
+		remaining := len(reports) - i - 1
+		total := size
+		if remaining > 0 {
+			total += len(`,"reports_hint":"session-history"`) + len(`,"omitted_reports":`) + len(strconv.Itoa(remaining))
+		}
+		if total > workflowAllowance {
+			break
+		}
+		w.LatestReports = append(w.LatestReports, report)
+	}
+	w.OmittedReports = len(reports) - len(w.LatestReports)
+	if w.OmittedReports > 0 {
+		w.ReportsHint = "session-history"
+	}
+	return nil
+}
+
 func statusWorkflowValid(raw json.RawMessage) bool {
 	var w Workflow
 	fields := object(raw)
-	if len(fields) != 8 || !requiredValues(fields, "completed", "total", "blocked") || fields["revision"] == nil || fields["approval"] == nil || jsonv2.Unmarshal(raw, &w, jsonv2.RejectUnknownMembers(true)) != nil {
+	if len(fields) != 8 && (len(fields) != 10 || fields["omitted_reports"] == nil || fields["reports_hint"] == nil) || !requiredValues(fields, "completed", "total", "blocked") || fields["revision"] == nil || fields["approval"] == nil || jsonv2.Unmarshal(raw, &w, jsonv2.RejectUnknownMembers(true)) != nil {
 		return false
 	}
-	if w.LatestReports == nil || len(w.LatestReports) > 0 || w.Reason == "" || w.Completed < 0 || w.Blocked < 0 || w.Completed > w.Total || w.Blocked > w.Total-w.Completed {
+	if w.LatestReports == nil || !validSummaries(w.LatestReports) || fields["omitted_reports"] != nil && (w.OmittedReports <= 0 || w.ReportsHint != "session-history") || w.Revision == nil && (len(w.LatestReports) > 0 || w.OmittedReports != 0) || w.Reason == "" || w.Completed < 0 || w.Blocked < 0 || w.Completed > w.Total || w.Blocked > w.Total-w.Completed {
 		return false
 	}
 	return validDecision(w.Revision, w.Approval, w.Stage, w.Total, w.Completed)
