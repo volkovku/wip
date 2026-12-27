@@ -14,6 +14,8 @@ import (
 )
 
 type SessionMethods struct {
+	EditPlan PlanEditor
+	ListPlan PlanLister
 	// Committed reports the session ID after a successful workflow write.
 	Committed    func(string)
 	History      HistoryReader

@@ -1,0 +1,107 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+)
+
+func registerEditor(command func(string, string, string, *Operation) *cobra.Command, validateFlags func(*cobra.Command) error, target **cobra.Command) {
+	register := func(name, description, usage string) *cobra.Command {
+		op := &Operation{}
+		cmd := command(name, strings.Replace(name, "-", ".", 1), description, op)
+		cmd.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
+		count := len(strings.Fields(usage))
+		if count > 0 {
+			cmd.Use += " " + usage
+		}
+		cmd.Args = func(cmd *cobra.Command, args []string) error {
+			if err := validateFlags(cmd); err != nil {
+				return err
+			}
+			help, _ := cmd.Flags().GetBool("help")
+			if len(args) > count || len(args) != count && !help && cmd != *target {
+				return fmt.Errorf("expected %d positional arguments", count)
+			}
+			return nil
+		}
+		cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+			if err := validateSessionID(op.SessionID); err != nil {
+				return err
+			}
+			p := &op.Edit
+			p.SessionID = op.SessionID
+			if strings.HasSuffix(usage, "<text>") {
+				p.Text = &args[len(args)-1]
+			}
+			if cmd.Flags().Changed("task-id") {
+				raw, _ := cmd.Flags().GetString("task-id")
+				id, err := positiveID(raw)
+				if err != nil {
+					return err
+				}
+				p.TaskID = id
+			}
+			if strings.HasPrefix(usage, "<task_id>") || strings.HasPrefix(usage, "<id>") {
+				id, err := positiveID(args[0])
+				if err != nil {
+					return fmt.Errorf("task ID must be a positive decimal integer")
+				}
+				if strings.HasPrefix(usage, "<id>") {
+					if strings.HasPrefix(name, "criterion-") {
+						p.CriterionID = id
+					} else {
+						p.RequirementID = id
+					}
+				} else {
+					p.TaskID = id
+				}
+			}
+			if cmd.Flags().Changed("summary") {
+				value, _ := cmd.Flags().GetString("summary")
+				p.Summary = &value
+			}
+			if cmd.Flags().Changed("details") {
+				value, _ := cmd.Flags().GetString("details")
+				p.Details = &value
+			}
+			if cmd.Flags().Changed("requires") {
+				raw, _ := cmd.Flags().GetString("requires")
+				requires, err := positiveID(raw)
+				if err != nil {
+					return fmt.Errorf("requires must be a positive decimal integer")
+				}
+				p.Requires = requires
+			}
+			if cmd.Flags().Changed("position") {
+				raw, _ := cmd.Flags().GetString("position")
+				position, err := positiveID(raw)
+				if err != nil {
+					return fmt.Errorf("position must be a positive decimal integer")
+				}
+				p.Position = position
+			}
+			return p.Validate(op.Method)
+		}
+		return cmd
+	}
+	for _, cmd := range []*cobra.Command{register("task-add", "Append a task to the plan", ""), register("task-edit", "Change a task summary or details", "<task_id>")} {
+		cmd.Flags().String("summary", "", "Task summary")
+		cmd.Flags().String("details", "", "Task details")
+	}
+	register("criterion-add", "Add a task criterion", "<task_id> <text>")
+	register("criterion-list", "List task criteria", "<task_id>")
+	register("criterion-edit", "Replace a criterion", "<id> <text>")
+	register("criterion-delete", "Delete a criterion", "<id>")
+	register("requirement-add", "Add a requirement", "<text>").Flags().String("task-id", "", "Restrict to a task")
+	register("requirement-list", "List requirements", "").Flags().String("task-id", "", "Include shared and task requirements")
+	register("requirement-edit", "Replace a requirement", "<id> <text>")
+	register("requirement-delete", "Delete a requirement", "<id>")
+	register("dependency-list", "List direct prerequisites", "<task_id>")
+	register("dependency-add", "Add a prerequisite", "<task_id>").Flags().String("requires", "", "Prerequisite task ID")
+	register("dependency-remove", "Remove a prerequisite", "<task_id>").Flags().String("requires", "", "Prerequisite task ID")
+	register("task-delete", "Remove an inactive task", "<task_id>")
+	move := register("task-move", "Change a task's position", "<task_id>")
+	move.Flags().String("position", "", "One-based plan position")
+}

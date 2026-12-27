@@ -22,11 +22,11 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
   - `step-start`, `step-finish`
 - [x] [WIP-06 — Store revisioned plans](tasks/WIP-06-plan-revisions.md)
   - `plan-import`, `plan-export`, `plan-preview`
-- [ ] [WIP-17 — Edit individual tasks and their order](tasks/WIP-17-task-editing.md)
+- [x] [WIP-17 — Edit individual tasks and their order](tasks/WIP-17-task-editing.md)
   - `task-add`, `task-edit`, `task-delete`, `task-move`
-- [ ] [WIP-18 — Manage task dependencies](tasks/WIP-18-task-dependencies.md)
+- [x] [WIP-18 — Manage task dependencies](tasks/WIP-18-task-dependencies.md)
   - `dependency-add`, `dependency-remove`, `dependency-list`
-- [ ] [WIP-19 — Manage requirements and acceptance criteria](tasks/WIP-19-requirements-and-criteria.md)
+- [x] [WIP-19 — Manage requirements and acceptance criteria](tasks/WIP-19-requirements-and-criteria.md)
   - `requirement-add`, `requirement-edit`, `requirement-delete`, `requirement-list`
   - `criterion-add`, `criterion-edit`, `criterion-delete`, `criterion-list`
 - [x] [WIP-07 — Bind approval to the plan](tasks/WIP-07-plan-approval.md)

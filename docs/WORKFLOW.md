@@ -251,7 +251,9 @@ The actor defaults to `owner`. Actor names identify the caller's reported attrib
 | `dependency-remove 3 --requires 2` | `dependency.remove` | Remove that prerequisite |
 | `dependency-list 3` | `dependency.list` | List direct prerequisites and their current states |
 
-Reject cycles, self-dependencies and references to missing tasks. Remove dependencies involving a task before deleting it. A task becomes eligible only when all prerequisites are complete and any manual block has been cleared.
+Use `--session-id` on every command. With no existing plan, `task-add` takes the goal from the issue and creates revision 1. Later tasks append to the current plan. A summary is one nonblank line. Omit a field to preserve it or use `--details=` to clear details. Task positions start at 1. Removing the last task leaves an empty pending revision. Its export has a `<!-- wip: no tasks -->` marker for re-import into an existing plan. The next task gets a new ID above every previous task ID.
+
+Remove dependencies involving a task before deleting it. Reject cycles, self-dependencies, duplicates and references to missing tasks. A task becomes eligible only when all prerequisites are complete and any manual block has been cleared. Individual edits carry dependencies forward. Markdown imports replace the plan and start with no dependency edges. `dependency-list` shows direct prerequisites by ascending task ID and includes their current status. Its JSON result contains `prerequisites` with `task_id` and `status` for each entry.
 
 ### Requirements and criteria
 
@@ -266,7 +268,11 @@ Reject cycles, self-dependencies and references to missing tasks. Remove depende
 | `criterion-delete <id>` | `criterion.delete` | Remove a criterion from the current plan |
 | `criterion-list 3` | `criterion.list` | List task 3's acceptance criteria |
 
-Requirement and criterion IDs are stable within the session. A change to task definitions, order, dependencies, requirements or criteria creates a new plan revision. `plan-preview`, `plan-export` and `task-show` read that same revision.
+Requirement and criterion IDs are stable within the session. New IDs exceed previous IDs of the same kind, including deleted entries. With no task filter, `requirement-list` returns the shared requirements followed by local requirements in plan order. A task filter keeps shared and matching local requirements. The `requirements` and `criteria` arrays contain `id`, `text` and `task_id` for local entries. Shared entries omit `task_id`. Lists preserve approval and create no workflow events.
+
+Each successful edit creates one pending revision and one history event. The previous revision and its reports remain available. Review the new plan with `plan-preview` or `plan-export` and approve it before continuing implementation. The editor accepts up to 1 MiB per text field and rejects changes that would alter the structure of the exported Markdown or exceed the view size limit.
+
+Creation prints the new ID. Other edits print the revision and `pending`. With `--json`, edits and lists return `session_id`, `project_id`, `revision` and `approval`. Edits include the affected `task_id`, `requirement_id` or `criterion_id` and the prerequisite ID as `requires` for dependency changes. RPC parameters use the same names as the CLI flags with underscores in place of hyphens. Positional IDs use the corresponding ID field and positional text uses `text`.
 
 ### Task progress
 
@@ -283,7 +289,7 @@ Requirement and criterion IDs are stable within the session. A change to task de
 
 Use `wip task-start 3 --session-id "$session_id" --actor worker` to claim an open task in the approved current revision. The actor defaults to `agent`. Only one worker can hold the claim at a time. The command prints the new implementation step ID and supports the same JSON fields as `step-start`.
 
-Use `--if-version N` with `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check` or `task-done` to require the version displayed by `task-show`. The server compares the latest event ID for this task or a plan import or decision in this session. A change to another task or a read leaves the version stable. On conflict, reload the task with the suggested command before deciding whether to retry.
+Use `--if-version N` with `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check` or `task-done` to require the version displayed by `task-show`. The server compares the latest event ID for this task or a plan import, edit or decision in this session. A change to another task or a read leaves the version stable. On conflict, reload the task with the suggested command before deciding whether to retry.
 
 A manual block holds open or active work. A block or an unmet prerequisite prevents starting or completing the task. Unblocking clears the manual reason and preserves any prerequisites and live claim. Use `--actor` to attribute either operation, defaulting to `agent`. The reason follows the same text rules as plan rejection. A pause prevents claims and completion. During a pause or pending approval, workers can still block, unblock and hand off current open tasks.
 

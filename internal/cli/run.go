@@ -14,6 +14,7 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
+	Edit        rpc.PlanEdit
 	Commands    bool
 	Stdin       bool
 	Report      *rpc.Handoff
@@ -90,7 +91,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 			if strings.HasPrefix(args[i], "-test.") {
 				return fmt.Errorf("unknown flag %q", args[i])
 			}
-			if step || strings.HasPrefix(cmd.Name(), "password-") || cmd.Name() == "session-history" || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "session-verify" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || strings.HasPrefix(cmd.Name(), "task-") || strings.HasPrefix(cmd.Name(), "plan-") {
+			if step || strings.HasPrefix(cmd.Name(), "password-") || cmd.Name() == "session-history" || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "session-verify" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || strings.HasPrefix(cmd.Name(), "task-") || strings.HasPrefix(cmd.Name(), "criterion-") || strings.HasPrefix(cmd.Name(), "requirement-") || strings.HasPrefix(cmd.Name(), "dependency-") || strings.HasPrefix(cmd.Name(), "plan-") {
 				name, _, _ := strings.Cut(args[i], "=")
 				if strings.HasPrefix(cmd.Name(), "password-") && strings.HasPrefix(name, "-hh") {
 					return fmt.Errorf("specify each flag only once")
@@ -109,7 +110,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 				continue
 			}
 			if flag := cmd.Flags().Lookup(strings.TrimPrefix(args[i], "--")); flag != nil && flag.NoOptDefVal == "" {
-				if (args[i] == "--actor" || args[i] == "--reason") && i+1 < len(args) && strings.HasPrefix(args[i+1], "--") {
+				if (args[i] == "--actor" || args[i] == "--reason" || args[i] == "--summary" || args[i] == "--details" || args[i] == "--position" || args[i] == "--requires" || args[i] == "--task-id") && i+1 < len(args) && strings.HasPrefix(args[i+1], "--") {
 					return fmt.Errorf("provide a value for %s or use %s=<text> for values starting with --", args[i], args[i])
 				}
 				i++
@@ -171,6 +172,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		root.AddCommand(cmd)
 		return cmd
 	}
+	registerEditor(command, validateFlags, &target)
 	command("password-status", "", "Show saved dashboard protection", &Operation{})
 	command("password-clear", "", "Disable dashboard protection", &Operation{})
 	set := &Operation{}

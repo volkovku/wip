@@ -150,6 +150,10 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 	case "task-check", "session-verify":
 		report, err := ParseCheck(fields["check_report"])
 		return err == nil && (report.CriterionID == 0 || event.TaskID != nil) && (event.TaskID != nil) == (event.Kind == "task-check") && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter && event.CheckReport.StartedAt == report.StartedAt && event.CheckReport.FinishedAt == report.FinishedAt && (event.StepID == nil) == (report.Outcome == "invalidated")
+	case "requirement-added", "requirement-edited", "requirement-deleted":
+		return event.Revision != nil && event.StepID == nil && event.Actor == ""
+	case "criterion-added", "criterion-edited", "criterion-deleted", "dependency-removed", "dependency-added", "task-deleted", "task-moved", "task-edited", "task-added":
+		return event.TaskID != nil && event.Revision != nil && event.StepID == nil && event.Actor == ""
 	case "session-started":
 		return event.TaskID == nil && event.StepID == nil && event.Revision == nil && event.Actor == ""
 	case "plan-imported", "plan-approved", "plan-rejected":

@@ -31,8 +31,14 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	reply.ID = id
 	params, valid := objectMembers(fields["params"])
 	var invocation Invocation
+	if isPlanEdit(method) {
+		invocation, reply.Error = beginQuery(ctx, sessions.TrackQuery, method, params, started)
+		if reply.Error != nil {
+			return reply, false, http.StatusOK
+		}
+	}
 	switch method {
-	case "session.history", "session.status", "session.next", "task.list", "task.show", "task.start", "task.block", "task.done", "task.unblock", "task.handoff", "task.check", "session.verify":
+	case "criterion.list", "requirement.list", "dependency.list", "session.history", "session.status", "session.next", "task.list", "task.show", "task.start", "task.block", "task.done", "task.unblock", "task.handoff", "task.check", "session.verify":
 		invocation, reply.Error = beginQuery(ctx, sessions.TrackQuery, method, params, started)
 		if reply.Error != nil {
 			return reply, false, http.StatusOK
@@ -58,6 +64,36 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 			return reply, true, http.StatusOK
 		}
 		reply.Result = serverState(endpoint)
+	case "task.edit":
+		reply.Result, reply.Error = taskEdit(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "task.move":
+		reply.Result, reply.Error = taskMove(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "task.delete":
+		reply.Result, reply.Error = taskDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "dependency.add":
+		reply.Result, reply.Error = dependencyAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "dependency.list":
+		reply.Result, reply.Error = dependencyList(ctx, params, sessions.ListPlan)
+	case "dependency.remove":
+		reply.Result, reply.Error = dependencyRemove(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "requirement.add":
+		reply.Result, reply.Error = requirementAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "requirement.edit":
+		reply.Result, reply.Error = requirementEdit(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "requirement.delete":
+		reply.Result, reply.Error = requirementDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "requirement.list":
+		reply.Result, reply.Error = requirementList(ctx, params, sessions.ListPlan)
+	case "criterion.add":
+		reply.Result, reply.Error = criterionAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "criterion.edit":
+		reply.Result, reply.Error = criterionEdit(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "criterion.delete":
+		reply.Result, reply.Error = criterionDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "criterion.list":
+		reply.Result, reply.Error = criterionList(ctx, params, sessions.ListPlan)
+	case "task.add":
+		reply.Result, reply.Error = taskAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "task.list":
 		reply.Result, reply.Error = taskList(ctx, params, sessions)
 	case "task.show":
@@ -104,7 +140,7 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	}
 	if reply.Result != nil && sessions.Committed != nil {
 		switch method {
-		case "session.start", "step.start", "step.finish", "task.start", "task.block", "task.done", "task.unblock", "task.handoff", "task.check", "session.verify", "plan.import", "plan.approve", "plan.reject":
+		case "criterion.add", "criterion.edit", "criterion.delete", "requirement.add", "requirement.edit", "requirement.delete", "dependency.remove", "dependency.add", "task.delete", "task.edit", "task.move", "task.add", "session.start", "step.start", "step.finish", "task.start", "task.block", "task.done", "task.unblock", "task.handoff", "task.check", "session.verify", "plan.import", "plan.approve", "plan.reject":
 			// The committed result contains the canonical ID, including on creation.
 			var session StartResult
 			if json.Unmarshal(reply.Result, &session) == nil {
@@ -112,7 +148,7 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 			}
 		}
 	}
-	if invocation.Finish != nil && (reply.Result == nil || method != "task.start" && method != "task.done" && method != "task.block" && method != "task.unblock" && method != "task.handoff" && method != "task.check" && method != "session.verify") {
+	if invocation.Finish != nil && (reply.Result == nil || !isPlanEdit(method) && method != "task.start" && method != "task.done" && method != "task.block" && method != "task.unblock" && method != "task.handoff" && method != "task.check" && method != "session.verify") {
 		size := len(reply.Result)
 		rejection := reply.Error
 		if rejection == nil && reply.Result == nil {

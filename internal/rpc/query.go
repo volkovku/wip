@@ -35,7 +35,7 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	}
 	var task *int64
 	var actor *string
-	if strings.HasPrefix(method, "task.") || method == "session.history" {
+	if strings.HasPrefix(method, "task.") || strings.HasPrefix(method, "criterion.") || strings.HasPrefix(method, "requirement.") || strings.HasPrefix(method, "dependency.") || method == "session.history" {
 		task = queryTaskID(fields)
 	}
 	if method == "task.start" || method == "task.done" || method == "task.block" || method == "task.unblock" {
@@ -85,7 +85,7 @@ func validDecision(revision *int64, approval *string, action string, total, comp
 	if revision == nil {
 		return approval == nil && total == 0 && completed == 0 && (action == "import" || action == "finished" || action == "session-resume")
 	}
-	if *revision <= 0 || approval == nil || total <= 0 {
+	if *revision <= 0 || approval == nil || total < 0 {
 		return false
 	}
 	switch action {
