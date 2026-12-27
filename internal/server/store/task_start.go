@@ -65,11 +65,11 @@ func (w workflow) checkEligibility(state taskState) error {
 	if w.view.Approval != "approved" {
 		return rpc.ErrApprovalRequired
 	}
-	if !state.eligible() {
-		return rpc.ErrTaskBlocked
-	}
 	if task := w.earlierReview; task != nil {
 		return fmt.Errorf("%w. Pending review #%d for task #%d", rpc.ErrTaskBlocked, task.review.EventID, task.TaskID)
+	}
+	if !state.eligible() {
+		return rpc.ErrTaskBlocked
 	}
 	return nil
 }
