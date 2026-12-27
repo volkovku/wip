@@ -29,8 +29,8 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
 - [ ] [WIP-19 — Manage requirements and acceptance criteria](tasks/WIP-19-requirements-and-criteria.md)
   - `requirement-add`, `requirement-edit`, `requirement-delete`, `requirement-list`
   - `criterion-add`, `criterion-edit`, `criterion-delete`, `criterion-list`
-- [ ] [WIP-07 — Bind approval to the plan](tasks/WIP-07-plan-approval.md)
-  - `plan-approve`, `plan-reject`
+- [x] [WIP-07 — Bind approval to the plan](tasks/WIP-07-plan-approval.md)
+  - `plan-approve`, `plan-reject` and the initial `task-start` claim with an implementation step
 - [ ] [WIP-08 — Implement agent queries](tasks/WIP-08-agent-queries.md)
   - `task-list`, `task-show`, `session-next`
 - [ ] [WIP-09 — Show progress in a local browser](tasks/WIP-09-web-dashboard.md)
@@ -38,7 +38,7 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
 ## 3. Finish work with evidence
 
 - [ ] [WIP-10 — Claim, hand off and resume tasks](tasks/WIP-10-task-handoff.md)
-  - `task-start`, `task-block`, `task-unblock`, `task-handoff`, `session-history`
+  - Extend `task-start` from WIP-07 and add `task-block`, `task-unblock`, `task-handoff`, `session-history`
 - [ ] [WIP-20 — Pause and resume a session](tasks/WIP-20-session-pause.md)
   - `session-pause`, `session-resume`
 - [ ] [WIP-21 — Record comments and decisions](tasks/WIP-21-comments-and-decisions.md)

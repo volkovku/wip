@@ -86,6 +86,35 @@ func TestPlanBoundaries(t *testing.T) {
 			}
 		}
 	}
+	for method, key := range map[string]string{"plan.approve": "revision", "plan.reject": "revision", "task.start": "task_id"} {
+		base := selector + `,"` + key + `":1`
+		if method == "plan.reject" {
+			base += `,"reason":"ok"`
+		}
+		for _, raw := range []string{`null`, `"1"`, "0", "-1", "1.5", "9223372036854775808", "1,\"" + key + "\":1"} {
+			if got := sendStep(handler, method, strings.Replace(base, `":1`, `":`+raw, 1)+"}").Body.String(); !hasErrorCode(got, rpc.CodeInvalidParams) {
+				t.Fatal(got)
+			}
+		}
+		for _, extra := range []string{`,"actor":null`, `,"actor":""`, `,"actor":" \t"`, `,"actor":"\ud800"`, `,"actor":"\u001b"`, `,"actor":"x","actor":"y"`, `,"unknown":1`, `,"reason":"extra"`} {
+			if got := sendStep(handler, method, base+extra+"}").Body.String(); !hasErrorCode(got, rpc.CodeInvalidParams) {
+				t.Fatal(got)
+			}
+		}
+		for _, bad := range []string{`{}`, selector + "}", strings.Replace(base, stepSession, "invalid", 1) + "}", selector + `,"session_id":"` + stepSession + `","` + key + `":1}`} {
+			if got := sendStep(handler, method, bad).Body.String(); !hasErrorCode(got, rpc.CodeInvalidParams) {
+				t.Fatal(got)
+			}
+		}
+		if got := sendStep(handler, method, strings.Replace(base, stepSession, "00000000-0000-0000-0000-000000000001", 1)+"}").Body.String(); !hasErrorCode(got, rpc.CodeSessionNotFound) {
+			t.Fatal(got)
+		}
+	}
+	for _, reason := range []string{`null`, `""`, `" \t\r\n"`, `"\ud800"`, `"\u0000"`, `"\r"`, `"\u202e"`, "3"} {
+		if got := sendStep(handler, "plan.reject", selector+`,"revision":1,"reason":`+reason+"}").Body.String(); !hasErrorCode(got, rpc.CodeInvalidParams) {
+			t.Fatal(got)
+		}
+	}
 	const limit = 8 << 20
 	req := signed(strings.Repeat(" ", limit+1))
 	req.ContentLength = -1
@@ -168,9 +197,9 @@ func TestPlanTransactions(t *testing.T) {
 
 func TestPlanClient(t *testing.T) {
 	const base = `{"session_id":"` + stepSession + `","project_id":"ader","revision":1,"approval":"pending"`
-	for method, suffix := range map[string]string{"plan.import": "", "plan.export": `,"markdown":"# Goal"`, "plan.preview": `,"html":"<!doctype html>"`} {
+	for method, suffix := range map[string]string{"plan.import": "", "plan.approve": "", "plan.reject": "", "plan.export": `,"markdown":"# Goal"`, "plan.preview": `,"html":"<!doctype html>"`} {
 		valid := base + suffix + "}"
-		for i, result := range []string{valid, "", strings.Replace(valid, "pending", "approved", 1), strings.Replace(valid, "ader", " ", 1), strings.Replace(valid, "revision\":1", "revision\":0", 1), strings.Replace(valid, "revision\":1", "revision\":1.2", 1), strings.Replace(valid, "revision\":1", "revision\":1,\"revision\":1", 1), strings.Replace(valid, stepSession, "other", 1), base + suffix + `,"extra":true}`, valid + strings.Repeat(" ", 8<<20)} {
+		for i, result := range []string{valid, "", strings.Replace(valid, "pending", "approved", 1), strings.Replace(valid, "pending", "rejected", 1), strings.Replace(valid, "pending", "unknown", 1), strings.Replace(valid, "revision\":1", "revision\":2", 1), strings.Replace(valid, "ader", " ", 1), strings.Replace(valid, "revision\":1", "revision\":0", 1), strings.Replace(valid, "revision\":1", "revision\":1.2", 1), strings.Replace(valid, "revision\":1", "revision\":1,\"revision\":1", 1), strings.Replace(valid, stepSession, "other", 1), base + suffix + `,"extra":true}`, valid + strings.Repeat(" ", 8<<20)} {
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
@@ -198,16 +227,23 @@ func TestPlanClient(t *testing.T) {
 				io.WriteString(w, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":`+result+`}`)
 			}))
 			var err error
+			revision := int64(1)
 			switch method {
+			case "plan.reject":
+				_, err = rpc.RejectPlan(t.Context(), server.URL+"/rpc", credential, rpc.PlanDecisionParams{SessionID: stepSession, Revision: revision, Reason: "Changes"})
+			case "plan.approve":
+				_, err = rpc.ApprovePlan(t.Context(), server.URL+"/rpc", credential, rpc.PlanDecisionParams{SessionID: stepSession, Revision: revision})
 			case "plan.import":
 				_, err = rpc.ImportPlan(t.Context(), server.URL+"/rpc", credential, rpc.PlanImportParams{SessionID: stepSession, Markdown: "# Goal\n## Task 1 First"})
 			case "plan.export":
-				_, err = rpc.ExportPlan(t.Context(), server.URL+"/rpc", credential, rpc.PlanSelector{SessionID: stepSession})
+				_, err = rpc.ExportPlan(t.Context(), server.URL+"/rpc", credential, rpc.PlanSelector{SessionID: stepSession, Revision: &revision})
 			case "plan.preview":
-				_, err = rpc.PreviewPlan(t.Context(), server.URL+"/rpc", credential, rpc.PlanSelector{SessionID: stepSession})
+				_, err = rpc.PreviewPlan(t.Context(), server.URL+"/rpc", credential, rpc.PlanSelector{SessionID: stepSession, Revision: &revision})
 			}
 			server.Close()
-			if calls.Load() != 1 || i == 0 && err != nil || i == 1 && err == nil || i > 1 && !errors.Is(err, rpc.ErrProtocol) {
+			view := method == "plan.export" || method == "plan.preview"
+			validReply := view && (i == 0 || i == 2 || i == 3) || method == "plan.import" && (i == 0 || i == 5) || method == "plan.approve" && i == 2 || method == "plan.reject" && i == 3
+			if calls.Load() != 1 || validReply && err != nil || i == 1 && err == nil || !validReply && i != 1 && !errors.Is(err, rpc.ErrProtocol) {
 				t.Errorf("%s reply %d: calls %d, error %v", method, i, calls.Load(), err)
 			}
 		}

@@ -35,7 +35,7 @@ func stepServer(t *testing.T, now func() time.Time) (http.Handler, *sql.DB) {
  INSERT INTO tasks VALUES (?,3,'open')`, stepSession, stepSession); err != nil {
 		t.Fatal(err)
 	}
-	methods := rpc.SessionMethods{Now: now, ImportPlan: store.ImportPlan(db, now), ReadPlan: store.ReadPlan(db), StartStep: store.StartStep(db, now), FinishStep: store.FinishStep(db, now), Status: store.SessionStatus(db)}
+	methods := rpc.SessionMethods{Now: now, StartTask: store.StartTask(db, now), ApprovePlan: store.ApprovePlan(db, now), RejectPlan: store.RejectPlan(db, now), ImportPlan: store.ImportPlan(db, now), ReadPlan: store.ReadPlan(db), StartStep: store.StartStep(db, now), FinishStep: store.FinishStep(db, now), Status: store.SessionStatus(db)}
 	return rpc.Handler(endpoint, credential, func() {}, methods), db
 }
 
@@ -86,7 +86,7 @@ func TestStepInvalidParams(t *testing.T) {
 	const session = `"session_id":"` + stepSession + `"`
 	const start = `"name":"x"`
 	const finish = `"step_id":1,"outcome":"failed"`
-	for method, valid := range map[string]string{"step.start": start, "step.finish": finish} {
+	for method, valid := range map[string]string{"step.start": start, "task.start": `"task_id":3`, "step.finish": finish} {
 		for _, params := range []string{`null`, `[]`, `{}`, `{` + valid + `}`, `{` + session + `}`, `{"session_id":null,` + valid + `}`, `{"session_id":"invalid",` + valid + `}`, `{` + session + `,` + session + `,` + valid + `}`, `{` + session + `,` + valid + `,` + valid + `}`, `{` + session + `,` + valid + `,"time":1}`} {
 			if got := sendStep(handler, method, params).Body.String(); !hasErrorCode(got, rpc.CodeInvalidParams) {
 				t.Errorf("%s %q: %s", method, params, got)
@@ -260,10 +260,16 @@ func TestStepClientReplies(t *testing.T) {
 	const base = `{"session_id":"` + stepSession + `","project_id":"ader","step_id":1,"task_id":null,`
 	const start = base + `"started_at":"2026-01-01T00:00:00Z"}`
 	const finish = base + `"finished_at":"2026-01-01T00:00:00Z","outcome":"failed","finish_observed":false}`
-	for method, valid := range map[string]string{"step.start": start, "step.finish": finish} {
-		replies := []string{valid, "", strings.Replace(valid, stepSession, "c57f0636-9391-43dd-9bcb-00dae2bfba4a", 1), strings.Replace(valid, "ader", " ", 1), strings.Replace(valid, "ader", "\\ud800", 1), strings.Replace(valid, `"step_id":1`, `"step_id":0`, 1), strings.Replace(valid, `"step_id":1`, `"step_id":1.5`, 1), strings.Replace(valid, `"task_id":null,`, "", 1), strings.Replace(valid, `"task_id":null`, `"task_id":0`, 1), strings.Replace(valid, "00Z", "00+00:00", 1), strings.Replace(valid, `"task_id":null`, `"task_id":null,"task_id":null`, 1), strings.TrimSuffix(valid, "}") + `,"extra":false}`, valid + strings.Repeat(" ", 8<<20)}
+	for method, valid := range map[string]string{"step.start": start, "task.start": strings.Replace(start, "task_id\":null", "task_id\":3", 1), "step.finish": finish} {
+		task := `"task_id":null`
+		if method == "task.start" {
+			task = `"task_id":3`
+		}
+		replies := []string{valid, "", strings.Replace(valid, stepSession, "c57f0636-9391-43dd-9bcb-00dae2bfba4a", 1), strings.Replace(valid, "ader", " ", 1), strings.Replace(valid, "ader", "\\ud800", 1), strings.Replace(valid, `"step_id":1`, `"step_id":0`, 1), strings.Replace(valid, `"step_id":1`, `"step_id":1.5`, 1), strings.Replace(valid, task+",", "", 1), strings.Replace(valid, task, `"task_id":0`, 1), strings.Replace(valid, "00Z", "00+00:00", 1), strings.Replace(valid, task, task+","+task, 1), strings.TrimSuffix(valid, "}") + `,"extra":false}`, valid + strings.Repeat(" ", 8<<20)}
 		if method == "step.finish" {
 			replies = append(replies, strings.Replace(valid, `"step_id":1`, `"step_id":2`, 1), strings.Replace(valid, "failed", "succeeded", 1), strings.Replace(valid, "false", "true", 1), strings.Replace(valid, "false", "null", 1))
+		} else if method == "task.start" {
+			replies = append(replies, strings.Replace(valid, `"task_id":3`, `"task_id":4`, 1), strings.Replace(valid, `"task_id":3`, `"task_id":null`, 1))
 		} else {
 			replies = append(replies, strings.Replace(valid, `"task_id":null`, `"task_id":3`, 1))
 		}
@@ -291,7 +297,9 @@ func TestStepClientReplies(t *testing.T) {
 				io.WriteString(w, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":`+result+`}`)
 			}))
 			var err error
-			if method == "step.start" {
+			if method == "task.start" {
+				_, err = rpc.StartTask(t.Context(), server.URL+"/rpc", credential, rpc.TaskStartParams{SessionID: stepSession, TaskID: 3})
+			} else if method == "step.start" {
 				_, err = rpc.StartStep(t.Context(), server.URL+"/rpc", credential, rpc.StepStartParams{SessionID: stepSession, Name: "review"})
 			} else {
 				_, err = rpc.FinishStep(t.Context(), server.URL+"/rpc", credential, rpc.StepFinishParams{SessionID: stepSession, StepID: 1, Outcome: "failed"})

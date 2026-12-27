@@ -12,6 +12,8 @@ func planError(err error) error {
 	var rejected *rpc.Error
 	if errors.As(err, &rejected) {
 		switch rejected.Code {
+		case rpc.CodeStaleRevision:
+			return rpc.ErrStaleRevision
 		case rpc.CodePlanTooLarge:
 			return rpc.ErrPlanTooLarge
 		case rpc.CodePlanNotFound:

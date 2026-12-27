@@ -56,6 +56,9 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `plan-import` | `plan.import` | `session_id`, `markdown` |
 | `plan-export` | `plan.export` | `session_id`, optional integer `revision` |
 | `plan-preview` | `plan.preview` | `session_id`, optional integer `revision` |
+| `plan-approve` | `plan.approve` | `session_id`, integer `revision`, optional `actor` |
+| `plan-reject` | `plan.reject` | `session_id`, integer `revision`, `reason`, optional `actor` |
+| `task-start` | `task.start` | `session_id`, integer `task_id`, optional `actor` |
 | `step-start` | `step.start` | `session_id`, `name`, optional integer `task_id` |
 | `step-finish` | `step.finish` | `session_id`, integer `step_id`, `outcome` |
 | Every other session operation | See the [command table](WORKFLOW.md#session-commands) | `session_id` plus operation-specific parameters |
@@ -100,7 +103,7 @@ The next request needs only the new session ID to locate the work.
 }
 ```
 
-The current build supports lifecycle, session, plan and step methods. The table also includes planned methods. Requests and mutation responses allow up to 8 MiB per encoded body, including the envelope. The server checks the encoded mutation result, echoed ID and newline before commit. Oversized bodies return HTTP 413. Only successful `session.status` replies allow an extra 49 bytes for `last_activity_at`, preserving access to existing sessions at the old limit. Session creation checks the expanded status against that limit. The discovery record retains its separate 4 KiB limit.
+The current build supports lifecycle, session, plan, task start and step methods. The table also includes planned methods. Requests and mutation responses allow up to 8 MiB per encoded body, including the envelope. The server checks the encoded mutation result, echoed ID and newline before commit. Oversized bodies return HTTP 413. Only successful `session.status` replies allow an extra 49 bytes for `last_activity_at`, preserving access to existing sessions at the old limit. Session creation checks the expanded status against that limit. The discovery record retains its separate 4 KiB limit.
 
 Use the standard JSON-RPC errors for malformed requests and invalid parameters. Reject invalid parameters with -32602 and an unknown session with -32001. Keep transport failures distinguishable from server rejections. Never automatically retry a mutation after losing its response.
 
@@ -137,11 +140,15 @@ The CLI reads the explicitly named regular file and sends its UTF-8 text alone w
 
 An immediate SQLite transaction allocates the next revision, stores the ordered definition, preserves task state and reserves omitted IDs. An unfinished task step blocks removal. The transaction updates activity and records one successful `plan-import` invocation linked to a `plan-imported` event with the revision. The session issue remains the source for status.
 
-Each result includes canonical `session_id`, unchanged `project_id`, numeric `revision` and `approval` set to `pending`. Export adds `markdown` and preview adds `html`. Both render the same stored definition. The template escapes supplied text and embeds styling. Before commit the server checks both encoded views with a CLI UUID, envelope and newline against the 8 MiB limit.
+Each result includes canonical `session_id`, unchanged `project_id`, numeric `revision` and `approval`. Imports return `pending`. Decisions and views report the selected revision's state. Export adds `markdown` and preview adds `html`. Both render the same stored definition. The template escapes supplied text and embeds styling. Before committing an import or decision the server checks both encoded views with a CLI UUID, envelope and newline against the 8 MiB limit.
+
+Decision writes check the latest revision of an open session in the same immediate transaction as the event and invocation. Each `plan-approved` or `plan-rejected` event stores the revision, actor and UTC microsecond timestamp. Rejection stores its reason in the event. Views and server recommendations read the definition and latest decision in one query ordered by event ID. The preview includes current feedback as text. Export carries the state in its comment. A superseded revision returns -32015 and directs the caller to preview the latest revision.
 
 Plan errors use -32006 for invalid Markdown, -32007 for no plan, -32008 for a missing revision, -32009 for duplicate IDs, -32010 for active task removal, -32011 for a retired ID, -32012 for a repeated legacy import, -32013 for oversized views and -32014 for a legacy ID conflicting with an existing task. Unknown sessions use -32001 and finished sessions reject imports with -32005.
 
-## Step transitions
+## Task claims and step transitions
+
+A `task.start` transaction checks the latest revision's approval, membership in its definition and the task's open state. Missing approval returns -32016. A competing claim returns -32017. The server opens an `implementation` step and writes one invocation linked to `task-started` and `step-started` events in that order. Both events carry the actor and approved revision. The paired events identify the step holding the claim until it finishes. Ordinary step names have no effect on claims.
 
 The server validates named parameters and resolves the canonical session UUID. A task step requires an existing open task in that session. The server derives task scope from the stored step on finish. A conditional update closes only an open step. Both operations reject finished sessions.
 
@@ -151,7 +158,7 @@ Step errors use -32002 for a missing task, -32003 for a missing step, -32004 for
 
 ## Command tracking
 
-The current build stores successful `session-start`, `plan-import`, `step-start` and `step-finish` invocations with their linked events. Status and plan reads and rejected attempts leave the store unchanged. [WIP-22](tasks/WIP-22-command-tracking.md) will implement the remaining tracking rules below.
+The current build stores successful `session-start`, `plan-import`, `plan-approve`, `plan-reject`, `task-start`, `step-start` and `step-finish` invocations with their linked events. Status and plan reads and rejected attempts leave the store unchanged. [WIP-22](tasks/WIP-22-command-tracking.md) will implement the remaining tracking rules below.
 
 The server records one row per invocation in a separate SQLite `command_invocations` table for [retrospective analysis](WORKFLOW.md#retrospective-analysis). Capture the successful creation of a session and every authenticated command targeting that session. Use the same dispatcher for the CLI and direct RPC clients. Exclude server lifecycle calls, discovery, browser traffic and requests that cannot be attributed to an existing or newly created session.
 

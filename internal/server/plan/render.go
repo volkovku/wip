@@ -19,7 +19,7 @@ func headingText(value string) string {
 	return value
 }
 
-func (def Definition) Render(revision rpc.PlanRevision) (string, string, error) {
+func (def Definition) Render(revision rpc.PlanRevision, reason string) (string, string, error) {
 	var md strings.Builder
 	fmt.Fprintf(&md, "<!-- wip: revision %d, approval %s -->\n\n# %s\n", revision.Revision, revision.Approval, headingText(def.Goal))
 	body := func(value string) {
@@ -47,7 +47,8 @@ func (def Definition) Render(revision rpc.PlanRevision) (string, string, error) 
 	err := preview.Execute(&html, struct {
 		Definition
 		rpc.PlanRevision
-	}{def, revision})
+		Reason string
+	}{def, revision, reason})
 	return md.String(), html.String(), err
 }
 
@@ -65,7 +66,7 @@ h3 { color: #245c55; }
 </style>
 </head>
 <body>
-<header><h1>{{.Goal}}</h1><p>Revision {{.Revision}} · Approval {{.Approval}}</p></header>
+<header><h1>{{.Goal}}</h1><p>Revision {{.Revision}} · Approval {{.Approval}}</p>{{with .Reason}}<h2>Requested changes</h2><pre>{{.}}</pre>{{end}}</header>
 {{with .Context}}<pre>{{.}}</pre>{{end}}
 {{range .Shared}}<h2>{{.Title}}</h2><pre>{{.Body}}</pre>{{end}}
 {{range .Tasks}}<section>
@@ -79,8 +80,8 @@ h3 { color: #245c55; }
 `))
 
 // Both views must fit a normal CLI response with its quoted UUID and newline.
-func (def Definition) CheckSize(revision rpc.PlanRevision) error {
-	markdown, html, err := def.Render(revision)
+func (def Definition) CheckSize(revision rpc.PlanRevision, reason string) error {
+	markdown, html, err := def.Render(revision, reason)
 	if err != nil {
 		return err
 	}

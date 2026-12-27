@@ -44,14 +44,14 @@ func ImportPlan(ctx context.Context, endpoint, credential string, params PlanImp
 		return PlanRevision{}, err
 	}
 	var result PlanRevision
-	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !result.valid(id.String()) {
+	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !result.valid(id.String()) || result.Approval != "pending" {
 		return PlanRevision{}, ErrProtocol
 	}
 	return result, nil
 }
 
 func (r PlanRevision) valid(session string) bool {
-	return r.SessionID == session && validProjectID(r.ProjectID) && r.Revision > 0 && r.Approval == "pending"
+	return r.SessionID == session && validProjectID(r.ProjectID) && r.Revision > 0 && (r.Approval == "pending" || r.Approval == "approved" || r.Approval == "rejected")
 }
 
 func planImport(ctx context.Context, fields map[string]json.RawMessage, importer PlanImporter, started time.Time, id json.RawMessage) (json.RawMessage, *Error) {
@@ -81,6 +81,8 @@ func planResult(result json.RawMessage, err error) (json.RawMessage, *Error) {
 		return nil, &Error{CodePlanTooLarge, ErrPlanTooLarge.Error()}
 	case errors.Is(err, ErrPlanNotFound):
 		return nil, &Error{CodePlanNotFound, "No plan"}
+	case errors.Is(err, ErrStaleRevision):
+		return nil, &Error{CodeStaleRevision, ErrStaleRevision.Error()}
 	case errors.Is(err, ErrRevisionNotFound):
 		return nil, &Error{CodeRevisionNotFound, "Revision not found"}
 	case errors.Is(err, ErrLegacyTaskConflict):
@@ -108,18 +110,22 @@ func ValidateMarkdown(markdown string) error {
 	if len(markdown) > MaxIssueBytes {
 		return errors.New("plan exceeds 1 MiB")
 	}
+	return validatePlanText(markdown, "plan")
+}
+
+func validatePlanText(markdown, label string) error {
 	if !utf8.ValidString(markdown) {
-		return errors.New("plan must be valid UTF-8")
+		return errors.New(label + " must be valid UTF-8")
 	}
 	if strings.TrimSpace(markdown) == "" {
-		return errors.New("plan cannot be blank")
+		return errors.New(label + " cannot be blank")
 	}
 	for i, r := range markdown {
 		if r == '\n' || r == '\t' || r == '\r' && i+1 < len(markdown) && markdown[i+1] == '\n' {
 			continue
 		}
 		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
-			return errors.New("plan contains unsafe control characters")
+			return errors.New(label + " contains unsafe control characters")
 		}
 	}
 	return nil

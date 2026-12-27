@@ -181,12 +181,15 @@ func Serve() error {
 	stopping := make(chan struct{})
 	server := &http.Server{
 		Handler: rpc.Handler(current.Endpoint, current.Credential, func() { close(stopping) }, rpc.SessionMethods{
-			Start:      store.StartSession(db),
-			Status:     store.SessionStatus(db),
-			ImportPlan: store.ImportPlan(db, time.Now),
-			ReadPlan:   store.ReadPlan(db),
-			StartStep:  store.StartStep(db, time.Now),
-			FinishStep: store.FinishStep(db, time.Now),
+			Start:       store.StartSession(db),
+			Status:      store.SessionStatus(db),
+			StartTask:   store.StartTask(db, time.Now),
+			RejectPlan:  store.RejectPlan(db, time.Now),
+			ApprovePlan: store.ApprovePlan(db, time.Now),
+			ImportPlan:  store.ImportPlan(db, time.Now),
+			ReadPlan:    store.ReadPlan(db),
+			StartStep:   store.StartStep(db, time.Now),
+			FinishStep:  store.FinishStep(db, time.Now),
 		}),
 		ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second,
 	}

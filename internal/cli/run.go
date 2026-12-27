@@ -14,6 +14,8 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
+	Reason      string
+	Actor       string
 	PlanFile    string
 	Revision    *int64
 	StepID      int64
@@ -83,7 +85,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 			if strings.HasPrefix(args[i], "-test.") {
 				return fmt.Errorf("unknown flag %q", args[i])
 			}
-			if step || strings.HasPrefix(cmd.Name(), "plan-") {
+			if step || cmd.Name() == "task-start" || strings.HasPrefix(cmd.Name(), "plan-") {
 				name, _, _ := strings.Cut(args[i], "=")
 				if name == "-h" {
 					name = "--help"
@@ -99,6 +101,9 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 				continue
 			}
 			if flag := cmd.Flags().Lookup(strings.TrimPrefix(args[i], "--")); flag != nil && flag.NoOptDefVal == "" {
+				if (args[i] == "--actor" || args[i] == "--reason") && i+1 < len(args) && strings.HasPrefix(args[i+1], "--") {
+					return fmt.Errorf("provide a value for %s or use %s=<text> for values starting with --", args[i], args[i])
+				}
 				i++
 			}
 		}
@@ -204,6 +209,23 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		}
 		return nil
 	}
+	claim := &Operation{}
+	startTask := command("task-start", "task.start", "Claim a task and open an implementation step", claim)
+	startTask.Use = "task-start <task_id>"
+	startTask.Flags().StringVar(&claim.SessionID, "session-id", "", "Session UUID")
+	startTask.Flags().StringVar(&claim.Actor, "actor", "", "Actor name (default agent)")
+	startTask.Args = oneArgument
+	startTask.PreRunE = func(cmd *cobra.Command, args []string) error {
+		id, err := positiveID(args[0])
+		if err != nil {
+			return fmt.Errorf("task ID must be a positive decimal integer")
+		}
+		if cmd.Flags().Changed("actor") && !rpc.ValidActor(claim.Actor) {
+			return fmt.Errorf("--actor must be a nonblank name without controls")
+		}
+		claim.TaskID = &id
+		return validateSessionID(claim.SessionID)
+	}
 	open.Args = oneArgument
 	open.PreRunE = func(cmd *cobra.Command, args []string) error {
 		if err := validateSessionID(step.SessionID); err != nil {
@@ -238,6 +260,36 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 				}
 				op.Revision = &id
 			}
+			return validateSessionID(op.SessionID)
+		}
+	}
+	for _, action := range []string{"approve", "reject"} {
+		op := &Operation{}
+		description := "Approve the current plan revision"
+		if action == "reject" {
+			description = "Request changes to the current plan revision"
+		}
+		decision := command("plan-"+action, "plan."+action, description, op)
+		decision.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
+		decision.Flags().String("revision", "", "Required positive revision number")
+		decision.Flags().StringVar(&op.Actor, "actor", "", "Actor name (default owner)")
+		if action == "reject" {
+			decision.Flags().StringVar(&op.Reason, "reason", "", "Required requested changes")
+		}
+		decision.PreRunE = func(cmd *cobra.Command, args []string) error {
+			id, err := positiveID(cmd.Flags().Lookup("revision").Value.String())
+			if err != nil {
+				return fmt.Errorf("--revision must be a positive decimal integer")
+			}
+			if cmd.Flags().Changed("actor") && !rpc.ValidActor(op.Actor) {
+				return fmt.Errorf("--actor must be a nonblank name without controls")
+			}
+			if action == "reject" {
+				if err := rpc.ValidateReason(op.Reason); err != nil {
+					return fmt.Errorf("--%w", err)
+				}
+			}
+			op.Revision = &id
 			return validateSessionID(op.SessionID)
 		}
 	}

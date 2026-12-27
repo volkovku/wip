@@ -13,13 +13,16 @@ import (
 )
 
 type SessionMethods struct {
-	ReadPlan   PlanReader
-	ImportPlan PlanImporter
-	FinishStep StepFinisher
-	StartStep  StepStarter
-	Now        func() time.Time
-	Start      SessionStarter
-	Status     func(context.Context, string) (SessionStatus, error)
+	StartTask   TaskStarter
+	RejectPlan  PlanDecider
+	ApprovePlan PlanDecider
+	ReadPlan    PlanReader
+	ImportPlan  PlanImporter
+	FinishStep  StepFinisher
+	StartStep   StepStarter
+	Now         func() time.Time
+	Start       SessionStarter
+	Status      func(context.Context, string) (SessionStatus, error)
 }
 
 var ErrSessionNotFound = errors.New("session not found")

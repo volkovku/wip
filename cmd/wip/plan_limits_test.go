@@ -35,6 +35,10 @@ func TestPlanFiles(t *testing.T) {
 	}
 	failure(t, cmd("plan-import", "--session-id", id, "absent"), "open plan file")
 	output(t, cmd("server-stop"))
+	for _, args := range [][]string{{"plan-approve", "--revision", "1"}, {"plan-reject", "--revision", "1", "--reason", "Changes"}, {"task-start", "3"}} {
+		output(t, cmd(args[0], "--help"))
+		failure(t, cmd(append(args, "--session-id", id, "--json")...), "wip server-start")
+	}
 	write(linkPlan)
 	for _, view := range []string{"plan-import", "plan-preview", "plan-export"} {
 		output(t, cmd(view, "--help"))

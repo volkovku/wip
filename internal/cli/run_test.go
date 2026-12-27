@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -149,7 +150,7 @@ func TestCanonicalHelp(t *testing.T) {
 		}
 		commands = append(commands, fields[0])
 	}
-	want := []string{"plan-export", "plan-import", "plan-preview", "project-list", "server-start", "server-state", "server-stop", "session-list", "session-start", "session-status", "step-finish", "step-start"}
+	want := []string{"plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "project-list", "server-start", "server-state", "server-stop", "session-list", "session-start", "session-status", "step-finish", "step-start", "task-start"}
 	if !slices.Equal(commands, want) {
 		t.Errorf("commands: %q", commands)
 	}
@@ -282,6 +283,56 @@ func TestStepHelpAndFlagNames(t *testing.T) {
 
 func TestPlanUsage(t *testing.T) {
 	const id = "51a935b3-1f24-4832-92e4-712ce2504917"
+	for _, cmd := range []string{"plan-approve", "plan-reject", "task-start"} {
+		args := []string{cmd, "--session-id", id}
+		if cmd == "task-start" {
+			checkUsageError(t, args...)
+			args = append(args, "3")
+		} else {
+			checkUsageError(t, args...)
+			args = append(args, "--revision", "1")
+			if cmd == "plan-reject" {
+				checkUsageError(t, args...)
+				checkUsageError(t, append(args, "--reason", "--json")...)
+				for _, reason := range []string{"", "  \t\r\n", "\xff", "\x1b", "\x00", "\r", "\u202e"} {
+					checkUsageError(t, append(args, "--reason", reason)...)
+				}
+				args = append(args, "--reason", "  Уточнить\r\n\tmore  ")
+			} else {
+				checkUsageError(t, append(args, "--reason", "x")...)
+			}
+		}
+		invalidSession := slices.Clone(args)
+		invalidSession[2] = "wrong"
+		checkUsageError(t, invalidSession...)
+		checkUsageError(t, append(args, "extra")...)
+		checkUsageError(t, append(args, "--session-id", id)...)
+		checkUsageError(t, append(args, "--json", "--json")...)
+		checkUsageError(t, append(args, "--actor", "one", "--actor", "two")...)
+		checkUsageError(t, append(args, "--actor", "--json")...)
+		for _, actor := range []string{"", "  ", "\xff", "\x1b", "\n", "\t", "\u202e"} {
+			checkUsageError(t, append(args, "--actor", actor)...)
+		}
+		for _, value := range []string{"0", "-1", "1.5", "+1", "9223372036854775808", ""} {
+			if cmd == "task-start" {
+				checkUsageError(t, cmd, "--session-id", id, value)
+			} else {
+				invalidRevision := slices.Clone(args)
+				invalidRevision[4] = value
+				checkUsageError(t, invalidRevision...)
+			}
+		}
+	}
+	max := int64(9223372036854775807)
+	checkOperation := func(want cli.Operation, args ...string) {
+		t.Helper()
+		got := invoke(args...)
+		if got.code != 0 || len(got.calls) != 1 || !reflect.DeepEqual(got.calls[0], want) {
+			t.Fatalf("%q: %+v", args, got)
+		}
+	}
+	checkOperation(cli.Operation{Command: "plan-reject", Method: "plan.reject", SessionID: id, Revision: &max, Actor: " worker ", Reason: "  Уточнить\r\n\tmore  ", JSON: true}, "plan-reject", "--session-id", id, "--revision", "9223372036854775807", "--actor", " worker ", "--reason", "  Уточнить\r\n\tmore  ", "--json")
+	checkOperation(cli.Operation{Command: "task-start", Method: "task.start", SessionID: id, TaskID: &max}, "task-start", "9223372036854775807", "--session-id", id)
 	for _, cmd := range []string{"plan-import", "plan-preview", "plan-export"} {
 		args := []string{cmd, "--session-id", id}
 		if cmd == "plan-import" {

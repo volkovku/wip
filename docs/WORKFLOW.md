@@ -6,7 +6,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 ## Current CLI
 
-The [Linux build](../README.md#linux-build-and-smoke-test) supports local help and validation for `server-start`, `server-state`, `server-stop`, `project-list`, `session-list`, `session-start`, `session-status`, `step-start`, `step-finish`, `plan-import`, `plan-export` and `plan-preview`. Use `wip --help` or add `--help` to a command for its flags. Help exits with code 0.
+The [Linux build](../README.md#linux-build-and-smoke-test) supports local help and validation for `server-start`, `server-state`, `server-stop`, `project-list`, `session-list`, `session-start`, `session-status`, `step-start`, `step-finish`, `plan-import`, `plan-export`, `plan-preview`, `plan-approve`, `plan-reject` and `task-start`. Use `wip --help` or add `--help` to a command for its flags. Help exits with code 0.
 
 - `session-list` accepts an optional `--project-id` filter. Omit it for all projects.
 - `session-start` requires `--project-id`, `--issue`, `--branch` and `--working-tree`. The CLI preserves the supplied text and labels.
@@ -14,9 +14,9 @@ The [Linux build](../README.md#linux-build-and-smoke-test) supports local help a
 - `step-start` requires a name and `--session-id`. Use `--task-id` for an existing open task.
 - `step-finish` requires a step ID, `--session-id` and `--outcome`.
 
-Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All twelve commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
+Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All fifteen commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
 
-The three server commands, session creation, status, plan import, export, preview and both step commands work now. Discovery commands `project-list` and `session-list` are pending. If the server is absent, the CLI suggests `wip server-start`. Runtime failures, including an unknown session or an unreadable issue file, exit with code 1. The remaining sections also describe commands planned for the first release.
+The three server commands, session creation, status, all five plan commands, `task-start` and both step commands work now. Discovery commands `project-list` and `session-list` are pending. If the server is absent, the CLI suggests `wip server-start`. Runtime failures, including an unknown session or an unreadable issue file, exit with code 1. The remaining sections also describe commands planned for the first release.
 
 ## Command names
 
@@ -92,7 +92,7 @@ wip session-status --session-id "$session_id" --json
 
 The `--issue` flag also accepts a URL such as `https://example.org/issues/42` or an explicit file such as `./issue.md`. A URL stays a reference. A file path starts with `./`, `../` or `/`. The CLI sends the file contents to the server. Each issue must contain nonblank UTF-8 text of at most 1 MiB. See [session identity](ARCHITECTURE.md#session-identity) for details.
 
-The text report shows the first nonblank line of the issue, trimmed and abbreviated after 120 Unicode characters, followed by the state, project, branch, worktree and UTC timestamps. Activity starts at session creation and advances on successful plan imports and step transitions. Reads, rejected commands and restarts leave it unchanged. The JSON result includes the full original issue and both identifiers. Keep the UUID to retrieve the same data after a restart.
+The text report shows the first nonblank line of the issue, trimmed and abbreviated after 120 Unicode characters, followed by the state, project, branch, worktree and UTC timestamps. Activity starts at session creation and advances on successful plan imports, decisions, task claims and step transitions. Reads, rejected commands and restarts leave it unchanged. The JSON result includes the full original issue and both identifiers. Keep the UUID to retrieve the same data after a restart.
 
 Import a plan and save a standalone preview for review.
 
@@ -101,7 +101,7 @@ wip plan-import --session-id "$session_id" currentwork.md
 wip plan-preview --session-id "$session_id" > review.html
 ```
 
-With the planned approval command, the owner approves its exact revision with `wip plan-approve --session-id "$session_id" --revision 1`. After two tasks are complete, a fresh agent receives only the session ID.
+The owner approves the exact revision with `wip plan-approve --session-id "$session_id" --revision 1`. After two tasks are complete, a fresh agent receives only the session ID.
 
 ```text
 $ wip session-next --session-id "$session_id"
@@ -119,7 +119,7 @@ Check the highlight and counter through the reader UI.
 
 ## Session commands
 
-The tables describe the planned first release. The current build supports `session-status` for stored session metadata, plan revisions and both step commands. [WIP-08](tasks/WIP-08-agent-queries.md) will add workflow summaries.
+The tables describe the planned first release. The current build supports `session-status` for stored session metadata, plan revisions, decisions, task claims and both step commands. [WIP-08](tasks/WIP-08-agent-queries.md) will add workflow summaries.
 
 Every command below requires `--session-id <session_id>`. The CLI passes this value as `params.session_id` on every call. Task numbers are local to that session. Examples use task 3. Use `--json` for machine-readable output with both `project_id` and `session_id`. Reject missing or unknown session IDs even if only one session is open.
 
@@ -145,10 +145,10 @@ While paused, allow reads and reports about ongoing work. Reject starting tasks 
 | `plan-import <file>` | `plan.import` | Import a new plan revision |
 | `plan-export [--revision <n>]` | `plan.export` | Render the stored revision as Markdown |
 | `plan-preview [--revision <n>]` | `plan.preview` | Full plan with its revision and approval state |
-| `plan-approve --revision <n>` | `plan.approve` | Record approval of the previewed revision |
-| `plan-reject --revision <n> --reason <text>` | `plan.reject` | Record the rejection and requested changes against that revision |
+| `plan-approve --revision <n> [--actor <name>]` | `plan.approve` | Record approval of the previewed revision |
+| `plan-reject --revision <n> --reason <text> [--actor <name>]` | `plan.reject` | Record the rejection and requested changes against that revision |
 
-The first three commands work now. Import reads a regular file, including a bare filename, and prints its new revision number. Use UTF-8 text up to 1 MiB with LF or CRLF line endings and optional tabs. The CLI and server reject blank text, malformed UTF-8 and unsafe control characters. Both views write to stdout and default to the latest revision. Export produces Markdown. Preview produces standalone HTML with links and images shown as inert text. Use `--json` for the identifiers, revision, pending approval and selected document.
+Import reads a regular file, including a bare filename, and prints its new revision number. Use UTF-8 text up to 1 MiB with LF or CRLF line endings and optional tabs. The CLI and server reject blank text, malformed UTF-8 and unsafe control characters. Both views write to stdout and default to the latest revision. Export produces Markdown. Preview produces standalone HTML with links and images shown as inert text. Use `--json` for the identifiers, revision, approval state and selected document.
 
 Save this example as `plan.md`.
 
@@ -192,7 +192,18 @@ Each import creates a revision starting at 1, even when the file is unchanged. E
 
 For a first import, a titled legacy plan can use `## Implementation` or `## Ordered implementation` with top-level `- [ ]` and `- [x]` items. IDs start at 1 in file order. Nested instructions become task details in fenced text blocks. Shared sections become fenced plan context. The `## Checkpoint` section is excluded. Checked tasks start closed with an imported closure note and no check reports. If a generated ID already belongs to a task, import a plan with explicit IDs instead. Use the explicit IDs in an export for later edits.
 
-Reject stale approval or rejection requests. After rejection, `session-next` requests corrections. The reason remains attached to the rejected revision in history. A revised plan needs a fresh decision.
+Every revision starts pending. The owner can record a decision against the latest revision of an open session. Use the revision shown in the preview. If a newer import supersedes it, preview the latest revision before deciding again.
+
+```sh
+wip plan-reject --session-id "$session_id" --revision 1 \
+  --reason "Specify which occurrence stays selected." --actor reviewer
+wip plan-preview --session-id "$session_id" --revision 1 > feedback.html
+wip plan-approve --session-id "$session_id" --revision 1
+```
+
+Each decision prints the revision and state, such as `1 rejected` or `1 approved`. With `--json`, both commands return `session_id`, `project_id`, `revision` and `approval`. The last decision wins, including repeated decisions on one revision. Preview shows the current rejection reason as escaped text. Export includes the state in its status comment. Approval clears feedback from the preview and preserves the rejection in history.
+
+The actor defaults to `owner`. Actor names identify the caller's reported attribution. Use nonblank UTF-8 without unsafe controls. Rejection requires a reason and allows tabs and LF or CRLF line breaks. Both fields preserve surrounding spaces. Use `--reason=<text>` or `--actor=<name>` for values starting with two dashes.
 
 ### Task editing and dependencies
 
@@ -229,12 +240,16 @@ Requirement and criterion IDs are stable within the session. A change to task de
 | --- | --- | --- |
 | `task-list` | `task.list` | One line per task with its stable ID, status and summary |
 | `task-show 3` | `task.show` | Task, relevant shared requirements, examples, acceptance criteria, required checks and latest handoff |
-| `task-start 3` | `task.start` | Claim the task and open an implementation step |
+| `task-start 3 [--actor <name>]` | `task.start` | Claim the task and open an implementation step |
 | `task-block 3 --reason <text>` | `task.block` | Record a manual blocker and its reason |
 | `task-unblock 3` | `task.unblock` | Clear the manual block while preserving dependencies and the previous task state |
 | `task-check 3 <report>` | `task.check` | Store an agent's check result for task 3 |
 | `task-done 3` | `task.done` | Check required reports in storage and close the task atomically |
 | `task-handoff 3 <report>` | `task.handoff` | Record progress, decisions, remaining work and uncertainties for the next worker |
+
+Use `wip task-start 3 --session-id "$session_id" --actor worker` to claim an open task in the approved current revision. The actor defaults to `agent`. Only one worker can hold the claim at a time. The command prints the new implementation step ID and supports the same JSON fields as `step-start`.
+
+Finish that step with any valid outcome to release the claim. The task stays open. A retry creates a new step and checks approval again. A new decision, a restart or an import retaining the task preserves the claim. An ordinary named step can start without approval and has its own lifetime, even if named `implementation`.
 
 ### Steps and notes
 
@@ -275,6 +290,8 @@ wip session-review --session-id "$session_id" \
 
 ## Decisions and evidence
 
+The server already determines whether the plan needs import, corrections or approval. [WIP-08](tasks/WIP-08-agent-queries.md) will expose this recommendation through `session-next` and add task selection.
+
 Evaluate `session-next` using only stored records. Return the same decision until those records change. Use this order.
 
 1. Report a finished session or recommend `session-resume` for a paused one. Otherwise request a missing plan, corrections to a rejected plan or approval of a pending revision.
@@ -293,7 +310,7 @@ Only an agent can report an external source change. An edit outside `wip` alone 
 
 ## Retrospective analysis
 
-The current build records successful session creation, plan imports and step transitions. [WIP-22](tasks/WIP-22-command-tracking.md) will add tracking for reads, rejections and failures.
+The current build records successful session creation, plan imports, decisions, task claims and step transitions. [WIP-22](tasks/WIP-22-command-tracking.md) will add tracking for reads, rejections and failures.
 
 Track every command within a session automatically, starting with the successful `session-start`. Include reads, rejected attempts, errors, retries and commands issued while paused or after completion. Keep the [invocation log](ARCHITECTURE.md#command-tracking) available across restarts. Recording a call never advances work, changes approval or influences `session-next`.
 

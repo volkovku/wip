@@ -20,7 +20,7 @@ func stepResult(result json.RawMessage, err error) (json.RawMessage, *Error) {
 	case errors.Is(err, ErrScopeClosed):
 		return nil, &Error{CodeScopeClosed, "scope closed"}
 	default:
-		return nil, &Error{CodeInternalError, "Could not store step"}
+		return nil, taskError(err)
 	}
 }
 

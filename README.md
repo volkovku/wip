@@ -1,14 +1,14 @@
 # wip — Work in progress
 
-`wip` helps agents resume work without reading the whole plan or the previous conversation. The Linux build starts, inspects and stops a local HTTP JSON-RPC server. The server opens and migrates the [local SQLite store](docs/STACK.md#persistence). Agents can start a session, save the returned UUID, import and preview plan revisions, record named steps and check the last activity time after a server restart.
+`wip` helps agents resume work without reading the whole plan or the previous conversation. The Linux build starts, inspects and stops a local HTTP JSON-RPC server. The server opens and migrates the [local SQLite store](docs/STACK.md#persistence). Agents can start a session, save the returned UUID, import and preview plan revisions, claim approved tasks, record named steps and check the last activity time after a server restart.
 
 ## Planned service
 
-The first release will add project and session discovery, plan approval, individual task editing and a read-only dashboard.
+Owners can approve or reject the current revision. The first release will add project and session discovery, individual task editing and a read-only dashboard.
 
 Agents will provide the project ID, issue, branch, worktree, progress and check results. `wip` will store these records without contacting supplied URLs, accessing Git, inspecting source files or running checks.
 
-The current build records successful session, plan and step transitions. In the first release, every session command will leave a [local record](docs/WORKFLOW.md#retrospective-analysis) of its timing, outcome and response size. Inspect the records in the dashboard or with `wip session-history --session-id "$session_id" --commands` to identify repeated queries and failed attempts.
+The current build records successful session, plan, task claim and step transitions. In the first release, every session command will leave a [local record](docs/WORKFLOW.md#retrospective-analysis) of its timing, outcome and response size. Inspect the records in the dashboard or with `wip session-history --session-id "$session_id" --commands` to identify repeated queries and failed attempts.
 
 ## Linux build and smoke test
 
@@ -20,7 +20,7 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip session-start --help
 ```
 
-Both help commands exit with code 0 and print usage to stdout. Root help lists twelve commands. Help and argument validation work offline without a server or a database.
+Both help commands exit with code 0 and print usage to stdout. Root help lists fifteen commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status
@@ -60,18 +60,19 @@ wip plan-import --session-id "$session_id" plan.md
 wip plan-export --session-id "$session_id" > saved.md
 wip plan-preview --session-id "$session_id" --revision 1 > review.html
 
-step_id=$(wip step-start "Check links" --session-id "$session_id" --task-id 3)
+wip plan-approve --session-id "$session_id" --revision 1
+step_id=$(wip task-start 3 --session-id "$session_id" --actor worker)
 wip step-finish "$step_id" --outcome succeeded --session-id "$session_id"
 
 wip session-status --session-id "$session_id"
 wip session-status --session-id "$session_id" --json
 ```
 
-Save the [five-task example](docs/WORKFLOW.md#plan-revisions) as `plan.md`. The CLI reads one regular UTF-8 file of up to 1 MiB, including a bare filename. Import prints the new revision number. Open `review.html` offline. To revise the plan, edit `saved.md` and import it again with the same session ID.
+Save the [five-task example](docs/WORKFLOW.md#plan-revisions) as `plan.md`. The CLI reads one regular UTF-8 file of up to 1 MiB, including a bare filename. Import prints the new revision number. Open `review.html` offline. Approve the revision shown there or request changes with `wip plan-reject --session-id "$session_id" --revision 1 --reason "Specify which occurrence stays selected."`. Each import needs a new approval. To revise the plan, edit `saved.md` and import it again with the same session ID.
 
 The text report shows the goal, state, project, branch, worktree and UTC timestamps. The Activity line shows the latest recorded workflow time. JSON also includes the full issue and both identifiers. Use `wip server-stop` to shut down the server for all sessions. Start it again and repeat the status command with the same UUID.
 
-A session can have several open steps. Each start prints a new step ID. Finish it once with `succeeded`, `failed`, `cancelled` or `interrupted`. An open step survives a restart. To retry, start a new step with the same name. The optional `--task-id 3` requires an existing open task 3 in that session. Import a plan to create tasks. See [steps and notes](docs/WORKFLOW.md#steps-and-notes).
+A claim opens one implementation step. Finishing that step releases the claim and leaves the task open. Use `wip step-start "Check links" --session-id "$session_id" --task-id 3` for a separate check. A session can have several open steps. Each start prints a new step ID. Finish it once with `succeeded`, `failed`, `cancelled` or `interrupted`. An open step survives a restart. To retry, start a new step with the same name. The optional `--task-id 3` requires an existing open task 3 in that session. Import a plan to create tasks. See [steps and notes](docs/WORKFLOW.md#steps-and-notes).
 
 Use `--issue ./issue.md` to import a regular UTF-8 file of up to 1 MiB. The CLI reads explicit paths starting with `./`, `../` or `/`. A bare filename is a prompt. HTTP(S) URLs stay references. See [session identity](docs/ARCHITECTURE.md#session-identity) for details.
 

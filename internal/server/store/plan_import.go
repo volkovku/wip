@@ -54,7 +54,7 @@ func ImportPlan(db *sql.DB, now func() time.Time) rpc.PlanImporter {
 			}
 			scope.revision = &revision
 			result := rpc.PlanRevision{StartResult: rpc.StartResult{SessionID: params.SessionID, ProjectID: scope.ProjectID}, Revision: revision, Approval: "pending"}
-			if err := definition.CheckSize(result); err != nil {
+			if err := definition.CheckSize(result, ""); err != nil {
 				return nil, err
 			}
 			body, err := json.Marshal(definition)

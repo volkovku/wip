@@ -43,14 +43,18 @@ func StartStep(ctx context.Context, endpoint, credential string, params StepStar
 	if err != nil || !ValidStepName(params.Name) || params.TaskID != nil && *params.TaskID <= 0 {
 		return StepStartResult{}, errors.New("invalid step parameters")
 	}
-	raw, err := call(ctx, endpoint, credential, "step.start", params)
+	return callStepStart(ctx, endpoint, credential, "step.start", params, id.String(), params.TaskID)
+}
+
+func callStepStart(ctx context.Context, endpoint, credential, method string, params any, session string, taskID *int64) (StepStartResult, error) {
+	raw, err := call(ctx, endpoint, credential, method, params)
 	if err != nil {
 		return StepStartResult{}, err
 	}
 	var result StepStartResult
 	if len(object(raw)) != 5 || jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil ||
-		!result.valid(id.String()) ||
-		(params.TaskID == nil) != (result.TaskID == nil) || params.TaskID != nil && *params.TaskID != *result.TaskID {
+		!result.valid(session) ||
+		(taskID == nil) != (result.TaskID == nil) || taskID != nil && *taskID != *result.TaskID {
 		return StepStartResult{}, ErrProtocol
 	}
 	if _, ok := parseStamp(result.StartedAt); !ok {

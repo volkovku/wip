@@ -14,10 +14,14 @@ import (
 
 func stepStart(ctx context.Context, op cli.Operation) error {
 	result, err := bootstrap.StartStep(ctx, rpc.StepStartParams{SessionID: op.SessionID, Name: op.Name, TaskID: op.TaskID})
+	return writeStepStart(op.JSON, result, err)
+}
+
+func writeStepStart(jsonMode bool, result rpc.StepStartResult, err error) error {
 	if err != nil {
 		return stepError(err)
 	}
-	if op.JSON {
+	if jsonMode {
 		return json.NewEncoder(os.Stdout).Encode(result)
 	}
 	_, err = fmt.Fprintln(os.Stdout, result.StepID)
@@ -30,8 +34,14 @@ func stepError(err error) error {
 		switch rejected.Code {
 		case rpc.CodeSessionNotFound:
 			return errors.New("session not found. Check --session-id")
+		case rpc.CodePlanNotFound:
+			return errors.New("no plan. Import a plan first")
+		case rpc.CodeApprovalRequired:
+			return rpc.ErrApprovalRequired
+		case rpc.CodeTaskClaimed:
+			return rpc.ErrTaskClaimed
 		case rpc.CodeTaskNotFound:
-			return errors.New("task not found. Check --task-id and --session-id")
+			return errors.New("task not found. Check the task ID and --session-id")
 		case rpc.CodeStepNotFound:
 			return errors.New("step not found. Check the step ID and --session-id")
 		case rpc.CodeStepFinished:

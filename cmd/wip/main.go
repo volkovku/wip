@@ -28,6 +28,10 @@ func execute(op cli.Operation) error {
 	defer cancel()
 	var state rpc.State
 	switch op.Command {
+	case "plan-reject":
+		return planReject(ctx, op)
+	case "plan-approve":
+		return planApprove(ctx, op)
 	case "plan-export":
 		return planExport(ctx, op)
 	case "plan-preview":
@@ -38,6 +42,8 @@ func execute(op cli.Operation) error {
 		return sessionStatus(ctx, op)
 	case "step-finish":
 		return stepFinish(ctx, op)
+	case "task-start":
+		return taskStart(ctx, op)
 	case "step-start":
 		return stepStart(ctx, op)
 	case "session-start":

@@ -31,6 +31,9 @@ func TestRPCErrorCodes(t *testing.T) {
 		{"CodeLegacyPlan", rpc.CodeLegacyPlan, -32012},
 		{"CodePlanTooLarge", rpc.CodePlanTooLarge, -32013},
 		{"CodeLegacyTaskConflict", rpc.CodeLegacyTaskConflict, -32014},
+		{"CodeStaleRevision", rpc.CodeStaleRevision, -32015},
+		{"CodeApprovalRequired", rpc.CodeApprovalRequired, -32016},
+		{"CodeTaskClaimed", rpc.CodeTaskClaimed, -32017},
 	} {
 		if tc.code != tc.wire {
 			t.Errorf("%s = %d, want %d", tc.name, tc.code, tc.wire)

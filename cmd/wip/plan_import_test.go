@@ -55,5 +55,35 @@ func TestPlanImport(t *testing.T) {
 	if got := run("step-start", "Review", "--session-id", id, "--task-id", "3"); got != "1\n" {
 		t.Fatal(got)
 	}
+	if got := run("plan-reject", "--session-id", id, "--revision", "1", "--reason", "Specify which occurrence stays selected.", "--actor", "reviewer"); got != "1 rejected\n" {
+		t.Fatal(got)
+	}
+	if got := run("plan-preview", "--session-id", id); !strings.Contains(got, "Specify which occurrence stays selected.") {
+		t.Fatal(got)
+	}
+	if got := run("plan-reject", "--session-id", id, "--revision", "1", "--reason", "  Уточнить\r\n\tmore  ", "--json"); got != strings.Replace(want, "pending", "rejected", 1)+"\n" {
+		t.Fatal(got)
+	}
+	if got := run("plan-approve", "--session-id", id, "--revision", "1"); got != "1 approved\n" {
+		t.Fatal(got)
+	}
+	if got := run("plan-approve", "--session-id", strings.ToUpper(id), "--revision", "1", "--actor", " reviewer ", "--json"); got != strings.Replace(want, "pending", "approved", 1)+"\n" {
+		t.Fatal(got)
+	}
+	run("server-stop")
+	run("server-start")
+	for method, expected := range map[string]string{"plan-preview": "Revision 1 · Approval approved", "plan-export": "<!-- wip: revision 1, approval approved -->"} {
+		if got := run(method, "--session-id", id); strings.Contains(got, "Specify which occurrence") || !strings.Contains(got, expected) || !strings.Contains(got, "Distinguish links with the same target.") {
+			t.Fatal(got)
+		}
+	}
+	var actors string
+	err = db.QueryRow(`SELECT group_concat(e.actor_id) FROM (SELECT * FROM events ORDER BY event_id) e
+ JOIN command_invocations i USING(session_id,invocation_id)
+ WHERE e.session_id=? AND e.kind='plan-approved' AND e.revision=1 AND i.command='plan-approve'
+ AND i.outcome='succeeded' AND i.actor_id=e.actor_id AND e.recorded_at>=i.started_at AND e.recorded_at<=i.finished_at`, id).Scan(&actors)
+	if err != nil || actors != "owner, reviewer " {
+		t.Fatalf("actors %q: %v", actors, err)
+	}
 	run("server-stop")
 }

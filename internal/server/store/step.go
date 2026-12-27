@@ -43,12 +43,19 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	}
 	end := now()
 	var invocation int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,task_id,step_id,command,started_at,finished_at,duration_ms,origin,outcome,response_bytes)
- VALUES (?,?,?,?,?,?,?,'server','succeeded',?) RETURNING invocation_id`, session, step.TaskID, step.stepID(), command, started.UnixMicro(), end.UnixMicro(), end.Sub(started).Milliseconds(), len(result)).Scan(&invocation)
+	err = tx.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,task_id,step_id,actor_id,command,started_at,finished_at,duration_ms,origin,outcome,response_bytes)
+ VALUES (?,?,?,?,?,?,?,?,'server','succeeded',?) RETURNING invocation_id`, session, step.TaskID, step.stepID(), step.actor, command, started.UnixMicro(), end.UnixMicro(), end.Sub(started).Milliseconds(), len(result)).Scan(&invocation)
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO events(session_id,task_id,step_id,invocation_id,recorded_at,kind,revision) VALUES (?,?,?,?,?,?,?)`, session, step.TaskID, step.stepID(), invocation, at, kind, step.revision)
+	if command == "task-start" {
+		_, err = tx.ExecContext(ctx, `INSERT INTO events(session_id,task_id,actor_id,invocation_id,recorded_at,kind,revision)
+ VALUES (?,?,?,?,?,'task-started',?)`, session, step.TaskID, step.actor, invocation, at, step.revision)
+		if err != nil {
+			return nil, err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO events(session_id,task_id,step_id,actor_id,invocation_id,recorded_at,kind,revision,reason) VALUES (?,?,?,?,?,?,?,?,?)`, session, step.TaskID, step.stepID(), step.actor, invocation, at, kind, step.revision, step.reason)
 	if err != nil {
 		return nil, err
 	}
@@ -60,6 +67,8 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 
 type transitionScope struct {
 	rpc.StepIdentity
+	reason   *string
+	actor    *string
 	revision *int64
 }
 

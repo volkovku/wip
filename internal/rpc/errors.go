@@ -25,4 +25,7 @@ const (
 	CodeLegacyPlan         = -32012
 	CodePlanTooLarge       = -32013
 	CodeLegacyTaskConflict = -32014
+	CodeStaleRevision      = -32015
+	CodeApprovalRequired   = -32016
+	CodeTaskClaimed        = -32017
 )
