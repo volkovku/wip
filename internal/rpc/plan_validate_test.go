@@ -96,3 +96,58 @@ func TestPlanValidationStoredClient(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanValidationDraftRemoval(t *testing.T) {
+	_, db := stepServer(t, time.Now)
+	handler := rpc.Handler(endpoint, credential, func() {}, rpc.SessionMethods{
+		ImportPlan: store.ImportPlan(db, time.Now), EditPlan: store.EditPlan(db, time.Now),
+		ApprovePlan: store.ApprovePlan(db, time.Now), ValidatePlan: store.ValidatePlan(db),
+		StartStep: store.StartStep(db, time.Now), FinishStep: store.FinishStep(db, time.Now),
+		TrackQuery: store.TrackQuery(db, time.Now), History: store.History(db), Status: store.SessionStatus(db),
+	})
+	call := func(method, params, want string) string {
+		t.Helper()
+		raw := sendStep(handler, method, params).Body.String()
+		if !strings.Contains(raw, want) {
+			t.Fatalf("%s: %s", method, raw)
+		}
+		return raw
+	}
+	const original = `{"session_id":"` + stepSession + `","markdown":"# Goal\n## Task 4 Reader\n## Task 5 Resize"}`
+	const candidate = `{"session_id":"` + stepSession + `","markdown":"# Goal\n## Task 4 Reader"}`
+	const approval = `{"session_id":"` + stepSession + `","revision":2}`
+	call("plan.import", original, `"revision":1`)
+	call("plan.approve", decisionOne, `"approval":"approved"`)
+	call("task.delete", `{"session_id":"`+stepSession+`","task_id":5}`, `"revision":2`)
+	ready := call("plan.validate", querySession, `"revision":2,"approval":"pending","active_revision":1,"status":"ready"`)
+	call("step.start", `{"session_id":"`+stepSession+`","task_id":5,"name":"Investigation"}`, `"step_id":1`)
+	history := call("session.history", querySession, `"events"`)
+	status := call("session.status", querySession, `"workflow"`)
+	for _, params := range []string{candidate, querySession} {
+		raw := call("plan.validate", params, "Task 5. Keep the active task")
+		if !hasErrorCode(raw, rpc.CodeActiveTask) {
+			t.Fatal(raw)
+		}
+	}
+	if raw := call("plan.approve", approval, "unfinished step"); !hasErrorCode(raw, rpc.CodeActiveTask) {
+		t.Fatal(raw)
+	}
+	if history != call("session.history", querySession, `"events"`) || status != call("session.status", querySession, `"workflow"`) {
+		t.Fatal("the rejected operations changed workflow state")
+	}
+	call("step.finish", `{"session_id":"`+stepSession+`","step_id":1,"outcome":"succeeded"}`, `"task_id":5`)
+	if got := call("plan.validate", querySession, `"status":"ready"`); got != ready {
+		t.Fatal(got)
+	}
+	call("plan.approve", approval, `"approval":"approved"`)
+
+	var outcomes []string
+	for _, row := range trackedCalls(t, handler, querySession).Rows {
+		if row.Command == "plan-validate" {
+			outcomes = append(outcomes, row.Outcome)
+		}
+	}
+	if strings.Join(outcomes, ",") != "succeeded,rejected,rejected,succeeded" {
+		t.Fatal(outcomes)
+	}
+}

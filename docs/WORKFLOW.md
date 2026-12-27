@@ -183,6 +183,8 @@ With a filename, validation and import read a regular file, including a bare fil
 
 Run `wip plan-validate --session-id "$session_id" --json` to see the latest visible revision and its approval state. A pending or rejected draft takes precedence until discarded. The result includes `active_revision` for the approved base of a draft and `requires` for each task with prerequisites. An empty task list is valid. Missing checks appear as empty arrays in JSON and as `none` in text. A session without a plan returns an error.
 
+If a draft removes a task with an unfinished step on the approved plan, validation identifies the task and exits with code 1. Finish the step and validate the same revision again. Approval checks for open steps again because work can start after validation.
+
 Use the reported `revision` with `plan-preview --revision` and `plan-approve --revision`. A later edit supersedes that revision. Validation reports readiness independently of approval and leaves workflow state intact.
 
 Run `wip plan-validate plan.md --session-id "$session_id" --json` to see which checks and criteria the server would require. When a task omits its prerequisite list, validation and import inherit that list from the draft if one exists, or from the current plan. The server records each attempt in the command log. Validation leaves the plan, approval, progress, activity and workflow history intact. Import repeats the checks against the session at that time. Both commands check that a draft preview and export will fit the response limit after discard.
