@@ -397,11 +397,18 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 			return validateSessionID(op.SessionID)
 		}
 	}
-	for _, action := range []string{"approve", "reject"} {
+	draft := &Operation{}
+	startDraft := command("plan-draft", "plan.draft", "Start a draft from the approved revision", draft)
+	startDraft.Flags().StringVar(&draft.SessionID, "session-id", "", "Session UUID")
+	startDraft.PreRunE = func(cmd *cobra.Command, args []string) error { return validateSessionID(draft.SessionID) }
+	for _, action := range []string{"approve", "reject", "discard"} {
 		op := &Operation{}
 		description := "Approve the current plan revision"
 		if action == "reject" {
 			description = "Request changes to the current plan revision"
+		}
+		if action == "discard" {
+			description = "Discard a draft and resume the approved revision"
 		}
 		decision := command("plan-"+action, "plan."+action, description, op)
 		decision.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")

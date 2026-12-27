@@ -30,6 +30,7 @@ func (task taskState) eligible() bool {
 }
 
 type workflow struct {
+	draft             *rpc.PlanDraft
 	source            *rpc.Source
 	sourceBoundary    int64
 	checkpointBase    string
@@ -48,8 +49,12 @@ type workflow struct {
 }
 
 func readWorkflow(ctx context.Context, tx *sql.Tx, id string, selected int64) (workflow, error) {
-	view, err := loadPlan(ctx, tx, rpc.PlanSelector{SessionID: id})
-	w := workflow{view: view, identity: rpc.QueryIdentity{StartResult: view.StartResult}}
+	view, draft, err := loadWorkflowPlan(ctx, tx, id)
+	return readWorkflowView(ctx, tx, id, selected, view, draft, err)
+}
+
+func readWorkflowView(ctx context.Context, tx *sql.Tx, id string, selected int64, view planView, draft *rpc.PlanDraft, err error) (workflow, error) {
+	w := workflow{draft: draft, view: view, identity: rpc.QueryIdentity{StartResult: view.StartResult}}
 	if err == rpc.ErrPlanNotFound {
 		return w, nil
 	}
@@ -74,14 +79,14 @@ WHERE session_id=? AND revision=? ORDER BY event_id DESC LIMIT 1),'')`, id, view
  WHERE e.session_id=? AND e.kind='step-started' AND s.finished_at IS NULL
  AND EXISTS(SELECT 1 FROM events WHERE session_id=e.session_id AND invocation_id=e.invocation_id AND kind='task-started')
 )
-SELECT t.task_id,json_extract(item.value,'$.Summary'),t.state,coalesce(c.actor_id,''),c.step_id,EXISTS(SELECT 1 FROM task_handoffs WHERE session_id=t.session_id AND task_id=t.task_id),b.reason,
+SELECT json_extract(item.value,'$.ID'),json_extract(item.value,'$.Summary'),coalesce(t.state,'open'),coalesce(c.actor_id,''),c.step_id,EXISTS(SELECT 1 FROM task_handoffs WHERE session_id=t.session_id AND task_id=t.task_id),b.reason,
 (SELECT json_group_array(d.prerequisite_id ORDER BY d.prerequisite_id) FROM task_dependencies d JOIN tasks p ON p.session_id=d.session_id AND p.task_id=d.prerequisite_id
 WHERE d.session_id=t.session_id AND d.revision=? AND d.task_id=t.task_id AND p.state<>'closed')
 FROM json_each(?,'$.Tasks') item
-JOIN tasks t ON t.session_id=? AND t.task_id=json_extract(item.value,'$.ID')
+LEFT JOIN tasks t ON t.session_id=? AND t.task_id=json_extract(item.value,'$.ID')
 LEFT JOIN claims c ON c.task_id=t.task_id
 LEFT JOIN task_blocks b ON b.session_id=t.session_id AND b.task_id=t.task_id
-WHERE ?=0 OR t.task_id=? OR ? ORDER BY item.key`, id, view.Revision, view.definition, id, selected, selected, len(reviews) > 0)
+WHERE item.type='object' AND (?=0 OR json_extract(item.value,'$.ID')=? OR ?) ORDER BY item.key`, id, view.Revision, view.definition, id, selected, selected, len(reviews) > 0)
 	if err != nil {
 		return w, err
 	}
@@ -156,13 +161,13 @@ WHERE ?=0 OR t.task_id=? OR ? ORDER BY item.key`, id, view.Revision, view.defini
 		w.reviewCurrent = w.review != nil && !excluded[event] && event > w.sourceBoundary && matchesSource(w.review, w.source)
 	}
 	if selected != 0 && len(w.tasks) > 0 {
-		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? OR revision=? AND kind IN ('plan-imported','plan-approved','plan-rejected','task-added','task-edited','task-moved','task-deleted','dependency-added','dependency-removed','requirement-added','requirement-edited','requirement-deleted','criterion-added','criterion-edited','criterion-deleted'))`, id, selected, view.Revision).Scan(&w.tasks[0].version)
+		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? AND (revision IS NULL OR revision<=?) OR revision=? AND kind IN ('plan-imported','plan-approved','plan-rejected','task-added','task-edited','task-moved','task-deleted','dependency-added','dependency-removed','requirement-added','requirement-edited','requirement-deleted','criterion-added','criterion-edited','criterion-deleted'))`, id, selected, view.Revision, view.Revision).Scan(&w.tasks[0].version)
 	}
 	return w, err
 }
 
 func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, error) {
-	result := rpc.SessionNext{QueryIdentity: w.identity, Actor: "agent", Completed: w.completed, Total: len(w.tasks)}
+	result := rpc.SessionNext{Draft: w.draft, QueryIdentity: w.identity, Actor: "agent", Completed: w.completed, Total: len(w.tasks)}
 	if w.identity.Revision == nil {
 		var issue string
 		if err := tx.QueryRowContext(ctx, "SELECT issue_value FROM sessions WHERE session_id=?", w.view.SessionID).Scan(&issue); err != nil {
@@ -212,6 +217,12 @@ func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, e
 				result.Action = "verify"
 				result.Reason = "Run the final session checks"
 			} else if w.reviewCurrent && w.review.Decision == "approved" {
+				if w.draft != nil {
+					result.Action = "draft-decision"
+					result.Actor = "owner"
+					result.Reason = fmt.Sprintf("Resolve draft revision %d before closing the session", w.draft.Revision)
+					return result, nil
+				}
 				result.Action = "session-finish"
 				result.Reason = "Run session-finish"
 				var open sql.NullInt64

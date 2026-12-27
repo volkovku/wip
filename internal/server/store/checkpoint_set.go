@@ -13,7 +13,7 @@ func SetCheckpoint(db *sql.DB, now func() time.Time) rpc.CheckpointWriter {
 	return func(ctx context.Context, params rpc.CheckpointParams, started time.Time, id json.RawMessage) (json.RawMessage, error) {
 		return transition(ctx, db, now, started, id, params.SessionID, "checkpoint-set", "checkpoint-set", func(tx *sql.Tx, scope *transitionScope, at int64) (any, error) {
 			report := params.Report
-			view, err := loadPlan(ctx, tx, rpc.PlanSelector{SessionID: params.SessionID})
+			view, _, err := loadWorkflowPlan(ctx, tx, params.SessionID)
 			if err != nil {
 				return nil, err
 			}
@@ -80,7 +80,7 @@ AND ?3 IS NOT (SELECT json_extract(report,'$.verified_digest') FROM checkpoints
 		if err := rows.Scan(&task); err != nil {
 			return err
 		}
-		if err := checkTaskSize(ctx, tx, result.SessionID, task); err != nil {
+		if err := checkTaskSize(ctx, tx, result.SessionID, task, nil); err != nil {
 			return err
 		}
 	}

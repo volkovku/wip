@@ -11,6 +11,7 @@ import (
 
 type planView struct {
 	rpc.PlanRevision
+	wasDraft    bool
 	definition  string
 	reason      string
 	finished    bool
@@ -29,13 +30,18 @@ func loadPlan(ctx context.Context, db planQuery, selector rpc.PlanSelector) (pla
 	view.SessionID = selector.SessionID
 	var number sql.NullInt64
 	err := db.QueryRowContext(ctx, `SELECT s.project_id,s.finished_at IS NOT NULL,pause.session_id IS NOT NULL,coalesce(pause.reason,''),p.revision,coalesce(p.definition,''),
- coalesce(substr(e.kind,6),'pending'),coalesce(e.reason,'')
+ coalesce(substr(e.kind,6),'pending'),coalesce(e.reason,''),coalesce(d.base_revision,0)
  FROM sessions s
  LEFT JOIN session_pauses pause ON pause.session_id=s.session_id
  LEFT JOIN plans p ON p.session_id=s.session_id AND (? IS NULL OR p.revision=?)
+ LEFT JOIN plan_drafts d ON d.session_id=p.session_id AND d.revision=p.revision
  LEFT JOIN events e ON e.event_id=(SELECT event_id FROM events WHERE session_id=p.session_id AND revision=p.revision
- AND kind IN ('plan-approved','plan-rejected') ORDER BY event_id DESC LIMIT 1)
- WHERE s.session_id=? ORDER BY p.revision DESC LIMIT 1`, selector.Revision, selector.Revision, selector.SessionID).Scan(&view.ProjectID, &view.finished, &view.paused, &view.pauseReason, &number, &view.definition, &view.Approval, &view.reason)
+ AND kind IN ('plan-approved','plan-rejected','plan-discarded') ORDER BY event_id DESC LIMIT 1)
+ WHERE s.session_id=? AND (? IS NOT NULL OR NOT EXISTS (
+ SELECT 1 FROM events discarded JOIN plan_drafts branch USING(session_id,revision)
+ WHERE discarded.session_id=p.session_id AND discarded.kind='plan-discarded'
+ AND p.revision>branch.base_revision AND p.revision<=discarded.revision
+ )) ORDER BY p.revision DESC LIMIT 1`, selector.Revision, selector.Revision, selector.SessionID, selector.Revision).Scan(&view.ProjectID, &view.finished, &view.paused, &view.pauseReason, &number, &view.definition, &view.Approval, &view.reason, &view.ActiveRevision)
 	if err == sql.ErrNoRows {
 		return view, rpc.ErrSessionNotFound
 	}
@@ -49,7 +55,21 @@ func loadPlan(ctx context.Context, db planQuery, selector rpc.PlanSelector) (pla
 		return view, rpc.ErrPlanNotFound
 	}
 	view.Revision = number.Int64
+	view.wasDraft = view.ActiveRevision != 0
+	if view.Approval == "approved" {
+		view.ActiveRevision = 0
+	}
 	return view, nil
+}
+
+func loadWorkflowPlan(ctx context.Context, tx *sql.Tx, session string) (planView, *rpc.PlanDraft, error) {
+	view, err := loadPlan(ctx, tx, rpc.PlanSelector{SessionID: session})
+	if err != nil || view.ActiveRevision == 0 {
+		return view, nil, err
+	}
+	draft := &rpc.PlanDraft{Revision: view.Revision, Approval: view.Approval, Reason: shortText(view.reason)}
+	active, err := loadPlan(ctx, tx, rpc.PlanSelector{SessionID: session, Revision: &view.ActiveRevision})
+	return active, draft, err
 }
 
 func ReadPlan(db *sql.DB) rpc.PlanReader {

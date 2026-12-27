@@ -76,7 +76,9 @@ func EditPlan(db *sql.DB, now func() time.Time) rpc.PlanEditor {
 				}
 			case "task.add":
 				var last int64
-				if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(task_id),0) FROM tasks WHERE session_id=?", params.SessionID).Scan(&last); err != nil {
+				if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(id),0) FROM (
+ SELECT task_id AS id FROM tasks WHERE session_id=?1
+ UNION ALL SELECT json_extract(item.value,'$.ID') FROM plans,json_each(definition,'$.Tasks') item WHERE session_id=?1)`, params.SessionID).Scan(&last); err != nil {
 					return nil, err
 				}
 				if last == math.MaxInt64 {
@@ -102,7 +104,7 @@ func EditPlan(db *sql.DB, now func() time.Time) rpc.PlanEditor {
 					scope.editedTasks = append(scope.editedTasks, task.ID)
 				}
 			}
-			result.PlanRevision, err = saveRevision(ctx, tx, scope, view.Revision+1, def, method, params)
+			result.PlanRevision, err = saveRevision(ctx, tx, scope, def, method, params)
 			return result, err
 		})
 	}
@@ -112,29 +114,78 @@ func normalizeBody(text string) string {
 	return strings.Trim(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 }
 
-func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, revision int64, definition plan.Definition, method string, params rpc.PlanEdit) (rpc.PlanRevision, error) {
+func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, definition plan.Definition, method string, params rpc.PlanEdit) (rpc.PlanRevision, error) {
+	var revision int64
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(revision),0)+1 FROM plans WHERE session_id=?", scope.SessionID).Scan(&revision); err != nil {
+		return rpc.PlanRevision{}, err
+	}
 	scope.revision = &revision
 	result := rpc.PlanRevision{StartResult: rpc.StartResult{SessionID: scope.SessionID, ProjectID: scope.ProjectID}, Revision: revision, Approval: "pending"}
+	var previous planView
 	if revision > 1 {
-		if err := retainTasks(ctx, tx, scope, revision, &definition); err != nil {
+		var err error
+		previous, err = loadPlan(ctx, tx, rpc.PlanSelector{SessionID: scope.SessionID})
+		if err != nil {
 			return result, err
+		}
+		result.ActiveRevision = previous.ActiveRevision
+		if previous.Approval == "approved" {
+			result.ActiveRevision = previous.Revision
+		}
+		base := previous
+		if previous.ActiveRevision != 0 && method == "plan.import" {
+			base, err = loadPlan(ctx, tx, rpc.PlanSelector{SessionID: scope.SessionID, Revision: &previous.ActiveRevision})
+			if err != nil {
+				return result, err
+			}
+		}
+		var prior plan.Definition
+		if err := json.Unmarshal([]byte(base.definition), &prior); err != nil {
+			return result, err
+		}
+		// The export marker is descriptive. Restore it from stored task
+		// history before rendering, never from supplied Markdown.
+		closed := map[int64]bool{}
+		for _, task := range prior.Tasks {
+			if task.ImportedClosed {
+				closed[task.ID] = true
+			}
+		}
+		for i := range definition.Tasks {
+			definition.Tasks[i].ImportedClosed = closed[definition.Tasks[i].ID]
+		}
+		if result.ActiveRevision == 0 {
+			if err := reopenChangedTasks(ctx, tx, scope, prior, definition); err != nil {
+				return result, err
+			}
 		}
 	}
 	body, err := json.Marshal(definition)
 	if err != nil {
 		return result, err
 	}
-	if err := updateTasks(ctx, tx, scope.SessionID, string(body)); err != nil {
-		return result, err
+	if result.ActiveRevision == 0 {
+		if err := updateTasks(ctx, tx, scope.SessionID, string(body)); err != nil {
+			return result, err
+		}
+	} else {
+		if err := checkTasks(ctx, tx, scope.SessionID, string(body)); err != nil {
+			return result, err
+		}
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO plans VALUES (?,?,?)", scope.SessionID, revision, string(body))
 	if err != nil {
 		return result, err
 	}
+	if result.ActiveRevision != 0 {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO plan_drafts VALUES (?,?,?)", scope.SessionID, revision, result.ActiveRevision); err != nil {
+			return result, err
+		}
+	}
 	if method == "plan.import" {
-		err = importDependencies(ctx, tx, result, &definition)
+		err = importDependencies(ctx, tx, result, previous.Revision, &definition)
 	} else {
-		err = updateDependencies(ctx, tx, method, params, revision)
+		err = updateDependencies(ctx, tx, method, params, revision, previous.Revision)
 		if err == nil {
 			err = loadDependencies(ctx, tx, scope.SessionID, revision, &definition)
 		}
@@ -169,26 +220,17 @@ func checkRepresentation(def plan.Definition) error {
 	return nil
 }
 
-func retainTasks(ctx context.Context, tx *sql.Tx, scope *transitionScope, revision int64, next *plan.Definition) error {
-	var raw string
-	if err := tx.QueryRowContext(ctx, "SELECT definition FROM plans WHERE session_id=? AND revision=?", scope.SessionID, revision-1).Scan(&raw); err != nil {
-		return err
-	}
-	var previous plan.Definition
-	if err := json.Unmarshal([]byte(raw), &previous); err != nil {
-		return err
-	}
+func reopenChangedTasks(ctx context.Context, tx *sql.Tx, scope *transitionScope, previous, next plan.Definition) error {
 	sameShared := plan.SameRules(previous.Shared, next.Shared)
 	prior := make(map[int64]plan.Task, len(previous.Tasks))
 	for _, task := range previous.Tasks {
 		prior[task.ID] = task
 	}
-	for i, task := range next.Tasks {
+	for _, task := range next.Tasks {
 		old, ok := prior[task.ID]
 		if !ok {
 			continue
 		}
-		next.Tasks[i].ImportedClosed = old.ImportedClosed
 		if sameShared && plan.SameObligations(old, task) {
 			continue
 		}

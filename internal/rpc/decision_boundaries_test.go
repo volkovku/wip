@@ -158,8 +158,11 @@ func TestDecisionRaces(t *testing.T) {
 				t.Fatal(a, b)
 			}
 			var last string
-			if err := db.QueryRow("SELECT kind FROM events ORDER BY event_id DESC LIMIT 1").Scan(&last); err != nil || tc.second == "plan.import" && last != "plan-imported" || tc.second == "plan.reject" && last != "plan-rejected" {
+			if err := db.QueryRow("SELECT kind FROM events ORDER BY event_id DESC LIMIT 1").Scan(&last); err != nil || tc.second == "plan.import" && last != "plan-imported" && !(tc.first == "task.start" && last == "step-started") || tc.second == "plan.reject" && last != "plan-rejected" {
 				t.Fatal(last, err)
+			}
+			if tc.first == "task.start" && tc.second == "plan.import" && !success {
+				t.Fatal("draft prevented an active claim", a, b)
 			}
 			var count int
 			query := "SELECT count(*) FROM steps"

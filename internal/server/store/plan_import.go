@@ -45,11 +45,12 @@ func importRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, def
 			return rpc.PlanRevision{}, rpc.ErrLegacyTaskConflict
 		}
 	}
-	return saveRevision(ctx, tx, scope, revision, definition, "plan.import", rpc.PlanEdit{})
+	return saveRevision(ctx, tx, scope, definition, "plan.import", rpc.PlanEdit{})
 }
 
-func updateTasks(ctx context.Context, tx *sql.Tx, session, definition string) error {
-	const incoming = `WITH incoming AS (SELECT json_extract(value,'$.ID') AS task_id,json_extract(value,'$.ImportedClosed') AS closed FROM json_each(?,'$.Tasks') WHERE type='object') `
+const incoming = `WITH incoming AS (SELECT json_extract(value,'$.ID') AS task_id,json_extract(value,'$.ImportedClosed') AS closed FROM json_each(?,'$.Tasks') WHERE type='object') `
+
+func checkTasks(ctx context.Context, tx *sql.Tx, session, definition string) error {
 	// Preserve retired-ID precedence and name the lowest conflicting ID.
 	var reused, active sql.NullInt64
 	err := tx.QueryRowContext(ctx, incoming+`SELECT
@@ -64,7 +65,14 @@ func updateTasks(ctx context.Context, tx *sql.Tx, session, definition string) er
 	if active.Valid {
 		return rpc.PlanIssue{Location: fmt.Sprintf("Task %d", active.Int64), Err: rpc.ErrActiveTask}
 	}
-	_, err = tx.ExecContext(ctx, incoming+`INSERT OR IGNORE INTO retired_tasks(session_id,task_id)
+	return nil
+}
+
+func updateTasks(ctx context.Context, tx *sql.Tx, session, definition string) error {
+	if err := checkTasks(ctx, tx, session, definition); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, incoming+`INSERT OR IGNORE INTO retired_tasks(session_id,task_id)
  SELECT session_id,task_id FROM tasks WHERE session_id=? AND task_id NOT IN (SELECT task_id FROM incoming)`, definition, session)
 	if err != nil {
 		return err

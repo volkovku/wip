@@ -8,7 +8,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 Use `wip --help` for the command list and `wip <command> --help` for flags. The [installation guide](INSTALL.md) includes a complete example. Use the [discovery commands](#finding-a-session) to find a UUID, then pass it as `--session-id` to every [session command](#session-commands). Only `session-start` creates a session. It requires `--project-id`, `--issue`, `--branch` and `--working-tree`.
 
-All 56 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
+All 58 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
 
 ## Command names
 
@@ -172,6 +172,8 @@ While paused, allow reads and ordinary check reports about ongoing work. Reject 
 | --- | --- | --- |
 | `plan-import <file>` | `plan.import` | Import a new plan revision |
 | `plan-validate <file>` | `plan.validate` | Inspect an import candidate and its required checks |
+| `plan-draft` | `plan.draft` | Copy the approved revision into a new pending draft |
+| `plan-discard --revision <n> [--actor <name>]` | `plan.discard` | Discard the current draft and resume its approved base |
 | `plan-export [--revision <n>]` | `plan.export` | Render the stored revision as Markdown |
 | `plan-preview [--revision <n>]` | `plan.preview` | Full plan with its revision and approval state |
 | `plan-approve --revision <n> [--actor <name>]` | `plan.approve` | Record approval of the previewed revision |
@@ -179,7 +181,7 @@ While paused, allow reads and ordinary check reports about ongoing work. Reject 
 
 Validation and import read a regular file, including a bare filename. Use UTF-8 text up to 1 MiB with LF or CRLF line endings and optional tabs. The CLI and server reject blank text, malformed UTF-8 and unsafe control characters. Import prints its new revision number. Both views write to stdout and default to the latest revision. Export produces Markdown. Preview produces standalone HTML with links and images shown as inert text. Use `--json` for the identifiers, revision, approval state and selected document.
 
-Run `wip plan-validate plan.md --session-id "$session_id" --json` to see which checks and criteria the server would require. The server tests the candidate against the current session and records the attempt in the command log. Validation leaves the plan, approval, progress, activity and workflow history intact. Import repeats the checks against the session at that time.
+Run `wip plan-validate plan.md --session-id "$session_id" --json` to see which checks and criteria the server would require. When a task omits its prerequisite list, validation and import inherit that list from the draft if one exists, or from the current plan. The server records each attempt in the command log. Validation leaves the plan, approval, progress, activity and workflow history intact. Import repeats the checks against the session at that time.
 
 - `ready` means the file can be imported and presented for approval. Review the saved revision with `plan-preview` before deciding.
 - `unresolved` means the file can be imported but approval requires mapping the items in `unmapped`. Follow the `diagnostic` to assign task IDs.
@@ -227,7 +229,7 @@ The second link stays highlighted while visible.
 
 Use one `#` goal and at least one `## Task <id> <summary>`. A goal or task can have a body. Before the tasks, use `## Requirement <id>` and at most one `## Checks` list. Within a task, use `### Requirement <id>`, `### Criterion <id>`, at most one `### Examples` section and one `### Checks` list. Named sections need content. Fenced examples preserve headings and checkboxes as text. IDs are positive decimal integers through 9223372036854775807. Task, requirement and criterion IDs are separate. Shared and local requirements share one ID space.
 
-Each import creates a revision starting at 1, even when the file is unchanged. Edit an export and import it to reorder tasks or change their definitions. Keep IDs to preserve state and step references. New tasks start open. Omitting a task reserves its ID and removes it from the current plan. Finish its open steps first. Earlier revisions remain readable after restart and session completion. Imports require an open session. Metadata in the file cannot choose a revision, grant approval or change a task's state.
+Each import creates a revision starting at 1, even when the file is unchanged. Edit an export and import it to reorder tasks or change their definitions. Keep IDs to preserve state and step references. New tasks start open. Removing a task reserves its ID when the change takes effect. Finish its open steps first. Earlier revisions remain readable after restart and session completion. Imports require an open session. Metadata in the file cannot choose a revision, grant approval or change a task's state.
 
 For a first import, see [migrating a checklist](#migrating-a-checklist).
 
@@ -240,7 +242,21 @@ wip plan-preview --session-id "$session_id" --revision 1 > feedback.html
 wip plan-approve --session-id "$session_id" --revision 1
 ```
 
-Each decision prints the revision and state, such as `1 rejected` or `1 approved`. With `--json`, both commands return `session_id`, `project_id`, `revision` and `approval`. The last decision wins, including repeated decisions on one revision. Preview shows the current rejection reason as escaped text. Export includes the state in its status comment. Approval clears feedback from the preview and preserves the rejection in history.
+Each decision prints the revision and state, such as `1 rejected` or `1 approved`. With `--json`, the commands return `session_id`, `project_id`, `revision` and `approval`. Before the first approval, the last decision wins. Preview shows the current rejection reason as escaped text. Export includes the state in its status comment. Approval clears feedback from the preview and preserves the rejection in history.
+
+After approval, an edit or import starts a draft automatically. Use `plan-draft` to copy the approved revision explicitly when no draft exists. For example, with revision 1 approved, this creates revision 2 and adds a criterion in revision 3.
+
+```sh
+wip plan-draft --session-id "$session_id"
+wip criterion-add 1 "Keep the original position" --session-id "$session_id"
+wip plan-preview --session-id "$session_id" > draft.html
+wip plan-reject --session-id "$session_id" --revision 3 --reason "Specify the position"
+wip plan-discard --session-id "$session_id" --revision 3
+```
+
+Edits, imports and rule or dependency lists use the latest proposal. Preview and export show the proposal and its approved base. JSON adds `active_revision` to draft results. The dashboard, `session-status` and `session-next` show both the approved plan and a pending or rejected draft. JSON reports `draft` with its revision, approval and optional rejection reason. Task details, progress, claims, checks, reviews and checkpoints use the approved revision while you revise the draft.
+
+Approve the exact draft to activate it against current progress. The server checks removals again, including steps opened during drafting. An approval or discard of a superseded draft fails. A rejected draft can be revised, approved or discarded. Discard restores the approved plan as the default view and retains earlier revisions and decisions in history. New revision numbers always increase.
 
 The actor defaults to `owner`. Actor names identify the caller's reported attribution. Use nonblank UTF-8 without unsafe controls. Rejection requires a reason and allows tabs and LF or CRLF line breaks. Both fields preserve surrounding spaces. Use `--reason=<text>` or `--actor=<name>` for values starting with two dashes.
 
@@ -316,7 +332,7 @@ Remove dependencies involving a task before deleting it. Reject cycles, self-dep
 
 Requirement and criterion IDs are stable within the session. New IDs exceed previous IDs of the same kind, including deleted entries. With no task filter, `requirement-list` returns the shared requirements followed by local requirements in plan order. A task filter keeps shared and matching local requirements. The `requirements` and `criteria` arrays contain `id`, `text` and `task_id` for local entries. Shared entries omit `task_id`. Lists preserve approval and create no workflow events.
 
-Each successful edit creates one pending revision and one history event. The previous revision and its reports remain available. Review the new plan with `plan-preview` or `plan-export` and approve it before continuing implementation. The editor accepts up to 1 MiB per text field and rejects changes that would alter the structure of the exported Markdown or exceed the 8 MiB limit for previews, exports or affected task details. Shared requirement changes check all current tasks.
+Each successful edit creates one pending revision and one history event. The previous revision and its reports remain available. Review the new plan with `plan-preview` or `plan-export` and approve it before implementing the proposed changes. The editor accepts up to 1 MiB per text field and rejects changes that would alter the structure of the exported Markdown or exceed the 8 MiB limit for previews or exports. The server checks affected task details before the changes take effect.
 
 Creation prints the new ID. Other edits print the revision and `pending`. With `--json`, edits and lists return `session_id`, `project_id`, `revision` and `approval`. Edits include the affected `task_id`, `requirement_id` or `criterion_id` and the prerequisite ID as `requires` for dependency changes. RPC parameters use the same names as the CLI flags with underscores in place of hyphens. Positional IDs use the corresponding ID field and positional text uses `text`.
 
@@ -336,7 +352,7 @@ Creation prints the new ID. Other edits print the revision and `pending`. With `
 
 Use `wip task-start 3 --session-id "$session_id" --actor worker` to claim an open task in the approved current revision. The actor defaults to `agent`. Only one worker can hold the claim at a time. The command prints the new implementation step ID and supports the same JSON fields as `step-start`.
 
-Use `--if-version N` with `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check`, `task-done` or `task-reopen` to require the version displayed by `task-show`. The server compares the latest event ID for this task or a plan import, edit or decision in this session. Progress on another task and reads leave the version stable. A new plan revision affects every task. On conflict, reload the task with the suggested command before deciding whether to retry.
+Use `--if-version N` with `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check`, `task-done` or `task-reopen` to require the version displayed by `task-show`. The server compares the latest event ID for this task or a plan import, edit or decision in this session. Progress on another task and reads leave the version stable. An approved revision updates every task version. A pending draft leaves active task versions intact. On conflict, reload the task with the suggested command before deciding whether to retry.
 
 A manual block holds open or active work. A block or an unmet prerequisite prevents starting or completing the task. Unblocking clears the manual reason and preserves any prerequisites and live claim. Use `--actor` to attribute either operation, defaulting to `agent`. The reason follows the same text rules as plan rejection. A pause prevents claims and completion. During a pause or pending approval, workers can still block, unblock and hand off current open tasks.
 
@@ -369,7 +385,7 @@ wip task-reopen 3 --session-id "$session_id" --reason "Repeat the resize check" 
 
 The server records `task-reopened` with the actor, reason and task ID. The actor defaults to `agent`. The server rejects a stale version, an already open task or a paused or finished session. When an early reviewer requests changes, resolve the findings and obtain approval of the corrected task before reopening. Reopening retains plan approval and earlier history. Dependent work must wait for the prerequisite to close again. Submit fresh task reports before `task-done` and repeat the required session checks and final review.
 
-An edit or import also reopens closed tasks whose effective requirements, criteria or named checks changed. Shared rules affect all tasks. Local rules affect only their task. Order changes and equivalent check lists preserve progress. The server records each automatic reopen with the revision change. Preview and approve the new revision before continuing.
+Approving a draft reopens closed tasks whose effective requirements, criteria or named checks changed. Shared rules affect all tasks. Local rules affect only their task. Order changes and equivalent check lists preserve progress. The server records each automatic reopen with the approval. Before the first approval, edits and imports apply directly to the initial plan.
 
 ### Steps and notes
 
@@ -485,14 +501,15 @@ For both review types, use the source from the last successful correction check 
 
 ## Decisions and evidence
 
-The server uses the same decision for `session-next` and the stage in `session-status`. Each query reads the latest saved revision, including pending and rejected revisions. Paused and finished sessions remain readable.
+The server uses the same decision for `session-next` and the stage in `session-status`. Each query reads the active plan and any outstanding draft. Paused and finished sessions remain readable.
 
 Evaluate `session-next` using only stored records. Return the same decision until those records change. Use this order.
 
-1. Report a finished session or recommend `session-resume` for a paused one. Otherwise request a missing plan, corrections to a rejected plan or approval of a pending revision.
-2. In an approved plan, handle requested task reviews and their corrections first. Then skip closed and blocked tasks. Continue an eligible live claim with its holder, resume a task with a handoff or start an open task, in that order. Break ties in saved order. A named step alone has no effect on selection. A handoff does not create a block. When no task is eligible, report the blockers and direct the agent to task details.
-3. When all tasks are closed, resolve outstanding findings. Request any missing session checks for the current source, then the required final review.
-4. Once the review is approved, recommend closing any remaining open steps, then recommend `session-finish`. Preserve the final reports with the completed session.
+1. Report a finished session or recommend `session-resume` for a paused one. Without an approved plan, request a missing plan, corrections to a rejected plan or approval of a pending revision.
+2. In an approved plan, report any [checkpoint blocker](#session-checkpoints) and how to clear it before recommending work.
+3. Handle requested task reviews and their corrections first. Then skip closed and blocked tasks. Continue an eligible live claim with its holder, resume a task with a handoff or start an open task, in that order. Break ties in saved order. A named step alone has no effect on selection. A handoff does not create a block. When no task is eligible, report the blockers and direct the agent to task details.
+4. When all tasks are closed, resolve outstanding findings. Request any missing session checks for the current source, then the required final review.
+5. Once the review is approved, request a decision on any outstanding draft with `draft-decision`. Recommend closing any remaining open steps, then recommend `session-finish`. Preserve the final reports with the completed session.
 
 Bind approval to the plan's requirements, task definitions and acceptance criteria. Changing those requires a new approval. Updating progress leaves the approval intact.
 
@@ -501,7 +518,7 @@ Once all tasks in an approved plan are closed and all corrections have passed, t
 Agents run checks outside `wip`. The `task-check` and `session-verify` commands accept reports. Store the check name, outcome, reporter, relevant task or session, plan revision and step times. Preserve any supplied source revision, digest or evidence reference as metadata. Commands and references in a report are inert text.
 
 - Each nonblank top-level item in a shared or local Checks list names one required session or task check. Drop the list marker, trim and fold whitespace on both sides and preserve case and inline Markdown. Repeated names count once. Extra reports remain visible.
-- Use the last applicable event for each check or criterion in its session, revision and scope. Task checks apply only to their own task and [source at completion](#task-progress). A missing, failed or explicitly invalidated report leaves that check pending. A fresh revision starts without applicable results.
+- Use the last applicable event for each check or criterion in its session, revision and scope. Task checks apply only to their own task and [source at completion](#task-progress). A missing, failed or explicitly invalidated report leaves that check pending. A newly approved revision starts without applicable results.
 - Keep all previous reports in history, including reports that an agent has superseded.
 
 Only an agent can report an external source change. An edit outside `wip` alone never changes a session's status.

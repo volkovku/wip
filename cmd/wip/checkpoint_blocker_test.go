@@ -89,7 +89,7 @@ func TestCheckpointBlockerRevision(t *testing.T) {
 	c.run("plan-approve", "--revision", "1")
 	c.expectNext("blocked", "Missing example")
 	c.run("task-add", "--summary", "Three")
-	c.expectNext("approve")
+	c.expectNext("blocked", "Missing example", `"draft":{"revision":2`)
 	c.run("plan-approve", "--revision", "2")
 	c.expectNext("start")
 	c.run("task-done", "1")

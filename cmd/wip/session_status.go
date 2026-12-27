@@ -30,6 +30,12 @@ func sessionStatus(ctx context.Context, op cli.Operation) error {
 	fmt.Fprintln(&text, "State   ", status.State)
 	fmt.Fprintln(&text, "Stage   ", status.Workflow.Stage)
 	fmt.Fprintf(&text, "Progress %d/%d · %d blocked\n", status.Workflow.Completed, status.Workflow.Total, status.Workflow.Blocked)
+	if draft := status.Workflow.Draft; draft != nil {
+		fmt.Fprintf(&text, "Active revision %d · Draft revision %d %s\n", *status.Workflow.Revision, draft.Revision, draft.Approval)
+		if draft.Reason != "" {
+			fmt.Fprintln(&text, cli.TerminalText(draft.Reason))
+		}
+	}
 	fmt.Fprintln(&text, "Reason  ", cli.TerminalText(status.Workflow.Reason))
 	fmt.Fprintln(&text, "Project ", cli.TerminalText(status.ProjectID))
 	fmt.Fprintln(&text, "Branch  ", cli.TerminalText(status.Branch))

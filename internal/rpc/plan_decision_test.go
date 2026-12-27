@@ -55,7 +55,7 @@ func TestPlanDecisions(t *testing.T) {
 		if err := json.Unmarshal([]byte(check("plan.export", selector, `"approval":"`+state+`"`)), &export); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(preview.Result.HTML, "Approval "+state) || !strings.Contains(export.Result.Markdown, "approval "+state+" -->") || strings.Contains(export.Result.Markdown, "occurrence") || strings.Contains(export.Result.Markdown, server.URL) {
+		if !strings.Contains(preview.Result.HTML, "Approval "+state) || !strings.Contains(export.Result.Markdown, "approval "+state) || strings.Contains(export.Result.Markdown, "occurrence") || strings.Contains(export.Result.Markdown, server.URL) {
 			t.Fatal(preview, export)
 		}
 		if feedback != "" && !strings.Contains(preview.Result.HTML, feedback) || feedback == "" && (strings.Contains(preview.Result.HTML, "occurrence") || strings.Contains(preview.Result.HTML, server.URL)) || strings.Contains(preview.Result.HTML, "<img") {
@@ -132,7 +132,9 @@ func TestPlanDecisions(t *testing.T) {
 	recommend("continue", 2, "")
 	check("plan.import", importDoc(strings.Replace(pending, "pending", "approved", 1)), `"revision":3`)
 	recommend("approve", 3, "")
-	views(latest, "pending", "")
+	if draft := views(latest, "pending", ""); !strings.Contains(draft, "approval pending, active revision 2 -->") {
+		t.Fatal(draft)
+	}
 	const other = "c57f0636-9391-43dd-9bcb-00dae2bfba4a"
 	if _, err := db.Exec(`INSERT INTO sessions VALUES (?,'ader','prompt','other','main','/missing',1767225600000000,NULL,1767225600000000);
  UPDATE sessions SET finished_at=last_activity_at WHERE session_id=?2`, other, stepSession); err != nil {

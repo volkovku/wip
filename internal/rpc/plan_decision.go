@@ -23,7 +23,7 @@ type PlanDecider func(context.Context, PlanDecisionParams, time.Time, json.RawMe
 
 func decidePlan(ctx context.Context, endpoint, credential, method, approval string, params PlanDecisionParams) (PlanRevision, error) {
 	session, err := uuid.Parse(params.SessionID)
-	if err != nil || params.Revision <= 0 || params.Actor != "" && !ValidActor(params.Actor) || approval == "approved" && params.Reason != "" || approval == "rejected" && ValidateReason(params.Reason) != nil {
+	if err != nil || params.Revision <= 0 || params.Actor != "" && !ValidActor(params.Actor) || approval != "rejected" && params.Reason != "" || approval == "rejected" && ValidateReason(params.Reason) != nil {
 		return PlanRevision{}, ErrProtocol
 	}
 	raw, err := call(ctx, endpoint, credential, method, params)

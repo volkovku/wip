@@ -49,13 +49,16 @@ func TestPlanDependencyRoundTrip(t *testing.T) {
 	}
 	output(t, c.cmd("server-stop"))
 	output(t, c.cmd("server-start"))
-	if got := c.run("task-list"); strings.Index(got, "Second") >= strings.Index(got, "First") {
+	if got := c.run("task-list"); got != "#9 closed First\n#3 open Second\n" {
 		t.Fatal(got)
 	}
-	if got := c.run("plan-export"); !strings.Contains(got, edge) {
+	if got := c.run("plan-export"); !strings.Contains(got, edge) || strings.Index(got, "Second") >= strings.Index(got, "First") {
 		t.Fatal(got)
 	}
 	c.run("plan-approve", "--revision", "4")
+	if got := c.run("task-list"); got != "#3 open Second\n#9 closed First\n" {
+		t.Fatal(got)
+	}
 	c.run("task-reopen", "9", "--reason", "Retry")
 	c.reject("blocked", "task-start", "3")
 	c.run("dependency-remove", "3", "--requires", "9")

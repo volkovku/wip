@@ -19,7 +19,9 @@
       <span>{{.Next.Completed}} of {{.Next.Total}} complete</span>
       <span>{{.Status.Workflow.Blocked}} blocked</span>
       <span>{{if .Next.Revision}}Plan {{.Next.Revision}} {{.Next.Approval}}{{else}}No plan{{end}}</span>
+      {{with .Next.Draft}}<span>Draft {{.Revision}} {{.Approval}}</span>{{end}}
     </div>
+    {{with .Next.Draft}}{{with .Reason}}<p>{{.}}</p>{{end}}{{end}}
     <p class="action"><strong>{{.Next.Actor}}</strong> · {{.Next.Reason}}</p>
     {{if .Revisions}}
     <form action="/dashboard/session/{{.Status.SessionID}}/plan" target="_blank">
