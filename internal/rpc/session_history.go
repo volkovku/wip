@@ -198,11 +198,11 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 		return event.TaskID != nil && event.Revision != nil && event.StepID == nil && event.Actor == ""
 	case "session-started":
 		return event.TaskID == nil && event.StepID == nil && event.Revision == nil && event.Actor == ""
-	case "plan-drafted", "plan-imported", "plan-approved", "plan-rejected", "plan-discarded":
+	case "plan-edited", "plan-drafted", "plan-imported", "plan-approved", "plan-rejected", "plan-discarded":
 		if event.TaskID != nil || event.StepID != nil || event.Revision == nil {
 			return false
 		}
-		if event.Kind == "plan-imported" || event.Kind == "plan-drafted" {
+		if event.Kind == "plan-edited" || event.Kind == "plan-imported" || event.Kind == "plan-drafted" {
 			return event.Actor == ""
 		}
 		return event.Actor != "" && (event.Kind != "plan-rejected" || event.Reason != "")

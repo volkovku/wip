@@ -58,6 +58,14 @@ func registerEditor(command func(string, string, string, *Operation) *cobra.Comm
 					p.TaskID = id
 				}
 			}
+			if cmd.Flags().Changed("goal") {
+				value, _ := cmd.Flags().GetString("goal")
+				p.Goal = &value
+			}
+			if cmd.Flags().Changed("description") {
+				value, _ := cmd.Flags().GetString("description")
+				p.Description = &value
+			}
 			if cmd.Flags().Changed("summary") {
 				value, _ := cmd.Flags().GetString("summary")
 				p.Summary = &value
@@ -86,6 +94,9 @@ func registerEditor(command func(string, string, string, *Operation) *cobra.Comm
 		}
 		return cmd
 	}
+	goal := register("plan-edit", "Change the plan goal or description", "")
+	goal.Flags().String("goal", "", "Single-line plan goal")
+	goal.Flags().String("description", "", "Plan description (empty to clear)")
 	for _, cmd := range []*cobra.Command{register("task-add", "Append a task to the plan", ""), register("task-edit", "Change a task summary or details", "<task_id>")} {
 		cmd.Flags().String("summary", "", "Task summary")
 		cmd.Flags().String("details", "", "Task details")

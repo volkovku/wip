@@ -135,6 +135,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = planReject(ctx, params, sessions.RejectPlan, started, id)
 	case "plan.approve":
 		reply.Result, reply.Error = planApprove(ctx, params, sessions.ApprovePlan, started, id)
+	case "plan.edit":
+		reply.Result, reply.Error = editPlanGoal(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "plan.draft":
 		reply.Result, reply.Error = planDraft(ctx, params, sessions.DraftPlan, started, id)
 	case "plan.discard":

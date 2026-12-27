@@ -73,6 +73,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `task-show` | `task.show` | `session_id`, positive integer `task_id` |
 | `plan-import` | `plan.import` | `session_id`, `markdown` |
 | `plan-validate` | `plan.validate` | `session_id`, `markdown` |
+| `plan-edit` | `plan.edit` | `session_id` and at least one of `goal` or `description` |
 | `plan-draft` | `plan.draft` | `session_id` |
 | `plan-discard` | `plan.discard` | `session_id`, integer `revision`, optional `actor` |
 | `plan-export` | `plan.export` | `session_id`, optional integer `revision` |
@@ -196,6 +197,8 @@ Schema 17 links each proposal to its approved base in `plan_drafts`. It keeps ex
 Approval applies the saved definition in one transaction. The server checks live steps again, reserves removed IDs, adds new tasks and compares obligations with the base. It reopens only closed tasks with changed requirements, criteria or named checks. Rejection preserves the draft and feedback. Neither rejection nor discard changes active task records. Competing approval and discard requests serialize under the writer lock.
 
 `plan.validate` runs the same import checks in a transaction that rolls back before the dispatcher completes the invocation. The result contains the session and project identifiers, status, task criteria and normalized check names. Unmapped criteria include a diagnostic. Invalid candidates use the corresponding import error code. A later import evaluates the candidate again against the current session.
+
+`plan.edit` writes the goal and its body to the existing plan definition. A first edit requires a goal. The server checks the Markdown round trip before committing the revision, activity and `plan-edited` event with the successful invocation. The result includes the pending revision and its approved base when drafting.
 
 Each [individual edit](WORKFLOW.md#task-editing-and-dependencies) creates a pending revision under the same writer lock. The server allocates IDs inside the session, preserves previous revisions and copies the dependency graph forward with any requested change. A Markdown round trip preserves prerequisite IDs across reordering. Validate the graph before accepting a new revision. A new task can initialize the plan from the session issue. Task order and stable IDs are independent.
 

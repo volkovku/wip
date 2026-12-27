@@ -13,6 +13,7 @@ var sessionMethods = map[string]bool{
 	"comment.add":  true,
 	"decision.add": true,
 	"plan.preview": false, "plan.export": false, "plan.import": true, "plan.reject": true, "plan.approve": true,
+	"plan.edit":     true,
 	"plan.validate": false,
 	"plan.draft":    true, "plan.discard": true,
 	"step.start": true, "step.finish": true,

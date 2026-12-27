@@ -33,7 +33,7 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip password-clear --help
 ```
 
-All nine help commands exit with code 0 and print usage to stdout. Root help lists 58 commands. Help and argument validation work offline without a server or a database.
+All nine help commands exit with code 0 and print usage to stdout. Root help lists 59 commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status
@@ -110,6 +110,8 @@ wip session-status --session-id "$session_id" --json
 ```
 
 Save the [five-task example](docs/WORKFLOW.md#plan-revisions) as `plan.md`. The CLI reads one regular UTF-8 file of up to 1 MiB, including a bare filename. Import prints the new revision number. Open `review.html` offline. Approve the revision shown there or request changes with `wip plan-reject --session-id "$session_id" --revision 1 --reason "Specify which occurrence stays selected."`. Each import needs a new approval. To revise the plan, edit `saved.md` and import it again with the same session ID.
+
+To build a plan without a file, start with `wip plan-edit --session-id "$session_id" --goal "Preserve link selection on resize"` in a new session. Add tasks with `task-add` and review the latest revision. See [plan revisions](docs/WORKFLOW.md#plan-revisions) for a multiline description and partial edits.
 
 After approval, edits and imports create drafts. Use `wip plan-draft --session-id "$session_id"` to copy the approved plan explicitly. The active plan keeps its progress until you approve the proposed revision. Use `wip plan-discard --session-id "$session_id" --revision 2` to discard draft 2 and return to the approved plan.
 

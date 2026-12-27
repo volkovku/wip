@@ -8,7 +8,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 Use `wip --help` for the command list and `wip <command> --help` for flags. The [installation guide](INSTALL.md) includes a complete example. Use the [discovery commands](#finding-a-session) to find a UUID, then pass it as `--session-id` to every [session command](#session-commands). Only `session-start` creates a session. It requires `--project-id`, `--issue`, `--branch` and `--working-tree`.
 
-All 58 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
+All 59 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
 
 ## Command names
 
@@ -172,12 +172,25 @@ While paused, allow reads and ordinary check reports about ongoing work. Reject 
 | --- | --- | --- |
 | `plan-import <file>` | `plan.import` | Import a new plan revision |
 | `plan-validate <file>` | `plan.validate` | Inspect an import candidate and its required checks |
+| `plan-edit [--goal <text>] [--description <text>]` | `plan.edit` | Set the plan goal or its description in a new pending revision |
 | `plan-draft` | `plan.draft` | Copy the approved revision into a new pending draft |
 | `plan-discard --revision <n> [--actor <name>]` | `plan.discard` | Discard the current draft and resume its approved base |
 | `plan-export [--revision <n>]` | `plan.export` | Render the stored revision as Markdown |
 | `plan-preview [--revision <n>]` | `plan.preview` | Full plan with its revision and approval state |
 | `plan-approve --revision <n> [--actor <name>]` | `plan.approve` | Record approval of the previewed revision |
 | `plan-reject --revision <n> --reason <text> [--actor <name>]` | `plan.reject` | Record the rejection and requested changes against that revision |
+
+Use `plan-edit` to record the agreed scope before adding tasks. In a session without a plan, supply a goal to create revision 1 with no tasks. The first `task-add` preserves that scope and creates revision 2.
+
+```sh
+wip plan-edit --session-id "$session_id" --goal "Preserve link selection on resize" \
+  --description "Keep the selected occurrence visible.
+Leave navigation shortcuts as they are."
+wip task-add --session-id "$session_id" --summary "Track the selected occurrence"
+wip plan-preview --session-id "$session_id" > review.html
+```
+
+Supply at least one field. Use a nonblank single line for the goal and put the multiline description under the goal heading. Omit a field to keep its value or pass `--description=` to clear the body. The server rejects text that would add a task or change another section on reimport. The command prints the revision and `pending`. After approval, an edit creates a draft. `session-next` uses the approved goal until the owner approves the draft. Changing only these fields preserves completed tasks, IDs and dependencies. `session-status` still reports the original issue.
 
 Validation and import read a regular file, including a bare filename. Use UTF-8 text up to 1 MiB with LF or CRLF line endings and optional tabs. The CLI and server reject blank text, malformed UTF-8 and unsafe control characters. Import prints its new revision number. Both views write to stdout and default to the latest revision. Export produces Markdown. Preview produces standalone HTML with links and images shown as inert text. Use `--json` for the identifiers, revision, approval state and selected document.
 
@@ -313,7 +326,7 @@ wip plan-approve --revision 2 --session-id "$session_id"
 | `dependency-remove 3 --requires 2` | `dependency.remove` | Remove that prerequisite |
 | `dependency-list 3` | `dependency.list` | List direct prerequisites and their current states |
 
-Use `--session-id` on every command. With no existing plan, `task-add` takes the goal from the issue and creates revision 1. If the goal contains unsafe control characters, import a plan with a safe title first. The original issue stays intact. Later tasks append to the current plan. A summary is one nonblank line. Omit a field to preserve it or use `--details=` to clear details. Task positions start at 1. Removing the last task leaves an empty pending revision. Its export has a `<!-- wip: no tasks -->` marker for re-import into an existing plan. The next task gets a new ID above every previous task ID.
+Use `--session-id` on every command. With no existing plan, `task-add` takes the goal from the issue and creates revision 1. If the goal contains unsafe control characters, use `plan-edit` with a safe goal first. The original issue stays intact. Later tasks append to the current plan. A summary is one nonblank line. Omit a field to preserve it or use `--details=` to clear details. Task positions start at 1. Removing the last task leaves an empty pending revision. Its export has a `<!-- wip: no tasks -->` marker for re-import into an existing plan. The next task gets a new ID above every previous task ID.
 
 Remove dependencies involving a task before deleting it. Reject cycles, self-dependencies, duplicates and references to missing tasks. A task becomes eligible only when all prerequisites are complete and any manual block has been cleared. Individual edits carry dependencies forward. Exports include a `### Requires` list of prerequisite IDs under each dependent task. On import an explicit list replaces that task’s prerequisites. Omitting the list preserves the edges of a retained task, including when importing an older export. Use `dependency-remove` to remove the last edge. The server rejects a missing prerequisite even when the import omitted its task. `dependency-list` shows direct prerequisites by ascending task ID and includes their current status. Its JSON result contains `prerequisites` with `task_id` and `status` for each entry.
 

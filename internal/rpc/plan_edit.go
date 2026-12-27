@@ -11,6 +11,8 @@ import (
 )
 
 type PlanEdit struct {
+	Goal          *string `json:"goal,omitempty"`
+	Description   *string `json:"description,omitempty"`
 	CriterionID   int64   `json:"criterion_id,omitempty"`
 	RequirementID int64   `json:"requirement_id,omitempty"`
 	Text          *string `json:"text,omitempty"`
@@ -35,6 +37,31 @@ type PlanEditor func(context.Context, string, PlanEdit, time.Time, json.RawMessa
 func (p PlanEdit) Validate(method string) error {
 	if _, err := uuid.Parse(p.SessionID); err != nil {
 		return err
+	}
+	if method == "plan.edit" {
+		if p.Goal == nil && p.Description == nil {
+			return errors.New("provide a goal or description")
+		}
+		if p.Goal != nil {
+			if err := ValidateMarkdown(*p.Goal); err != nil {
+				return errors.New("invalid goal: " + err.Error())
+			}
+			if strings.ContainsAny(*p.Goal, "\r\n") {
+				return errors.New("goal must be one line")
+			}
+		}
+		if p.Description != nil && *p.Description != "" {
+			if err := ValidateMarkdown(*p.Description); err != nil {
+				return errors.New("invalid description: " + err.Error())
+			}
+		}
+		if p.TaskID != 0 || p.Position != 0 || p.Requires != 0 || p.RequirementID != 0 || p.CriterionID != 0 || p.Text != nil || p.Summary != nil || p.Details != nil {
+			return errors.New("unexpected plan fields")
+		}
+		return nil
+	}
+	if p.Goal != nil || p.Description != nil {
+		return errors.New("unexpected goal or description")
 	}
 	if p.TaskID < 0 || p.Position < 0 || p.Requires < 0 || p.RequirementID < 0 || p.CriterionID < 0 {
 		return errors.New("IDs and positions must be positive")
@@ -152,6 +179,14 @@ func planEdit(ctx context.Context, method string, fields map[string]json.RawMess
 			}
 		case "session_id":
 			params.SessionID = querySessionID(fields)
+		case "goal":
+			if jsonv2.Unmarshal(raw, &params.Goal) != nil || params.Goal == nil {
+				return nil, invalid
+			}
+		case "description":
+			if jsonv2.Unmarshal(raw, &params.Description) != nil || params.Description == nil {
+				return nil, invalid
+			}
 		case "summary":
 			if jsonv2.Unmarshal(raw, &params.Summary) != nil || params.Summary == nil {
 				return nil, invalid
@@ -228,6 +263,9 @@ func validateRule(method string, task, id int64, text *string) error {
 }
 
 func (r EditResult) matches(method string, p PlanEdit) bool {
+	if method == "plan.edit" {
+		return r.TaskID == 0 && r.CriterionID == 0 && r.RequirementID == 0 && r.Requires == 0
+	}
 	if strings.HasPrefix(method, "criterion.") {
 		return r.CriterionID > 0 && (p.CriterionID == 0 || r.CriterionID == p.CriterionID) && r.Requires == 0 && r.RequirementID == 0 && r.TaskID > 0 && (p.TaskID == 0 || r.TaskID == p.TaskID)
 	}

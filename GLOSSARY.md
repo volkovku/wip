@@ -19,7 +19,7 @@ _Avoid using a branch name or worktree path as a synonym for project ID._
 
 ## Plans and tasks
 
-**Plan** — The goal, requirements, ordered tasks, examples, acceptance criteria, and required checks for a session. A **plan revision** is one saved version. Importing Markdown or changing task definitions, order, dependencies, requirements, or criteria creates a new revision.
+**Plan** — The goal, its optional description, requirements, ordered tasks, examples, acceptance criteria, and required checks for a session. A **plan revision** is one saved version. Importing Markdown or changing the goal, description, task definitions, order, dependencies, requirements, or criteria creates a new revision.
 
 **Plan preview** — The full plan for a selected revision, including its approval state. A **plan export** renders the same revision as Markdown. Editing an exported file affects the stored plan only when someone imports it. See [plan revisions](docs/WORKFLOW.md#plan-revisions).
 
