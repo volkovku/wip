@@ -6,7 +6,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 ## Current CLI
 
-The [Linux build](../README.md#linux-build-and-smoke-test) supports local help and validation for `server-start`, `server-state`, `server-stop`, `project-list`, `session-list`, `session-start`, `session-status`, `session-next`, `task-list`, `task-show`, `step-start`, `step-finish`, `plan-import`, `plan-export`, `plan-preview`, `plan-approve`, `plan-reject` and `task-start`. Use `wip --help` or add `--help` to a command for its flags. Help exits with code 0.
+The [Linux build](../README.md#linux-build-and-smoke-test) supports local help and validation for `server-start`, `server-state`, `server-stop`, `project-list`, `session-list`, `session-start`, `session-status`, `session-next`, `task-list`, `task-show`, `step-start`, `step-finish`, `plan-import`, `plan-export`, `plan-preview`, `plan-approve`, `plan-reject`, `task-start`, `password-set`, `password-status` and `password-clear`. Use `wip --help` or add `--help` to a command for its flags. Help exits with code 0.
 
 - `session-list` accepts an optional `--project-id` filter. Omit it for all projects.
 - `session-start` requires `--project-id`, `--issue`, `--branch` and `--working-tree`. The CLI preserves the supplied text and labels.
@@ -14,15 +14,15 @@ The [Linux build](../README.md#linux-build-and-smoke-test) supports local help a
 - `step-start` requires a name and `--session-id`. Use `--task-id` for an existing open task.
 - `step-finish` requires a step ID, `--session-id` and `--outcome`.
 
-Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All eighteen commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
+Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All 21 commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
 
-The three server commands, session creation, all four agent queries, all five plan commands, `task-start` and both step commands work now. Discovery commands `project-list` and `session-list` are pending. If the server is absent, the CLI suggests `wip server-start`. Runtime failures, including an unknown session or an unreadable issue file, exit with code 1. The remaining sections also describe commands planned for the first release.
+The three server commands, the three password commands, session creation, all four agent queries, all five plan commands, `task-start` and both step commands work now. Discovery commands `project-list` and `session-list` are pending. When a command needs an absent server, the CLI suggests `wip server-start`. Runtime failures, including an unknown session or an unreadable issue file, exit with code 1. The remaining sections also describe commands planned for the first release.
 
 ## Command names
 
 Use `wip <resource>-<action>` with a singular resource name. For example, `session-start` creates a session, `task-start` claims a task and `step-start` opens a named step. Use `session-next` to ask what to do next, since the answer can be a plan decision, a task or a final review.
 
-The CLI starts the server locally with `server-start` and checks readiness with `server.state`. Every other command maps to a `<resource>.<action>` JSON-RPC method. For example, `task-show` calls `task.show`.
+The CLI starts the server locally with `server-start` and checks readiness with `server.state`. Except for the local password commands, every other command maps to a `<resource>.<action>` JSON-RPC method. For example, `task-show` calls `task.show`.
 
 See the [server lifecycle](ARCHITECTURE.md#server-lifecycle), [discovery commands](#finding-a-session), [session creation example](#agent-workflow) and [commands for an existing session](#session-commands).
 
@@ -41,6 +41,16 @@ The server stores `wip.db` in its owner's private application data directory. It
 | Windows | `%LOCALAPPDATA%\wip` |
 
 SQLite is authoritative for plans, progress, decisions, checks and history. Markdown imports create explicit revisions. Markdown exports and HTML previews render a selected revision. Editing an export has no effect until someone imports it. Removing a worktree leaves the session and its history intact.
+
+## Dashboard password
+
+Run these commands offline as the server user with the same absolute `XDG_CONFIG_HOME`. They access only `$XDG_CONFIG_HOME/wip/dashboard-password`, which defaults to `~/.config/wip/dashboard-password`.
+
+- `wip password-set` prompts twice on stderr with echo off. Press Enter to submit each line or Ctrl+C to cancel. For automation, redirect one line into `wip password-set --stdin` and close the input. Supply 1–4096 bytes of nonblank UTF-8 without control characters. Spaces count. One optional LF or CRLF terminator on redirected input does not count.
+- `wip password-status` reports the saved configuration for the next start. A legacy plaintext file or malformed verifier prevents startup and status. Run `wip password-set` to replace it explicitly.
+- `wip password-clear` removes the private file immediately, even if its contents are invalid. It succeeds when the file is absent. Anyone who can reach the loopback port can read the dashboard after an unprotected start.
+
+With `--json`, each command reports the resulting setting as `{"enabled":true}` or `{"enabled":false}`. A running server retains its original setting even on a repeated start. Run `wip server-stop` then `wip server-start` to apply changes. Sign in as `wip` when protection is enabled.
 
 ## Identity and time
 

@@ -16,6 +16,7 @@ Add dependencies as the code starts using them. Record the selected module versi
 | API | `net/http`, `encoding/json`, [JSON-RPC 2.0](https://www.jsonrpc.org/specification) | Authenticated local HTTP calls with typed request and result structures |
 | Output | `encoding/json`, `log/slog` | Stable JSON responses on stdout and diagnostics on stderr |
 | Configuration | CLI flags and SQLite | Per-invocation options and persistent project settings |
+| Dashboard protection | [Argon2id](https://pkg.go.dev/golang.org/x/crypto/argon2), `crypto/rand`, `crypto/subtle`, [Unix terminal and file operations](https://pkg.go.dev/golang.org/x/sys/unix) | Hidden password entry, private atomic verifier replacement and bounded authentication |
 | User data | [adrg/xdg](https://pkg.go.dev/github.com/adrg/xdg) | Resolve `xdg.DataHome` and append `wip` for all projects |
 | Identity and time | [Go `uuid`](https://pkg.go.dev/uuid), `time` | Agent-supplied project IDs, server-generated session UUIDs, UTC timestamps and RFC 3339 output |
 | Storage | `database/sql`, [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) | Explicit SQL and transactions with a driver that supports builds without CGO |
@@ -26,7 +27,7 @@ Add dependencies as the code starts using them. Record the selected module versi
 
 ## Process boundaries
 
-The executable has two roles. The CLI parses commands, discovers the server and formats RPC results. The server owns the database, state transitions and dashboard. Keep both within the [storage boundary](ARCHITECTURE.md#storage-boundary). Use typed JSON-RPC 2.0 messages over HTTP. Go's [`net/rpc/jsonrpc`](https://pkg.go.dev/net/rpc/jsonrpc) implements version 1.0.
+The executable has two roles. The CLI parses commands, discovers the server and formats RPC results. The [password commands](WORKFLOW.md#dashboard-password) manage local configuration without a server. The server owns the database, state transitions and dashboard. Keep both within the [storage boundary](ARCHITECTURE.md#storage-boundary). Use typed JSON-RPC 2.0 messages over HTTP. Go's [`net/rpc/jsonrpc`](https://pkg.go.dev/net/rpc/jsonrpc) implements version 1.0.
 
 The server sends SSE notifications after committing a transition. On notification or reconnection, the dashboard refreshes the affected view through the server. Release database transactions before waiting on a browser.
 

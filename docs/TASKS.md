@@ -34,6 +34,8 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
 - [x] [WIP-08 — Implement agent queries](tasks/WIP-08-agent-queries.md)
   - `task-list`, `task-show`, `session-next`
 - [x] [WIP-09 — Show progress in a local browser](tasks/WIP-09-web-dashboard.md)
+- [x] [WIP-23 — Manage the dashboard password locally](tasks/WIP-23-dashboard-password.md)
+  - `password-set`, `password-status`, `password-clear`
 
 ## 3. Finish work with evidence
 

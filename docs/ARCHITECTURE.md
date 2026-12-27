@@ -12,6 +12,8 @@ Browser ─── HTML and SSE ────┘
 
 The CLI validates arguments, sends requests and formats responses. Only the server opens SQLite and runs migrations. It validates records, applies state transitions and answers queries using stored data. The dashboard receives notifications after database commits.
 
+The [dashboard password commands](WORKFLOW.md#dashboard-password) manage one local configuration file offline. They skip service discovery, RPC, SQLite and session tracking.
+
 - Agents own all external work. They retrieve issues, manage source code, run checks and report outcomes.
 - Treat URLs, branch names, worktree paths and evidence references as data. The CLI, server and dashboard never follow supplied URLs, preview remote content, consult Git or inspect worktrees. A missing directory or an unreachable URL has no effect on a session.
 - The CLI can read a file explicitly supplied for import and send its contents. The server never opens a client-supplied path. A command in a plan or report is text and is never executed by `wip`.
@@ -42,6 +44,10 @@ With no instance, return `{"state":"stopped","endpoint":null}`. When another pro
 ## Browser access
 
 The server reads the [optional dashboard password](../README.md#follow-work-in-the-browser) once at startup. HTTP Basic protects all dashboard routes when configured. The signed RPC endpoint has independent credentials. Browser requests require the exact listener host and port. Reject foreign origins and embedding. Serve escaped text, embedded assets and uncached responses.
+
+The CLI writes only a single PHC record `$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>`. Each set uses a fresh 16-byte random salt and a 32-byte result, both in canonical unpadded Base64. The CLI atomically replaces the verifier with a private sibling file at mode 0600. It creates the owner-controlled `wip` directory at mode 0700 when needed. Startup and status validate the record without rewriting it.
+
+The dashboard limits concurrent Argon2id checks to two per server. Waiting requests honor cancellation. Compare hashes in constant time and release capacity before rendering or streaming.
 
 The index follows all sessions. The session page subscribes to `/dashboard/events?session=<uuid>` and refreshes on connection, reconnection and each committed change to that session. An index stream omits the selector. Notifications carry no session content. A slow stream can coalesce updates. The database snapshot ends before rendering or waiting on the network. The dashboard reads stored records directly through the server and skips invocation tracking.
 

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -206,7 +207,33 @@ func TestDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	password = " päss:word "
-	write(password+"\r\n", 0600)
+	const fixture = "$argon2id$v=19$m=19456,t=2,p=1$MDEyMzQ1Njc4OWFiY2RlZg$EUXHuPHjgfBZYUW+MkS6rbju4lHIFg9EoZtMZHILmsw"
+	write("legacy plaintext", 0600)
+	legacy := cmd("server-start")
+	if out, err := legacy.CombinedOutput(); err == nil {
+		testOwner(t, scope)
+		t.Fatal("accepted plaintext")
+	} else if !strings.Contains(string(out), "wip password-set") || strings.Contains(string(out), "legacy plaintext") {
+		t.Fatal("unsafe legacy diagnostic")
+	}
+	var previousSalt string
+	for range 2 {
+		set := cmd("password-set", "--stdin")
+		set.Stdin = strings.NewReader(password + "\r\n")
+		if output(t, set) != "Dashboard password set.\nRestart a running server to apply.\n" {
+			t.Fatal("wrong set confirmation")
+		}
+		info, err := os.Stat(passwordFile)
+		if err != nil || info.Mode() != 0600 {
+			t.Fatal("expected a private regular file")
+		}
+		data, err := os.ReadFile(passwordFile)
+		parts := strings.Split(string(data), "$")
+		if err != nil || len(parts) != 6 || strings.Join(parts[:4], "$") != "$argon2id$v=19$m=19456,t=2,p=1" || len(parts[4]) != 22 || len(parts[5]) != 43 || parts[4] == previousSalt {
+			t.Fatal("expected a fresh Argon2id record")
+		}
+		previousSalt = parts[4]
+	}
 	origin = start()
 	for _, path := range []string{"/dashboard/", "/dashboard/events", "/dashboard/index.js", "/dashboard/style.css"} {
 		if resp := request(path, "", "", nil, 401); !strings.HasPrefix(resp.Header.Get("WWW-Authenticate"), "Basic ") {
@@ -238,6 +265,36 @@ func TestDashboard(t *testing.T) {
 	}
 	_, live = stream()
 	refresh(live)
+	var streams []*http.Response
+	for range 4 {
+		resp, reader := stream()
+		refresh(reader)
+		streams = append(streams, resp)
+	}
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() {
+			req, err := http.NewRequest("GET", origin+"/dashboard/index.js", nil)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			req.SetBasicAuth("wip", password)
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != 200 {
+				t.Error("asset access failed")
+			}
+		})
+	}
+	wg.Wait()
+	for _, resp := range streams {
+		resp.Body.Close()
+	}
 	fourth := create("A", "New issue")
 	refresh(live)
 	if !strings.Contains(page(), fourth) {
@@ -247,8 +304,37 @@ func TestDashboard(t *testing.T) {
 	if _, err := io.ReadAll(live); err != nil {
 		t.Fatal(err)
 	}
+	write(fixture, 0600)
+	origin = start()
+	page()
+	replacement := cmd("password-set", "--stdin")
+	replacement.Stdin = strings.NewReader("replacement")
+	output(t, replacement)
+	if run("server-start") != origin+"/rpc\n" {
+		t.Fatal("changed service on repeat start")
+	}
+	page()
+	request("/dashboard/", "wip", "replacement", nil, 401)
+	run("server-stop")
+	origin = start()
+	request("/dashboard/", "wip", password, nil, 401)
+	password = "replacement"
+	page()
+	run("password-clear")
+	if run("password-status", "--json") != "{\"enabled\":false}\n" {
+		t.Fatal("wrong saved status")
+	}
+	request("/dashboard/", "", "", nil, 401)
+	page()
+	run("server-stop")
+	origin = start()
+	password = ""
+	page()
+	run("server-stop")
 	password = strings.Repeat("x", 4096)
-	write(password, 0600)
+	set := cmd("password-set", "--stdin")
+	set.Stdin = strings.NewReader(password)
+	output(t, set)
 	origin = start()
 	page()
 	run("server-stop")

@@ -2,27 +2,29 @@
 package dashboard
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/volkovku/wip/internal/password"
 )
 
 // New loads browser access settings once. The host includes the listener port.
 // Closing stopping ends live streams before the HTTP server drains requests.
 func New(host string, db *sql.DB, stopping <-chan struct{}) (*Dashboard, error) {
-	password, err := loadPassword()
+	verifier, err := password.Load()
 	if err != nil {
 		return nil, err
 	}
-	return &Dashboard{host: host, db: db, password: password, stopping: stopping, streams: make(map[*subscription]struct{})}, nil
+	return &Dashboard{host: host, db: db, password: verifier, checks: make(chan struct{}, 2), stopping: stopping, streams: make(map[*subscription]struct{})}, nil
 }
 
 type Dashboard struct {
 	host     string
 	db       *sql.DB
-	password *[sha256.Size]byte
+	password *password.Verifier
+	checks   chan struct{}
 	stopping <-chan struct{}
 	mu       sync.Mutex
 	streams  map[*subscription]struct{}

@@ -14,6 +14,7 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
+	Stdin       bool
 	Reason      string
 	Actor       string
 	PlanFile    string
@@ -85,8 +86,11 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 			if strings.HasPrefix(args[i], "-test.") {
 				return fmt.Errorf("unknown flag %q", args[i])
 			}
-			if step || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || cmd.Name() == "task-start" || strings.HasPrefix(cmd.Name(), "plan-") {
+			if step || strings.HasPrefix(cmd.Name(), "password-") || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || cmd.Name() == "task-start" || strings.HasPrefix(cmd.Name(), "plan-") {
 				name, _, _ := strings.Cut(args[i], "=")
+				if strings.HasPrefix(cmd.Name(), "password-") && strings.HasPrefix(name, "-hh") {
+					return fmt.Errorf("specify each flag only once")
+				}
 				if name == "-h" {
 					name = "--help"
 				}
@@ -163,6 +167,11 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		root.AddCommand(cmd)
 		return cmd
 	}
+	command("password-status", "", "Show saved dashboard protection", &Operation{})
+	command("password-clear", "", "Disable dashboard protection", &Operation{})
+	set := &Operation{}
+	password := command("password-set", "", "Set the dashboard password", set)
+	password.Flags().BoolVar(&set.Stdin, "stdin", false, "Read one line from redirected input")
 	command("server-start", "", "Start the local server", &Operation{})
 	command("server-state", "server.state", "Show local server state", &Operation{})
 	stop := command("server-stop", "server.stop", "Stop the local server", &Operation{})
@@ -354,10 +363,29 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		return validateSessionID(status.SessionID)
 	}
 
+	// Cobra can include rejected arguments in errors. Keep password command
+	// diagnostics independent of the supplied values, including leading flags.
+	redact := false
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "-") || arg == "help" {
+			continue
+		}
+		if strings.HasPrefix(arg, "password-") {
+			redact = true
+			break
+		}
+		if cmd, _, err := root.Find([]string{arg}); err == nil && cmd != root {
+			break
+		}
+	}
 	// Validate the command before Cobra registers its internal completion endpoints.
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		root.InitDefaultHelpCmd()
 		if _, _, err := root.Find(args[:1]); err != nil {
+			if redact {
+				fmt.Fprintln(diagnostics, "wip: invalid password command. Run wip --help for usage.")
+				return 2
+			}
 			fmt.Fprintf(diagnostics, "wip: %s\nRun wip --help for usage.\n", TerminalText(err.Error()))
 			return 2
 		}
@@ -368,6 +396,10 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 			break
 		}
 		if arg != "--help" && arg != "-h" {
+			if redact {
+				fmt.Fprintln(diagnostics, "wip: invalid password command. Run wip --help for usage.")
+				return 2
+			}
 			fmt.Fprintf(diagnostics, "wip: unknown flag %q\nRun wip --help for usage.\n", arg)
 			return 2
 		}
@@ -381,6 +413,9 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 	}
 	if cmd == nil || cmd.Name() == "help" {
 		cmd = root
+	}
+	if redact && code == 2 {
+		err = fmt.Errorf("invalid password command arguments")
 	}
 	fmt.Fprintf(diagnostics, "%s: %s\n", cmd.CommandPath(), TerminalText(err.Error()))
 	if code == 2 {

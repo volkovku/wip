@@ -24,6 +24,15 @@ func main() {
 }
 
 func execute(op cli.Operation) error {
+	if op.Command == "password-status" {
+		return passwordStatus(op)
+	}
+	if op.Command == "password-clear" {
+		return passwordClear(op)
+	}
+	if op.Command == "password-set" {
+		return passwordSet(op)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var state rpc.State

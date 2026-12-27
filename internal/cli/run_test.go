@@ -150,7 +150,7 @@ func TestCanonicalHelp(t *testing.T) {
 		}
 		commands = append(commands, fields[0])
 	}
-	want := []string{"plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "project-list", "server-start", "server-state", "server-stop", "session-list", "session-next", "session-start", "session-status", "step-finish", "step-start", "task-list", "task-show", "task-start"}
+	want := []string{"password-clear", "password-set", "password-status", "plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "project-list", "server-start", "server-state", "server-stop", "session-list", "session-next", "session-start", "session-status", "step-finish", "step-start", "task-list", "task-show", "task-start"}
 	if !slices.Equal(commands, want) {
 		t.Errorf("commands: %q", commands)
 	}
@@ -371,5 +371,45 @@ func TestQueryUsage(t *testing.T) {
 	got := invoke("task-show", "9223372036854775807", "--session-id", id)
 	if got.code != 0 || len(got.calls) != 1 || !reflect.DeepEqual(got.calls[0], cli.Operation{Command: "task-show", Method: "task.show", SessionID: id, TaskID: &max}) {
 		t.Fatal(got)
+	}
+}
+
+func TestPasswordUsage(t *testing.T) {
+	for _, flags := range [][]string{{"-hh=false"}, {"--help", "-hh=false"}, {"-hh"}, {"-h", "-hh=true"}, {"--help", "-h=false"}} {
+		got := invoke(append([]string{"password-clear"}, flags...)...)
+		if got.code != 2 || got.stdout != "" || got.stderr == "" || len(got.calls) != 0 {
+			t.Errorf("accepted repeated help for %q", flags)
+		}
+	}
+	for _, name := range []string{"password-status", "password-clear"} {
+		checkCall(t, cli.Operation{Command: name, JSON: true}, name, "--json")
+		for _, flag := range []string{"private-input", "--stdin", "--password=private-input"} {
+			got := invoke(name, flag)
+			if got.code != 2 || got.stdout != "" || got.stderr == "" || len(got.calls) != 0 || strings.Contains(got.stderr, "private-input") {
+				t.Error("wrong usage response")
+			}
+		}
+	}
+	checkCall(t, cli.Operation{Command: "password-set", Stdin: true, JSON: true}, "password-set", "--stdin", "--json")
+	for _, args := range [][]string{
+		{"password-set", "private-input"},
+		{"password-set", "--stdin", "private-input"},
+		{"password-set", "--", "private-input"},
+		{"password-set", "--password=private-input"},
+		{"password-set", "--stdin=private-input"},
+		{"password-set", "--json", "--json"},
+		{"password-set", "--stdin", "--stdin"},
+		{"password-set", "--help", "private-input"},
+		{"password-set", "--help", "--private-input"},
+		{"password-set", "--help", "-h"},
+		{"password-set", "--help", "-test.private-input"},
+		{"--private-input", "password-set"},
+		{"private-input", "password-set"},
+		{"help", "password-set", "private-input"},
+	} {
+		got := invoke(args...)
+		if got.code != 2 || got.stdout != "" || got.stderr == "" || len(got.calls) != 0 || strings.Contains(got.stderr, "private-input") {
+			t.Errorf("unsafe usage response for %q", args)
+		}
 	}
 }

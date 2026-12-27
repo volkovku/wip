@@ -18,9 +18,12 @@ With Go 1.27 or later, build from the repository root and check local help.
 CGO_ENABLED=0 go build ./cmd/wip
 ./wip --help
 ./wip session-start --help
+./wip password-set --help
+./wip password-status --help
+./wip password-clear --help
 ```
 
-Both help commands exit with code 0 and print usage to stdout. Root help lists eighteen commands. Help and argument validation work offline without a server or a database.
+All five help commands exit with code 0 and print usage to stdout. Root help lists 21 commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status
@@ -46,9 +49,9 @@ Expect `stopped`, the same loopback RPC URL on both starts, a JSON report with `
 
 Run `wip server-state` and replace `/rpc` in the reported URL with `/dashboard/`. For example, open `http://127.0.0.1:41873/dashboard/` when the endpoint is `http://127.0.0.1:41873/rpc`. The root path redirects there. Use the current port after a restart.
 
-**Anyone who can reach the loopback port can read the dashboard when the password file is absent.** To require a password, create `$XDG_CONFIG_HOME/wip/dashboard-password` before starting the server. The default is `~/.config/wip/dashboard-password`. Use an absolute configuration path and a regular file owned by the server user with mode `0600`. Store one nonblank UTF-8 line of at most 4096 bytes including the optional LF or CRLF. Spaces count and control characters are forbidden.
+**Anyone who can reach the loopback port can read the dashboard when the password file is absent.** Run `wip password-set` as the server user and enter the new password twice with echo off. For automation, redirect a single line from a private source into `wip password-set --stdin`. Sign in as `wip`.
 
-Sign in as `wip` with that password. Invalid files prevent startup. Restart the server to apply changes. See the [browser workflow](docs/WORKFLOW.md#human-workflow) for live updates and filters.
+Use `wip password-status` to check the saved setting. For a legacy plaintext file or invalid verifier, startup and status fail until you replace it with `wip password-set` or remove protection with `wip password-clear`. To apply a change to a running instance, run `wip server-stop` then `wip server-start`. See the [password commands](docs/WORKFLOW.md#dashboard-password) and [browser workflow](docs/WORKFLOW.md#human-workflow).
 
 ## Start and inspect a session
 
