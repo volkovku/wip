@@ -283,7 +283,7 @@ func TestStepHelpAndFlagNames(t *testing.T) {
 
 func TestPlanValidateHelp(t *testing.T) {
 	got := invoke("plan-validate", "--help")
-	for _, line := range []string{"wip plan-validate <file>", "--session-id", "--json", "ready", "unresolved", "exit 0", "exit 1"} {
+	for _, line := range []string{"wip plan-validate <file>", "wip plan-validate --session-id", "--session-id", "--json", "ready", "unresolved", "exit 0", "exit 1"} {
 		if !strings.Contains(got.stdout, line) {
 			t.Fatalf("missing %q in %s", line, got.stdout)
 		}
@@ -346,7 +346,12 @@ func TestPlanUsage(t *testing.T) {
 		args := []string{cmd, "--session-id", id}
 		if cmd == "plan-import" || cmd == "plan-validate" {
 			args = append(args, "plan.md")
-			checkUsageError(t, cmd, "--session-id", id)
+			if cmd == "plan-import" {
+				checkUsageError(t, cmd, "--session-id", id)
+			} else {
+				checkOperation(cli.Operation{Command: cmd, Method: "plan.validate", SessionID: id}, cmd, "--session-id", id)
+				checkUsageError(t, cmd, "--session-id", id, " ")
+			}
 		}
 		checkUsageError(t, cmd)
 		checkUsageError(t, append(args, "--session-id", id)...)

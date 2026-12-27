@@ -171,8 +171,8 @@ While paused, allow reads and ordinary check reports about ongoing work. Reject 
 | CLI command | JSON-RPC method | Result |
 | --- | --- | --- |
 | `plan-import <file>` | `plan.import` | Import a new plan revision |
-| `plan-validate <file>` | `plan.validate` | Inspect an import candidate and its required checks |
 | `plan-edit [--goal <text>] [--description <text>]` | `plan.edit` | Set the plan goal or its description in a new pending revision |
+| `plan-validate [file]` | `plan.validate` | Inspect the stored plan or a Markdown candidate and its required checks |
 | `plan-draft` | `plan.draft` | Copy the approved revision into a new pending draft |
 | `plan-discard --revision <n> [--actor <name>]` | `plan.discard` | Discard the current draft and resume its approved base |
 | `plan-export [--revision <n>]` | `plan.export` | Render the stored revision as Markdown |
@@ -192,15 +192,19 @@ wip plan-preview --session-id "$session_id" > review.html
 
 Supply at least one field. Use a nonblank single line for the goal and put the multiline description under the goal heading. Omit a field to keep its value or pass `--description=` to clear the body. The server rejects text that would add a task or change another section on reimport. The command prints the revision and `pending`. After approval, an edit creates a draft. `session-next` uses the approved goal until the owner approves the draft. Changing only these fields preserves completed tasks, IDs and dependencies. `session-status` still reports the original issue.
 
-Validation and import read a regular file, including a bare filename. Use UTF-8 text up to 1 MiB with LF or CRLF line endings and optional tabs. The CLI and server reject blank text, malformed UTF-8 and unsafe control characters. Import prints its new revision number. Both views write to stdout and default to the latest revision. Export produces Markdown. Preview produces standalone HTML with links and images shown as inert text. Use `--json` for the identifiers, revision, approval state and selected document.
+With a filename, validation and import read a regular file, including a bare filename. Use UTF-8 text up to 1 MiB with LF or CRLF line endings and optional tabs. The CLI and server reject blank text, malformed UTF-8 and unsafe control characters. Import prints its new revision number. Both views write to stdout and default to the latest revision. Export produces Markdown. Preview produces standalone HTML with links and images shown as inert text. Use `--json` for the identifiers, revision, approval state and selected document.
+
+Run `wip plan-validate --session-id "$session_id" --json` to see the latest visible revision and its approval state. A pending or rejected draft takes precedence until discarded. The result includes `active_revision` for the approved base of a draft and `requires` for each task with prerequisites. An empty task list is valid. Missing checks appear as empty arrays in JSON and as `none` in text. A session without a plan returns an error.
+
+Use the reported `revision` with `plan-preview --revision` and `plan-approve --revision`. A later edit supersedes that revision. Validation reports readiness independently of approval and leaves workflow state intact.
 
 Run `wip plan-validate plan.md --session-id "$session_id" --json` to see which checks and criteria the server would require. When a task omits its prerequisite list, validation and import inherit that list from the draft if one exists, or from the current plan. The server records each attempt in the command log. Validation leaves the plan, approval, progress, activity and workflow history intact. Import repeats the checks against the session at that time. Both commands check that a draft preview and export will fit the response limit after discard.
 
-- `ready` means the file can be imported and presented for approval. Review the saved revision with `plan-preview` before deciding.
-- `unresolved` means the file can be imported but approval requires mapping the items in `unmapped`. Follow the `diagnostic` to assign task IDs.
+- `ready` means all criteria are mapped. Review the saved revision with `plan-preview` before deciding.
+- `unresolved` means approval requires mapping the items in `unmapped`. Follow the `diagnostic` to assign task IDs.
 - Invalid input and runtime errors exit with code 1 and a diagnostic on stderr. Incorrect command arguments exit with code 2.
 
-Both importable statuses exit with code 0. JSON includes `session_id`, `project_id`, `status`, `session_checks` and `tasks` in plan order. Each task has `task_id`, `summary`, `criteria` with IDs and text, and `checks`. Validation collapses whitespace in check names and lists each distinct name once per scope in order of first appearance. Case matters. An empty `session_checks` array appears as `Session checks: none` in text. An instruction to run `go test ./...` in task prose creates no required check. Place the command in a list under `## Checks` to require a session report.
+Both statuses exit with code 0. JSON includes `session_id`, `project_id`, `status`, `session_checks` and `tasks` in plan order. Each task has `task_id`, `summary`, `criteria` with IDs and text, and `checks`. Validation collapses whitespace in check names and lists each distinct name once per scope in order of first appearance. Case matters. An empty `session_checks` array appears as `Session checks: none` in text. An instruction to run `go test ./...` in task prose creates no required check. Place the command in a list under `## Checks` to require a session report.
 
 Save this example as `plan.md`.
 
