@@ -14,6 +14,12 @@ import (
 )
 
 type SessionMethods struct {
+	FinishSession SessionWriter
+	RecordReview  ReviewWriter
+	PauseSession  SessionWriter
+	ResumeSession SessionWriter
+	Projects      func(context.Context) ([]ProjectSummary, error)
+	Sessions      func(context.Context, string) ([]SessionSummary, error)
 	// Committed reports the session ID after a successful workflow write.
 	Committed    func(string)
 	History      HistoryReader

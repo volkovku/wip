@@ -18,6 +18,7 @@ type Operation struct {
 	Stdin       bool
 	Report      *rpc.Handoff
 	Check       rpc.CheckReport
+	Review      *rpc.ReviewReport
 	Reason      string
 	Actor       string
 	PlanFile    string
@@ -52,7 +53,7 @@ Flags:
 func Run(args []string, out, diagnostics io.Writer, execute func(Operation) error) int {
 	root := &cobra.Command{
 		Use:           "wip",
-		Short:         "Track agent work. Project and session discovery commands are pending in this build.",
+		Short:         "Track agent work.",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE:          func(cmd *cobra.Command, args []string) error { return cmd.Help() },
@@ -90,7 +91,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 			if strings.HasPrefix(args[i], "-test.") {
 				return fmt.Errorf("unknown flag %q", args[i])
 			}
-			if step || strings.HasPrefix(cmd.Name(), "password-") || cmd.Name() == "session-history" || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "session-verify" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || strings.HasPrefix(cmd.Name(), "task-") || strings.HasPrefix(cmd.Name(), "plan-") {
+			if step || strings.HasPrefix(cmd.Name(), "password-") || strings.HasPrefix(cmd.Name(), "session-") && cmd.Name() != "session-start" && cmd.Name() != "session-list" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || strings.HasPrefix(cmd.Name(), "task-") || strings.HasPrefix(cmd.Name(), "plan-") {
 				name, _, _ := strings.Cut(args[i], "=")
 				if strings.HasPrefix(cmd.Name(), "password-") && strings.HasPrefix(name, "-hh") {
 					return fmt.Errorf("specify each flag only once")
@@ -163,9 +164,6 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 				code = 1
 				return execute(*op)
 			},
-		}
-		if name == "project-list" || name == "session-list" {
-			cmd.Long += " Command execution is pending in this build."
 		}
 		cmd.Flags().BoolVar(&op.JSON, "json", false, "Print JSON output")
 		root.AddCommand(cmd)
@@ -464,6 +462,50 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		}
 		return nil
 	}
+	sessionChange := func(name, method, description string, op *Operation) *cobra.Command {
+		cmd := command(name, method, description, op)
+		cmd.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
+		cmd.Flags().StringVar(&op.Actor, "actor", "", "Actor name (default agent)")
+		cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("actor") && !rpc.ValidActor(op.Actor) {
+				return fmt.Errorf("--actor must be a nonblank name without controls")
+			}
+			if cmd.Flags().Changed("reason") {
+				if err := rpc.ValidateReason(op.Reason); err != nil {
+					return err
+				}
+			}
+			return validateSessionID(op.SessionID)
+		}
+		return cmd
+	}
+	pause := &Operation{}
+	sessionChange("session-pause", "session.pause", "Pause a session", pause).Flags().StringVar(&pause.Reason, "reason", "", "Reason to pause")
+	sessionChange("session-resume", "session.resume", "Resume a session", &Operation{})
+	review := &Operation{}
+	reviewCmd := command("session-review", "session.review", "Record a review decision", review)
+	reviewCmd.Use = "session-review <report>"
+	reviewCmd.Args = oneArgument
+	reviewCmd.Flags().StringVar(&review.SessionID, "session-id", "", "Session UUID")
+	reviewCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if err := validateSessionID(review.SessionID); err != nil {
+			return err
+		}
+		if args[0] == "-" {
+			review.Stdin = true
+			return nil
+		}
+		var err error
+		review.Review, err = rpc.ParseReview([]byte(args[0]))
+		if err != nil {
+			return fmt.Errorf("invalid review report")
+		}
+		return nil
+	}
+	finishSession := &Operation{}
+	finishCmd := command("session-finish", "session.finish", "Finish an approved session", finishSession)
+	finishCmd.Flags().StringVar(&finishSession.SessionID, "session-id", "", "Session UUID")
+	finishCmd.PreRunE = func(cmd *cobra.Command, args []string) error { return validateSessionID(finishSession.SessionID) }
 	status := &Operation{}
 	show := command("session-status", "session.status", "Show session status", status)
 	show.Flags().StringVar(&status.SessionID, "session-id", "", "Session UUID")

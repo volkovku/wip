@@ -34,4 +34,7 @@ const (
 	CodeNotBlocked          = -32021
 	CodeTaskTooLarge        = -32022
 	CodeTaskEvidencePending = -32023
+	CodeSessionPaused       = -32024
+	CodeSessionNotPaused    = -32025
+	CodeSessionPending      = -32026
 )

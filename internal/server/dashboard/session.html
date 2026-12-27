@@ -68,7 +68,7 @@
       <aside>
         <h2>Session agent reports</h2>
         {{range .Reports}}{{template "check" .}}{{else}}<p>No {{if .Status.Workflow.Revision}}session {{end}}check reports</p>{{end}}
-        <p>No review recorded</p>
+        {{with .Review}}{{template "review" .}}{{else}}<p>No review recorded</p>{{end}}
         {{if .Steps}}
         <h2>Steps</h2>
         {{range .Steps}}
@@ -97,6 +97,7 @@
         <strong>{{eventLabel .Kind}}</strong> · {{if .Observed}}Observed {{end}}{{template "time" .Time}}
         <p>{{with .Actor}}{{.}} · {{end}}{{with .Revision}}Revision {{.}} · {{end}}{{with .TaskID}}Task #{{.}} · {{end}}{{with .StepID}}Step #{{.}} · {{end}}{{with .Outcome}}{{.}} · {{end}}<a href="?view=commands&amp;task={{if $.Filter}}{{$.Filter}}{{end}}#call-{{.InvocationID}}">Call #{{.InvocationID}}</a></p>
         {{with .Reason}}<p>{{.}}</p>{{end}}
+        {{with .Review}}{{template "review" .}}{{end}}
         {{with .CheckReport}}
         <h3>Agent report</h3>
         {{template "check" .CheckSummary}}
@@ -144,4 +145,8 @@
   <dl>{{range $name,$count := .ByCommand}}<dt>{{$name}}</dt><dd>{{$count}}</dd>{{end}}</dl>
   <dl>{{range $name,$count := .ByOutcome}}<dt>{{$name}}</dt><dd>{{$count}}</dd>{{end}}</dl>
 </div>
+{{end}}
+{{define "review"}}
+<h3>Review · {{.Reporter}} · {{.Decision}}</h3>
+{{range .Findings}}<p>{{.}}</p>{{end}}
 {{end}}

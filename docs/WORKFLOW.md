@@ -69,7 +69,7 @@ Failed, cancelled and interrupted attempts retain both timestamps. If the end of
 
 ## Finding a session
 
-[WIP-16](tasks/WIP-16-session-discovery.md) will add these discovery commands.
+Discovery groups sessions by exact project ID. Within each project, sessions appear in descending activity order with the UUID breaking ties. JSON returns arrays, including an empty array for no matches.
 
 These read-only queries run against the local server before the agent selects a session. Neither takes `--session-id`. Use the returned UUID explicitly on subsequent session commands.
 
@@ -160,15 +160,15 @@ Every command below requires `--session-id <session_id>`. The CLI passes this va
 | CLI command | JSON-RPC method | Result |
 | --- | --- | --- |
 | `session-status` | `session.status` | Goal, stage, progress, blockers and latest reported results |
-| `session-pause [--reason <text>]` | `session.pause` | Pause work and retain the current task, claims and open steps |
-| `session-resume` | `session.resume` | Continue the same session and preserve existing blockers |
+| `session-pause [--actor <name>] [--reason <text>]` | `session.pause` | Pause work and retain the current task, claims and open steps |
+| `session-resume [--actor <name>]` | `session.resume` | Continue the same session and preserve existing blockers |
 | `session-next` | `session.next` | One action, who can take it and why, or an explicit blocked or complete result |
 | `session-history [<task_id>] [--commands]` | `session.history` | Workflow events by default. Use `--commands` for the [invocation log and summary](#retrospective-analysis) |
 | `session-verify <report>` | `session.verify` | Store one agent check result for the session |
 | `session-review <report>` | `session.review` | Record a review decision and associated findings |
 | `session-finish` | `session.finish` | Recheck completion conditions and close the session |
 
-While paused, allow reads and reports about ongoing work. Reject starting tasks or steps and completing tasks or the session. A finished session cannot be resumed.
+While paused, allow reads and reports about ongoing work. Reject starting tasks or steps and completing tasks or the session. A finished session cannot be resumed. Pause and resume default to the actor `agent`. History records the actor, time and optional pause reason.
 
 ### Plan revisions
 
@@ -371,7 +371,7 @@ Evaluate `session-next` using only stored records. Return the same decision unti
 
 Bind approval to the plan's requirements, task definitions and acceptance criteria. Changing those requires a new approval. Updating progress leaves the approval intact.
 
-Once all tasks in an approved plan are closed, the server recommends `verify` while any required session check remains pending. It recommends `review` once they all pass or when the plan has no required session checks. Review findings and session completion remain planned.
+Once all tasks in an approved plan are closed, the server recommends `verify` while any required session check remains pending. It recommends `review` once they all pass or when the plan has no required session checks. Submit a review only on an unpaused session after plan approval, task completion and passing required session checks. The latest review for this revision controls the decision. A request for changes requires at least one nonblank finding and leads to `correct`. Submit another review after corrections. Invalidating a required check returns the session to `verify` until a fresh report passes. After approval, finish open steps in step ID order before running `session-finish`. The server rechecks these conditions and records the finish time once.
 
 Agents run checks outside `wip`. The `task-check` and `session-verify` commands accept reports. Store the check name, outcome, reporter, relevant task or session, plan revision and step times. Preserve any supplied source revision, digest or evidence reference as metadata. Commands and references in a report are inert text.
 
@@ -404,6 +404,6 @@ A successful `task-check` can record a failed check. Use linked workflow events 
 
 Open the [local dashboard](../README.md#follow-work-in-the-browser) and follow a session UUID to open its details. The index groups sessions by exact project ID and shows the most recent activity first. The session page updates after committed changes. If the browser disconnects, it keeps the last view and refreshes on reconnect. After a server restart, check the endpoint with `wip server-state`.
 
-Expand **Session details** for the issue, worktree and timestamps. Expand a task for its requirements, criteria, examples, checks, attempts and latest handoff. The page shows the current recommendation and distinguishes plan approval from review. The session panel and task details show current agent reports. The timeline includes each attempt and its evidence. Review findings await [WIP-13](tasks/WIP-13-session-review.md). Times use the browser's local zone with the exact UTC instant available on hover.
+Expand **Session details** for the issue, worktree and timestamps. Expand a task for its requirements, criteria, examples, checks, attempts and latest handoff. The page shows the current recommendation and distinguishes plan approval from review. The session panel and task details show current agent reports. The timeline includes each attempt and its evidence. The session panel shows the latest review for the current revision. The timeline preserves earlier reviews and findings. Times use the browser's local zone with the exact UTC instant available on hover.
 
 Select **Full plan** to open the latest revision in a new tab. Pick a numbered revision to keep that selection when a new plan arrives. Use **Timeline** to follow events in recorded order. Select a task to filter events and switch to **Commands** to inspect recorded calls and totals for the same task. Refresh the browser to see newly logged reads. The [command log](#retrospective-analysis) currently covers a subset of commands. Browsing leaves session records and invocation counts unchanged.

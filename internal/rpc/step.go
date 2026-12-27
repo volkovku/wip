@@ -17,6 +17,12 @@ func stepResult(result json.RawMessage, err error) (json.RawMessage, *Error) {
 		return nil, &Error{CodeStepNotFound, "step not found"}
 	case errors.Is(err, ErrStepFinished):
 		return nil, &Error{CodeStepFinished, "step already finished"}
+	case errors.Is(err, ErrSessionPending):
+		return nil, &Error{CodeSessionPending, err.Error()}
+	case errors.Is(err, ErrSessionPaused):
+		return nil, &Error{CodeSessionPaused, ErrSessionPaused.Error()}
+	case errors.Is(err, ErrSessionNotPaused):
+		return nil, &Error{CodeSessionNotPaused, ErrSessionNotPaused.Error()}
 	case errors.Is(err, ErrScopeClosed):
 		return nil, &Error{CodeScopeClosed, "scope closed"}
 	default:

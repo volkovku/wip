@@ -86,7 +86,7 @@ func TestServerReadiness(t *testing.T) {
 	}
 	defer db.Close()
 	var versions string
-	if err := db.QueryRow("SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)").Scan(&versions); err != nil || versions != "0,1,2,3,4,5,6,7,8,9,10,11,12" {
+	if err := db.QueryRow("SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)").Scan(&versions); err != nil || versions != "0,1,2,3,4,5,6,7,8,9,10,11,12,14" {
 		t.Fatalf("migrations: %q, %v", versions, err)
 	}
 	record, err := os.ReadFile(filepath.Join(runtime, "wip", "server.json"))
