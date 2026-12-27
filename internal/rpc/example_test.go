@@ -146,3 +146,47 @@ func TestExampleLiteralImport(t *testing.T) {
 		}
 	}
 }
+
+func TestExampleLegacyFence(t *testing.T) {
+	_, db := stepServer(t, time.Now)
+	const legacy = `{"Goal":"Reader","Tasks":[{"ID":3,"Summary":"Dialog","Sections":[{"Title":"Examples","Body":"~~~wip-example\n  > Alpha\n~~~"}]}]}`
+	if _, err := db.Exec("INSERT INTO plans VALUES (?,1,?)", stepSession, legacy); err != nil {
+		t.Fatal(err)
+	}
+	server := rpc.Handler(endpoint, credential, func() {}, rpc.SessionMethods{
+		EditPlan: store.EditPlan(db, time.Now), ListPlan: store.ListPlan(db),
+		TrackQuery: store.TrackQuery(db, time.Now), History: store.History(db),
+		ImportPlan: store.ImportPlan(db, time.Now), ReadPlan: store.ReadPlan(db),
+	})
+	const session = `{"session_id":"` + stepSession + `"`
+	const task = session + `,"task_id":3`
+	const literal = "~~~wip-example\n  > Alpha\n~~~"
+	check := func() {
+		t.Helper()
+		var listed struct{ Result rpc.PlanList }
+		raw := sendStep(server, "example.list", task+"}").Body.String()
+		if json.Unmarshal([]byte(raw), &listed) != nil || listed.Result.Examples == nil || len(*listed.Result.Examples) != 1 || (*listed.Result.Examples)[0] != (rpc.Rule{ID: 1, Text: literal}) {
+			t.Fatal(raw)
+		}
+	}
+	check()
+	if got := sendStep(server, "task.edit", task+`,"summary":"Revised"}`).Body.String(); !strings.Contains(got, `"revision":2`) {
+		t.Fatal(got)
+	}
+	check()
+	for _, version := range []string{"1", "2"} {
+		var exported struct{ Result rpc.PlanExportResult }
+		raw := sendStep(server, "plan.export", session+`,"revision":`+version+"}").Body.String()
+		if json.Unmarshal([]byte(raw), &exported) != nil || !strings.Contains(exported.Result.Markdown, literal) {
+			t.Fatal(raw)
+		}
+		body, err := json.Marshal(rpc.PlanImportParams{SessionID: stepSession, Markdown: exported.Result.Markdown})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := sendStep(server, "plan.import", string(body)).Body.String(); !strings.Contains(got, `"approval":"pending"`) {
+			t.Fatal(got)
+		}
+		check()
+	}
+}

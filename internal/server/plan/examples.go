@@ -8,10 +8,14 @@ import (
 
 // A free-form section is a single literal example. Managed entries use
 // distinct fences so headings, checkboxes and nested code stay inside them.
+func startsExampleFence(body string) bool {
+	line, _, _ := strings.Cut(body, "\n")
+	return strings.HasPrefix(line, "~~~") && strings.TrimLeft(line, "~") == "wip-example"
+}
+
 func parseExamples(body string) (Section, error) {
 	section := Section{Title: "Examples"}
-	line, _, _ := strings.Cut(body, "\n")
-	if !strings.HasPrefix(line, "~~~") || strings.TrimLeft(line, "~") != "wip-example" {
+	if !startsExampleFence(body) {
 		section.Freeform = true
 		section.Examples = []rpc.Rule{{Text: body}}
 		return section, nil
@@ -37,7 +41,10 @@ func cutExample(body, fence string) (string, string, bool) {
 	rest := body
 	for {
 		line, tail, more := strings.Cut(rest, "\n")
-		if line == fence && len(rest) < len(body) {
+		if line == fence {
+			if len(rest) == len(body) {
+				return "", tail, true
+			}
 			return body[:len(body)-len(rest)-1], tail, true
 		}
 		if !more {
@@ -62,11 +69,21 @@ func (section Section) Text() string {
 }
 
 func (section Section) Markdown() string {
-	if len(section.Examples) == 0 || section.Freeform {
-		return section.Text()
+	if section.Title != "Examples" {
+		return section.Body
+	}
+	entries := section.Examples
+	if len(entries) == 0 || section.Freeform {
+		// Old bodies can contain the new marker as literal code. Nest them
+		// inside a longer fence even when exporting an untouched revision.
+		text := section.Text()
+		if !startsExampleFence(text) {
+			return text
+		}
+		entries = []rpc.Rule{{Text: text}}
 	}
 	var doc strings.Builder
-	for i, entry := range section.Examples {
+	for i, entry := range entries {
 		if i != 0 {
 			doc.WriteString("\n\n")
 		}
@@ -85,4 +102,11 @@ func (section Section) Markdown() string {
 		doc.WriteString("\n" + fence)
 	}
 	return doc.String()
+}
+
+// RestoreExample keeps the original text, including any literal fences.
+func (section *Section) RestoreExample(id int64) {
+	section.Examples = []rpc.Rule{{ID: id, Text: section.Body}}
+	section.Freeform = !startsExampleFence(section.Body)
+	section.Body = ""
 }

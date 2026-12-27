@@ -146,3 +146,44 @@ func TestExamplePresentation(t *testing.T) {
 		t.Fatal("invalid input changed history or triggered a network request")
 	}
 }
+
+func TestExampleBlankFirst(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Task 3 Dialog\n### Examples\nKeep this")
+	defer output(t, c.cmd("server-stop"))
+	path := c.cmd("server-state").Dir + "/blank.md"
+	const doc = "# Goal\n## Task 3 Dialog\n### Examples\n~~~wip-example\n~~~\n\n~~~wip-example\nValid\n~~~\n"
+	if err := os.WriteFile(path, []byte(doc), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before := c.run("session-history", "--json")
+	for command, hint := range map[string]string{"plan-validate": "Invalid plan", "plan-import": "invalid plan"} {
+		c.reject(hint, command, path)
+	}
+	if got := c.run("session-history", "--json"); got != before {
+		t.Fatal(got)
+	}
+	if got := c.run("example-list", "3"); got != "#1 Keep this\n" {
+		t.Fatal(got)
+	}
+}
+
+func TestExampleTabs(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Task 3 Dialog\n\tDetails")
+	defer output(t, c.cmd("server-stop"))
+	const layout = "\t┌──────┐\n\t│  Go  │\t\\t\n\t└──────┘"
+	c.run("example-add", "3", layout)
+	if got := c.run("example-list", "3"); got != "#1 "+layout+"\n" {
+		t.Fatalf("plain list %q", got)
+	}
+	if got := c.run("task-show", "3"); !strings.Contains(got, "Examples\n"+layout+"\n") || !strings.Contains(got, "\\tDetails") {
+		t.Fatalf("plain task %q", got)
+	}
+	var listed rpc.PlanList
+	if raw := c.run("example-list", "3", "--json"); json.Unmarshal([]byte(raw), &listed) != nil || listed.Examples == nil || len(*listed.Examples) != 1 || (*listed.Examples)[0].Text != layout {
+		t.Fatal(raw)
+	}
+	var show rpc.TaskDetail
+	if raw := c.run("task-show", "3", "--json"); json.Unmarshal([]byte(raw), &show) != nil || show.Examples == nil || *show.Examples != layout {
+		t.Fatal(raw)
+	}
+}
