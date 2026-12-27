@@ -1,0 +1,116 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+
+	"github.com/volkovku/wip/internal/rpc"
+	"github.com/volkovku/wip/internal/server/plan"
+)
+
+type Session struct {
+	Commands     *InvocationLog
+	Revisions    []int64
+	TaskIDs      []int64
+	Filter       *int64
+	SelectedTask int64
+	Events       []Event
+	Status       rpc.SessionStatus
+	Next         rpc.SessionNext
+	Shared       []plan.Section
+	Tasks        []SessionTask
+	Steps        []Step
+}
+
+type SessionTask struct {
+	Handoff *rpc.Handoff
+	plan.Task
+	State, Holder string
+	BlockReason   *string
+	Unmet         []int64
+	Steps         []Step
+}
+
+type Event struct {
+	ID, InvocationID                   int64
+	TaskID, StepID, Revision           *int64
+	Actor, Reason, Kind, Time, Outcome string
+	Observed                           bool
+}
+
+type Step struct {
+	ID                               int64
+	TaskID                           int64
+	Name, Started, Finished, Outcome string
+	Observed                         bool
+}
+
+// ReadSession returns one coherent snapshot without tracking an invocation.
+func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, commands bool) (Session, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return Session{}, err
+	}
+	defer tx.Rollback()
+	status, w, next, err := readStatus(ctx, tx, id)
+	if err != nil {
+		return Session{}, err
+	}
+	result := Session{Status: status, Next: next, Filter: task}
+	if task != nil {
+		result.SelectedTask = *task
+	}
+	taskIndex := make(map[int64]int)
+	if w.identity.Revision != nil {
+		var def plan.Definition
+		if err := json.Unmarshal([]byte(w.view.definition), &def); err != nil {
+			return Session{}, err
+		}
+		result.Shared = def.Shared
+		for i, task := range w.tasks {
+			taskIndex[task.TaskID] = i
+			result.Tasks = append(result.Tasks, SessionTask{
+				Task: def.Tasks[i], State: task.Status, Holder: task.holder,
+				BlockReason: task.blockReason, Unmet: task.unmet,
+			})
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT step_id, coalesce(task_id,0), name, started_at, finished_at, coalesce(outcome,'open'), finish_observed
+ FROM steps WHERE session_id=? ORDER BY step_id`, id)
+	if err != nil {
+		return Session{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var step Step
+		var started int64
+		var finished sql.NullInt64
+		if err := rows.Scan(&step.ID, &step.TaskID, &step.Name, &started, &finished, &step.Outcome, &step.Observed); err != nil {
+			return Session{}, err
+		}
+		step.Started = time.UnixMicro(started).UTC().Format(time.RFC3339Nano)
+		if finished.Valid {
+			step.Finished = time.UnixMicro(finished.Int64).UTC().Format(time.RFC3339Nano)
+		}
+		result.Steps = append(result.Steps, step)
+		if i, ok := taskIndex[step.TaskID]; ok {
+			result.Tasks[i].Steps = append(result.Tasks[i].Steps, step)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return Session{}, err
+	}
+	if commands {
+		log, err := readInvocations(ctx, tx, id, task, nil)
+		if err != nil {
+			return Session{}, err
+		}
+		result.Commands = &log
+	}
+	if err := result.readHistory(ctx, tx, taskIndex); err != nil {
+		return Session{}, err
+	}
+	return result, nil
+}

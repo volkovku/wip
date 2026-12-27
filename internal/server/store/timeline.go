@@ -1,0 +1,90 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+)
+
+func (s *Session) readHistory(ctx context.Context, tx *sql.Tx, taskIndex map[int64]int) error {
+	id := s.Status.SessionID
+	revisions, err := tx.QueryContext(ctx, "SELECT revision FROM plans WHERE session_id=? ORDER BY revision DESC", id)
+	if err != nil {
+		return err
+	}
+	defer revisions.Close()
+	for revisions.Next() {
+		var n int64
+		if err := revisions.Scan(&n); err != nil {
+			return err
+		}
+		s.Revisions = append(s.Revisions, n)
+	}
+	if err := revisions.Err(); err != nil {
+		return err
+	}
+	taskQuery := `SELECT task_id FROM tasks WHERE session_id=?1
+ UNION SELECT task_id FROM events WHERE session_id=?1 AND task_id IS NOT NULL
+ UNION SELECT ?2 WHERE ?2 IS NOT NULL`
+	if s.Commands != nil {
+		taskQuery += " UNION SELECT task_id FROM command_invocations WHERE session_id=?1 AND task_id IS NOT NULL"
+	}
+	tasks, err := tx.QueryContext(ctx, taskQuery+" ORDER BY task_id", id, s.Filter)
+	if err != nil {
+		return err
+	}
+	defer tasks.Close()
+	for tasks.Next() {
+		var n int64
+		if err := tasks.Scan(&n); err != nil {
+			return err
+		}
+		s.TaskIDs = append(s.TaskIDs, n)
+	}
+	if err := tasks.Err(); err != nil {
+		return err
+	}
+	handoffs, err := tx.QueryContext(ctx, `SELECT task_id, json_object('reporter',reporter,'done',json(done),'remaining',json(remaining),'decisions',json(decisions),'uncertainties',json(uncertainties))
+ FROM task_handoffs h WHERE session_id=? AND handoff_id=(SELECT max(handoff_id) FROM task_handoffs WHERE session_id=h.session_id AND task_id=h.task_id)`, id)
+	if err != nil {
+		return err
+	}
+	defer handoffs.Close()
+	for handoffs.Next() {
+		var task int64
+		var report string
+		if err := handoffs.Scan(&task, &report); err != nil {
+			return err
+		}
+		if i, ok := taskIndex[task]; ok {
+			if err := json.Unmarshal([]byte(report), &s.Tasks[i].Handoff); err != nil {
+				return err
+			}
+		}
+	}
+	if err := handoffs.Err(); err != nil {
+		return err
+	}
+	if s.Commands != nil {
+		return nil
+	}
+	events, err := tx.QueryContext(ctx, `SELECT e.event_id, e.invocation_id, e.task_id, e.step_id, e.revision, coalesce(e.actor_id,''), coalesce(e.reason,''), e.kind, e.recorded_at,
+ CASE WHEN e.kind='step-finished' THEN s.outcome ELSE '' END, coalesce(e.kind='step-finished' AND s.finish_observed,0)
+ FROM events e LEFT JOIN steps s USING(session_id,step_id)
+ WHERE e.session_id=? AND (? IS NULL OR e.task_id=?) ORDER BY e.event_id`, id, s.Filter, s.Filter)
+	if err != nil {
+		return err
+	}
+	defer events.Close()
+	for events.Next() {
+		var event Event
+		var at int64
+		if err := events.Scan(&event.ID, &event.InvocationID, &event.TaskID, &event.StepID, &event.Revision, &event.Actor, &event.Reason, &event.Kind, &at, &event.Outcome, &event.Observed); err != nil {
+			return err
+		}
+		event.Time = time.UnixMicro(at).UTC().Format(time.RFC3339Nano)
+		s.Events = append(s.Events, event)
+	}
+	return events.Err()
+}

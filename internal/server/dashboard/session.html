@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Next.Goal}} · wip</title>
+  <link rel="stylesheet" href="/dashboard/style.css">
+  <script defer src="/dashboard/index.js"></script>
+</head>
+<body data-session="{{.Status.SessionID}}">
+  <header>
+    <nav><strong>wip</strong> / <a href="/dashboard/">Projects</a> / <span>{{.Status.ProjectID}}</span></nav>
+    <span role="status">Connecting</span>
+  </header>
+  <main>
+    <h1>{{.Next.Goal}}</h1>
+    <div class="summary">
+      <span class="state">{{if eq .Status.State "open"}}Open{{else if eq .Status.State "paused"}}Paused{{else}}Finished{{end}}</span>
+      <span>{{.Next.Completed}} of {{.Next.Total}} complete</span>
+      <span>{{.Status.Workflow.Blocked}} blocked</span>
+      <span>{{if .Next.Revision}}Plan {{.Next.Revision}} {{.Next.Approval}}{{else}}No plan{{end}}</span>
+    </div>
+    <p class="action"><strong>{{.Next.Actor}}</strong> · {{.Next.Reason}}</p>
+    {{if .Revisions}}
+    <form action="/dashboard/session/{{.Status.SessionID}}/plan" target="_blank">
+      <label for="revision">Revision</label>
+      <select id="revision" name="revision"><option value="latest">Latest</option>{{range .Revisions}}<option value="{{.}}">{{.}}</option>{{end}}</select>
+      <button id="full-plan">Full plan</button>
+    </form>
+    {{end}}
+    <details id="session-details">
+      <summary>Session details</summary>
+      <dl>
+        <dt>Session</dt><dd><code>{{.Status.SessionID}}</code></dd>
+        <dt>Issue</dt><dd>{{.Status.Issue.Value}}</dd>
+        <dt>Branch</dt><dd>{{.Status.Branch}}</dd>
+        <dt>Worktree</dt><dd>{{.Status.WorkingTree}}</dd>
+        <dt>Started</dt><dd>{{template "time" .Status.StartedAt}}</dd>
+        <dt>Activity</dt><dd>{{template "time" .Status.LastActivityAt}}</dd>
+        {{with .Status.FinishedAt}}<dt>Finished</dt><dd>{{template "time" .}}</dd>{{end}}
+      </dl>
+    </details>
+    <div class="columns">
+      <section>
+        <h2>Tasks</h2>
+        {{if .Shared}}<details id="shared"><summary>Shared requirements and checks</summary>{{range .Shared}}{{template "section" .}}{{end}}</details>{{end}}
+        {{range .Tasks}}
+        <details id="task-{{.ID}}">
+          <summary><span>#{{.ID}} {{.Summary}}</span><span class="state {{.State}}">{{if eq .State "active"}}Active{{else if eq .State "blocked"}}Blocked{{else if eq .State "closed"}}Closed{{else}}Open{{end}}</span></summary>
+          {{with .Holder}}<p>Claimed by {{.}}</p>{{end}}
+          {{with .BlockReason}}<p>{{.}}</p>{{end}}
+          {{range .Unmet}}<p>Requires #{{.}}</p>{{end}}
+          {{with .Details}}<p>{{.}}</p>{{end}}
+          {{if $.Shared}}<a href="#shared">Shared requirements and checks</a>{{end}}
+          {{range .Sections}}{{template "section" .}}{{end}}
+          {{range .Steps}}{{template "step" .}}{{end}}
+          {{with .Handoff}}
+          <h3>Latest handoff · {{.Reporter}}</h3>
+          {{range .Done}}<p>Done · {{.}}</p>{{end}}
+          {{range .Remaining}}<p>Remaining · {{.}}</p>{{end}}
+          {{range .Decisions}}<p>Decision · {{.}}</p>{{end}}
+          {{range .Uncertainties}}<p>Uncertainty · {{.}}</p>{{end}}
+          {{end}}
+        </details>
+        {{else}}<p>Import a plan to see tasks.</p>{{end}}
+      </section>
+      <aside>
+        <h2>Agent reports</h2>
+        <p>No check reports</p>
+        <p>No review recorded</p>
+        {{if .Steps}}
+        <h2>Steps</h2>
+        {{range .Steps}}
+        {{template "step" .}}
+        {{end}}
+        {{end}}
+      </aside>
+    </div>
+    <section id="timeline">
+      <nav class="history">
+        <a id="timeline-link" href="?task={{if .Filter}}{{.Filter}}{{end}}#timeline" {{if not .Commands}}aria-current="page"{{end}}>Timeline</a>
+        <a id="commands-link" href="?view=commands&amp;task={{if .Filter}}{{.Filter}}{{end}}#timeline" {{if .Commands}}aria-current="page"{{end}}>Commands</a>
+      </nav>
+      <form method="get" action="/dashboard/session/{{.Status.SessionID}}#timeline">
+        {{if .Commands}}<input type="hidden" name="view" value="commands">{{end}}
+        <label for="task-filter">Task</label>
+        <select id="task-filter" name="task">
+          <option value="">All tasks</option>
+          {{range .TaskIDs}}<option value="{{.}}" {{if eq . $.SelectedTask}}selected{{end}}>#{{.}}</option>{{end}}
+        </select>
+        <button id="filter">Filter</button>
+      </form>
+      {{if .Commands}}{{template "commands" .Commands}}{{else}}
+      {{range .Events}}
+      <article id="event-{{.ID}}">
+        <strong>{{eventLabel .Kind}}</strong> · {{if .Observed}}Observed {{end}}{{template "time" .Time}}
+        <p>{{with .Actor}}{{.}} · {{end}}{{with .Revision}}Revision {{.}} · {{end}}{{with .TaskID}}Task #{{.}} · {{end}}{{with .StepID}}Step #{{.}} · {{end}}{{with .Outcome}}{{.}} · {{end}}<a href="?view=commands&amp;task={{if $.Filter}}{{$.Filter}}{{end}}#call-{{.InvocationID}}">Call #{{.InvocationID}}</a></p>
+        {{with .Reason}}<p>{{.}}</p>{{end}}
+      </article>
+      {{else}}<p>No events</p>{{end}}
+      {{end}}
+    </section>
+  </main>
+</body>
+</html>
+{{define "time"}}<time datetime="{{.}}" title="{{.}}">{{.}}</time>{{end}}
+{{define "section"}}<h3>{{.Title}}</h3><p>{{.Body}}</p>{{end}}
+{{define "step"}}
+<article>
+  <strong>#{{.ID}} {{.Name}}</strong> · {{.Outcome}}
+  {{with .TaskID}}<p>Task #{{.}}</p>{{end}}
+  <p>Started {{template "time" .Started}}</p>
+  {{if .Finished}}<p>{{if .Observed}}Observed{{else}}Finished{{end}} {{template "time" .Finished}}</p>{{end}}
+</article>
+{{end}}
+{{define "commands"}}
+<p>Tracking is partial. Recorded calls include successful workflow changes and reads of session status, next action, task lists and task details. Totals omit unknown measurements.</p>
+{{if .Work.Count}}<h3>Work</h3>{{template "totals" .Work}}{{end}}
+{{if .Other.Count}}<h3>Retrospective and after-finish calls</h3>{{template "totals" .Other}}{{end}}
+{{range .Rows}}
+<article id="call-{{.ID}}">
+  <strong>#{{.ID}} {{.Command}}</strong> · {{.Outcome}} · {{.Origin}}
+  {{if .Retrospective}} · Retrospective{{end}}{{if .AfterFinish}} · After finish{{end}}
+  <p>{{with .Actor}}{{.}} · {{end}}{{with .TaskID}}Task #{{.}} · {{end}}{{with .StepID}}Step #{{.}} · {{end}}{{with .ErrorCode}}Error {{.}} · {{end}}{{if .DurationMS}}{{.DurationMS}} ms{{else}}Unknown duration{{end}} · {{if .ResponseBytes}}{{.ResponseBytes}} bytes{{else}}Unknown size{{end}}</p>
+  <p>Started {{template "time" .Started}}{{if .Finished}} · Finished {{template "time" .Finished}}{{end}}</p>
+</article>
+{{else}}<p>No recorded calls</p>{{end}}
+{{end}}
+{{define "totals"}}
+<p>{{.Count}} call{{if ne .Count 1}}s{{end}} · Server processing {{.ServerMS}} ms · Client validation {{.ClientMS}} ms · Response bytes {{.ResponseBytes}}</p>
+<div class="counts">
+  <dl>{{range $name,$count := .ByCommand}}<dt>{{$name}}</dt><dd>{{$count}}</dd>{{end}}</dl>
+  <dl>{{range $name,$count := .ByOutcome}}<dt>{{$name}}</dt><dd>{{$count}}</dd>{{end}}</dl>
+</div>
+{{end}}

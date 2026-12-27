@@ -88,6 +88,16 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	default:
 		reply.Error = &Error{CodeMethodNotFound, "Method not found"}
 	}
+	if reply.Result != nil && sessions.Committed != nil {
+		switch method {
+		case "session.start", "step.start", "step.finish", "task.start", "plan.import", "plan.approve", "plan.reject":
+			// The committed result contains the canonical ID, including on creation.
+			var session StartResult
+			if json.Unmarshal(reply.Result, &session) == nil {
+				sessions.Committed(session.SessionID)
+			}
+		}
+	}
 	if finish != nil {
 		size := len(reply.Result)
 		rejection := reply.Error

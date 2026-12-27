@@ -13,10 +13,12 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/volkovku/wip/internal/rpc"
+	"github.com/volkovku/wip/internal/server/dashboard"
 	"github.com/volkovku/wip/internal/server/store"
 	"golang.org/x/sys/unix"
 )
@@ -94,6 +96,9 @@ func Start(ctx context.Context) (rpc.State, error) {
 	message, err := reader.ReadString('\n')
 	if err != nil {
 		return rpc.State{}, errors.New("server startup failed before readiness")
+	}
+	if strings.HasPrefix(message, "dashboard-password: ") {
+		return rpc.State{}, errors.New(strings.TrimSpace(message))
 	}
 	switch message {
 	case "busy\n":
@@ -179,21 +184,34 @@ func Serve() error {
 	}()
 	current := record{Endpoint: "http://" + listener.Addr().String() + "/rpc", Credential: rand.Text()}
 	stopping := make(chan struct{})
+	view, err := dashboard.New(listener.Addr().String(), db, stopping)
+	if err != nil {
+		fmt.Fprintf(conn, "dashboard-password: %v\n", err)
+		return err
+	}
+	rpcHandler := rpc.Handler(current.Endpoint, current.Credential, func() { close(stopping) }, rpc.SessionMethods{
+		Committed:   view.Notify,
+		Start:       store.StartSession(db),
+		Status:      store.SessionStatus(db),
+		Next:        store.SessionNext(db),
+		TaskShow:    store.TaskShow(db),
+		TaskList:    store.TaskList(db),
+		TrackQuery:  store.TrackQuery(db, time.Now),
+		StartTask:   store.StartTask(db, time.Now),
+		RejectPlan:  store.RejectPlan(db, time.Now),
+		ApprovePlan: store.ApprovePlan(db, time.Now),
+		ImportPlan:  store.ImportPlan(db, time.Now),
+		ReadPlan:    store.ReadPlan(db),
+		StartStep:   store.StartStep(db, time.Now),
+		FinishStep:  store.FinishStep(db, time.Now),
+	})
 	server := &http.Server{
-		Handler: rpc.Handler(current.Endpoint, current.Credential, func() { close(stopping) }, rpc.SessionMethods{
-			Start:       store.StartSession(db),
-			Status:      store.SessionStatus(db),
-			Next:        store.SessionNext(db),
-			TaskShow:    store.TaskShow(db),
-			TaskList:    store.TaskList(db),
-			TrackQuery:  store.TrackQuery(db, time.Now),
-			StartTask:   store.StartTask(db, time.Now),
-			RejectPlan:  store.RejectPlan(db, time.Now),
-			ApprovePlan: store.ApprovePlan(db, time.Now),
-			ImportPlan:  store.ImportPlan(db, time.Now),
-			ReadPlan:    store.ReadPlan(db),
-			StartStep:   store.StartStep(db, time.Now),
-			FinishStep:  store.FinishStep(db, time.Now),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/rpc" {
+				rpcHandler.ServeHTTP(w, r)
+				return
+			}
+			view.ServeHTTP(w, r)
 		}),
 		ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second,
 	}

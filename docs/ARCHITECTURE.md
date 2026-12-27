@@ -26,8 +26,8 @@ The CLI validates arguments, sends requests and formats responses. Only the serv
 
 1. The Linux child acquires an abstract Unix socket shared by users in the machine network namespace. The kernel releases it on process death. The socket is independent of working and data directories. A competing start waits for authenticated readiness and returns the existing URL.
 2. Bind a loopback listener, open the owner’s data directory and migrate the database. The launching CLI receives the endpoint and credential over a private startup channel. It verifies `server.state` before the child publishes `wip/server.json` atomically under `$XDG_RUNTIME_DIR` or `/run/user/<uid>`. A failed handshake releases ownership.
-3. The live owner supplies a fingerprint of the private record. The CLI verifies the owner and fingerprint before sending a signed request. Keep credentials out of endpoint URLs, logs and output. Reject browser requests at the RPC boundary. The root path returns 404 until [WIP-09](tasks/WIP-09-web-dashboard.md) adds the separately authenticated dashboard.
-4. On stop, acknowledge the request, reject new requests and drain active writes. Close the store, remove this instance’s runtime record and release ownership. The CLI waits for the original process using a Linux pidfd when available. On older kernels or when access is restricted, it checks the socket peer before reading any announcement. A server restart can change the endpoint. It preserves session IDs and leaves open agent steps unchanged.
+3. The live owner supplies a fingerprint of the private record. The CLI verifies the owner and fingerprint before sending a signed request. Keep credentials out of endpoint URLs, logs and output. Reject browser requests at the RPC boundary. The root path redirects to the [dashboard](tasks/WIP-09-web-dashboard.md) under `/dashboard/` on the same origin.
+4. On stop, acknowledge the request, end dashboard streams, reject new requests and drain active writes. Close the store, remove this instance’s runtime record and release ownership. The CLI waits for the original process using a Linux pidfd when available. On older kernels or when access is restricted, it checks the socket peer before reading any announcement. A server restart can change the endpoint. It preserves session IDs and leaves open agent steps unchanged.
 
 Startup and discovery are local bootstrap operations. Help and argument validation also work locally. Every command that reads or changes application state requires a live server. If it is unavailable, exit nonzero with a diagnostic suggesting `wip server-start`. Never auto-start, read SQLite locally or guess a different server.
 
@@ -38,6 +38,12 @@ For a running instance, `wip server-state --json` returns the live address.
 ```
 
 With no instance, return `{"state":"stopped","endpoint":null}`. When another process holds ownership but the client cannot confirm a live authenticated instance, report `unavailable` and a null endpoint. A stale record alone cannot establish that the server is running.
+
+## Browser access
+
+The server reads the [optional dashboard password](../README.md#follow-work-in-the-browser) once at startup. HTTP Basic protects all dashboard routes when configured. The signed RPC endpoint has independent credentials. Browser requests require the exact listener host and port. Reject foreign origins and embedding. Serve escaped text, embedded assets and uncached responses.
+
+The index follows all sessions. The session page subscribes to `/dashboard/events?session=<uuid>` and refreshes on connection, reconnection and each committed change to that session. An index stream omits the selector. Notifications carry no session content. A slow stream can coalesce updates. The database snapshot ends before rendering or waiting on the network. The dashboard reads stored records directly through the server and skips invocation tracking.
 
 ## HTTP JSON-RPC
 

@@ -352,6 +352,8 @@ A successful `task-check` can record a failed check. Use linked workflow events 
 
 ## Human workflow
 
-The dashboard lists projects and sessions, including completed sessions. A session page shows the current action, owner, blockers, task progress, plan revision and latest agent reports. Expand a task to inspect its criteria, attempts, timestamps, failures and review findings. Refresh progress while the page is open. Browsing history or previewing a plan never claims work, grants approval or loads external resources.
+Open the [local dashboard](../README.md#follow-work-in-the-browser) and follow a session UUID to open its details. The index groups sessions by exact project ID and shows the most recent activity first. The session page updates after committed changes. If the browser disconnects, it keeps the last view and refreshes on reconnect. After a server restart, check the endpoint with `wip server-state`.
 
-Open the command log on demand to inspect the same timeline and totals as `session-history --commands`. Filter by task without adding browser views to the command counts.
+Expand **Session details** for the issue, worktree and timestamps. Expand a task for its requirements, criteria, examples, checks, attempts and latest handoff. The page shows the current recommendation and distinguishes plan approval from review. Check reports and review findings await [WIP-11](tasks/WIP-11-check-reports.md) and [WIP-13](tasks/WIP-13-session-review.md). Times use the browser's local zone with the exact UTC instant available on hover.
+
+Select **Full plan** to open the latest revision in a new tab. Pick a numbered revision to keep that selection when a new plan arrives. Use **Timeline** to follow events in recorded order. Select a task to filter events and switch to **Commands** to inspect recorded calls and totals for the same task. Refresh the browser to see newly logged reads. The [command log](#retrospective-analysis) currently covers a subset of commands. Browsing leaves session records and invocation counts unchanged.

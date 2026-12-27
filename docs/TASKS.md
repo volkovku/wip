@@ -33,7 +33,7 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
   - `plan-approve`, `plan-reject` and the initial `task-start` claim with an implementation step
 - [x] [WIP-08 — Implement agent queries](tasks/WIP-08-agent-queries.md)
   - `task-list`, `task-show`, `session-next`
-- [ ] [WIP-09 — Show progress in a local browser](tasks/WIP-09-web-dashboard.md)
+- [x] [WIP-09 — Show progress in a local browser](tasks/WIP-09-web-dashboard.md)
 
 ## 3. Finish work with evidence
 

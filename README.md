@@ -4,11 +4,11 @@
 
 ## Planned service
 
-Owners can approve or reject the current revision. The first release will add project and session discovery, individual task editing and a read-only dashboard.
+Owners can approve or reject the current revision. The [read-only dashboard](#follow-work-in-the-browser) shows projects, sessions, plan revisions and history. The first release will add CLI discovery and individual task editing.
 
 Agents will provide the project ID, issue, branch, worktree, progress and check results. `wip` will store these records without contacting supplied URLs, accessing Git, inspecting source files or running checks.
 
-The current build records successful session, plan, task claim and step transitions. It also tracks each session status, next action, task list and task detail query, including errors attributable to a session. In the first release, every session command will leave a [local record](docs/WORKFLOW.md#retrospective-analysis) of its timing, outcome and response size. Once available, inspect the records in the dashboard or with `wip session-history --session-id "$session_id" --commands` to identify repeated queries and failed attempts.
+The current build records successful session, plan, task claim and step transitions. It also tracks each session status, next action, task list and task detail query, including errors attributable to a session. In the first release, every session command will leave a [local record](docs/WORKFLOW.md#retrospective-analysis) of its timing, outcome and response size. Inspect recorded calls in the dashboard now. The planned CLI equivalent is `wip session-history --session-id "$session_id" --commands`.
 
 ## Linux build and smoke test
 
@@ -41,6 +41,14 @@ Run this check on a machine with no running wip server.
 ```
 
 Expect `stopped`, the same loopback RPC URL on both starts, a JSON report with `state` set to `running` and that endpoint, then `stopped` twice. Both starts wait for authenticated readiness. See [local operation](docs/WORKFLOW.md#local-operation) for discovery and failures.
+
+## Follow work in the browser
+
+Run `wip server-state` and replace `/rpc` in the reported URL with `/dashboard/`. For example, open `http://127.0.0.1:41873/dashboard/` when the endpoint is `http://127.0.0.1:41873/rpc`. The root path redirects there. Use the current port after a restart.
+
+**Anyone who can reach the loopback port can read the dashboard when the password file is absent.** To require a password, create `$XDG_CONFIG_HOME/wip/dashboard-password` before starting the server. The default is `~/.config/wip/dashboard-password`. Use an absolute configuration path and a regular file owned by the server user with mode `0600`. Store one nonblank UTF-8 line of at most 4096 bytes including the optional LF or CRLF. Spaces count and control characters are forbidden.
+
+Sign in as `wip` with that password. Invalid files prevent startup. Restart the server to apply changes. See the [browser workflow](docs/WORKFLOW.md#human-workflow) for live updates and filters.
 
 ## Start and inspect a session
 

@@ -1,0 +1,248 @@
+body {
+  max-width: 64rem;
+  margin: auto;
+  padding: 1.25rem;
+  color: #172f32;
+  background: #f7f8f5;
+  font: 1rem/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #becdc9;
+  padding-bottom: .75rem;
+}
+
+header strong {
+  font-size: 1.4rem;
+}
+
+[role="status"] {
+  color: #096153;
+}
+
+h2, h3, li span {
+  white-space: pre-wrap;
+}
+
+h2 {
+  font-size: 1.25rem;
+  margin-top: 2rem;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+}
+
+li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .25rem 1rem;
+  padding: 1rem 0;
+  border-top: 1px solid #d5dedb;
+}
+
+h3 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+time, code {
+  color: #435d60;
+  font-size: .9rem;
+}
+
+li code {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 36rem) {
+  li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+a {
+  color: #075858;
+  text-decoration-color: #9ab9b1;
+  text-underline-offset: .2em;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+:focus-visible {
+  outline: 3px solid #006cb1;
+  outline-offset: 4px;
+}
+
+h1 {
+  letter-spacing: -.035em;
+  font-size: clamp(1.65rem, 3vw, 2.3rem);
+  line-height: 1.15;
+  margin: 1.75rem 0 1rem;
+}
+
+header, nav, .summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .45rem .8rem;
+}
+
+nav span, h1, .action, dd, summary span, details p {
+  white-space: pre-wrap;
+}
+
+.summary {
+  font-size: .95rem;
+  color: #435d60;
+}
+
+.state {
+  font-size: .85rem;
+  font-weight: 600;
+  color: #435d60;
+  background: #e6eceb;
+  padding: .12rem .6rem;
+  border-radius: .35rem;
+  width: fit-content;
+}
+
+.active, .closed {
+  background: #d7eee1;
+  color: #175641;
+}
+
+.blocked {
+  background: #f7e6d0;
+  color: #774511;
+}
+
+.action {
+  padding: .75rem 1rem;
+  background: #e7f2ef;
+  border-left: 3px solid #247a66;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 2rem;
+}
+
+details, article {
+  border-top: 1px solid #cedbd7;
+  padding: .8rem 0;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+summary span {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+summary .state {
+  margin-left: .5rem;
+}
+
+details h3 {
+  color: #135c54;
+  margin-top: 1rem;
+}
+
+details p, article p, aside p {
+  margin: .35rem 0;
+}
+
+dt {
+  font-size: .875rem;
+  font-weight: 600;
+  color: #435d60;
+}
+
+dd {
+  margin: 0 0 .75rem;
+}
+
+@media (max-width: 46rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
+form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem;
+  align-items: center;
+  margin: .85rem 0;
+}
+
+select, button {
+  font: inherit;
+  color: #172f32;
+  background: #fff;
+  border: 1px solid #9cadab;
+  border-radius: .35rem;
+  padding: .4rem .65rem;
+  max-width: 100%;
+}
+
+button {
+  background: #14594f;
+  border-color: #14594f;
+  color: white;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #0b413a;
+}
+
+article p, article strong {
+  white-space: pre-wrap;
+}
+
+.history {
+  margin-top: 2rem;
+  border-bottom: 1px solid #becdc9;
+  font-weight: 600;
+}
+
+.history a {
+  text-decoration: none;
+  padding: .5rem .3rem;
+}
+
+.history [aria-current] {
+  border-bottom: 3px solid #096153;
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2rem;
+}
+
+.counts dl {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .25rem 1rem;
+}
+
+.counts dd {
+  margin: 0;
+}
