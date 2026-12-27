@@ -48,7 +48,7 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	if method == "session.pause" || method == "session.resume" || method == "session.finish" || method == "decision.add" || method == "comment.add" || method == "task.start" || method == "task.done" || method == "task.block" || method == "task.unblock" {
 		actor = taskActor(fields)
 	}
-	if method == "task.handoff" || method == "task.check" || method == "session.verify" || method == "session.review" {
+	if method == "task.handoff" || method == "task.check" || method == "session.verify" || method == "session.review" || method == "task.review" || method == "correction.add" || method == "correction.check" {
 		report := object(fields["report"])
 		if reporter := report["reporter"]; reporter != nil {
 			actor = taskActor(map[string]json.RawMessage{"actor": reporter})
@@ -102,9 +102,11 @@ func validDecision(revision *int64, approval *string, action string, total, comp
 		return *approval == "pending"
 	case "correct":
 		if *approval == "approved" {
-			return completed == total
+			return completed > 0
 		}
 		return *approval == "rejected"
+	case "task-review":
+		return *approval == "approved" && completed > 0
 	case "verify", "review", "session-finish", "step-finish":
 		return *approval == "approved" && completed == total
 	case "start", "resume", "continue", "blocked":

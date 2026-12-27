@@ -156,6 +156,9 @@ Every command below requires `--session-id <session_id>`. The CLI passes this va
 | `session-history [<task_id>] [--commands]` | `session.history` | Workflow events by default. Use `--commands` for the [invocation log and summary](#retrospective-analysis) |
 | `session-verify <report>` | `session.verify` | Store one agent check result for the session |
 | `session-review <report>` | `session.review` | Record a review decision and associated findings |
+| `task-review <task_id> <report>` | `task.review` | Request or answer an early review of a verified task |
+| `correction-add <report>` | `correction.add` | Describe the ordered fixes for a review |
+| `correction-check <report>` | `correction.check` | Report a focused regression check for one correction |
 | `session-finish` | `session.finish` | Recheck completion conditions and close the session |
 
 While paused, allow reads and reports about ongoing work. Reject starting tasks or steps and completing tasks or the session. A finished session cannot be resumed. Pause and resume default to the actor `agent`. History records the actor, time and optional pause reason.
@@ -364,6 +367,35 @@ wip session-review --session-id "$session_id" \
   '{"reporter":"reviewer","revision":2,"decision":"changes_requested","findings":["Cover the resize case."]}'
 ```
 
+### Early reviews and corrections
+
+After closing a task, request an early review of its focused checks and reported source. The plan must be approved and the session unpaused. Include the risk to examine. The request returns an event ID and takes priority over ordinary implementation in `session-next`. Use `task-show` to see the request. Repeat the request with a new risk or source to replace a pending request.
+
+```sh
+wip task-review 3 --session-id "$session_id" --json \
+  '{"reporter":"Ada","revision":1,"source_revision":"base","source_digest":"A","risk":"Check selection after resize"}'
+```
+
+The reviewer supplies the request's `event_id` as `request_id`. Use the same task, revision and source. Replace the example IDs below with the actual event IDs. A stale reply leaves workflow history unchanged. Use `approved` with `findings: []` to proceed, or `changes_requested` with one or more findings.
+
+```sh
+wip task-review 3 --session-id "$session_id" --json \
+  '{"reporter":"Lin","revision":1,"source_revision":"base","source_digest":"A","request_id":7,"decision":"changes_requested","findings":["Resize loses the selected link"]}'
+```
+
+For findings from either review command, use the **decision** event ID as `review_id`. Number findings from 1 in the review's order. Give each finding one location, trigger and expected focused check. The batch order determines which correction comes next. A repeated batch, missing finding or unrelated review is rejected. Corrections preserve plan approval. Changes to agreed requirements or criteria require a new preview and approval.
+
+```sh
+wip correction-add --session-id "$session_id" \
+  '{"reporter":"Lead","revision":1,"review_id":8,"corrections":[{"finding":1,"location":"reader/links.go","trigger":"Resize with duplicate links","check":"go test ./reader -run TestResize"}]}'
+wip correction-check --session-id "$session_id" \
+  '{"reporter":"Ada","revision":1,"review_id":8,"finding":1,"name":"go test ./reader -run TestResize","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:00:08Z","source_revision":"base","source_digest":"B"}'
+```
+
+Report each focused check with the expected name, source and times. A failure stays pending. A pass advances the batch. The dashboard and task details show the current work. History retains the original findings, all attempts and later decisions.
+
+After early corrections, request the same review on the corrected source and obtain a fresh decision before continuing. Early approval leaves final checks and final review outstanding. After final corrections, submit fresh reports for every required session check on the corrected source and repeat `session-review` before closing the session.
+
 ## Decisions and evidence
 
 The server uses the same decision for `session-next` and the stage in `session-status`. Each query reads the latest saved revision, including pending and rejected revisions. Paused and finished sessions remain readable.
@@ -371,7 +403,7 @@ The server uses the same decision for `session-next` and the stage in `session-s
 Evaluate `session-next` using only stored records. Return the same decision until those records change. Use this order.
 
 1. Report a finished session or recommend `session-resume` for a paused one. Otherwise request a missing plan, corrections to a rejected plan or approval of a pending revision.
-2. In an approved plan, skip closed and blocked tasks. Continue an eligible live claim with its holder, resume a task with a handoff or start an open task, in that order. Break ties in saved order. A named step alone has no effect on selection. A handoff does not create a block. When no task is eligible, report the blockers and direct the agent to task details.
+2. In an approved plan, handle requested task reviews and their corrections first. Then skip closed and blocked tasks. Continue an eligible live claim with its holder, resume a task with a handoff or start an open task, in that order. Break ties in saved order. A named step alone has no effect on selection. A handoff does not create a block. When no task is eligible, report the blockers and direct the agent to task details.
 3. When all tasks are closed, request outstanding session checks, then the required review. Route unresolved findings back to corrective work.
 4. Once the review is approved, recommend closing any remaining open steps, then recommend `session-finish`. Preserve the final reports with the completed session.
 

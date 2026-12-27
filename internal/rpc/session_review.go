@@ -31,15 +31,22 @@ type ReviewWriter func(context.Context, ReviewParams, time.Time, json.RawMessage
 
 func ParseReview(raw []byte) (*ReviewReport, error) {
 	var report ReviewReport
-	if jsonv2.Unmarshal(raw, &report, jsonv2.RejectUnknownMembers(true)) != nil || !ValidActor(report.Reporter) || report.Revision <= 0 || report.Findings == nil || (report.Decision != "approved" && report.Decision != "changes_requested") || report.Decision == "changes_requested" && len(report.Findings) == 0 {
+	if jsonv2.Unmarshal(raw, &report, jsonv2.RejectUnknownMembers(true)) != nil || !ValidActor(report.Reporter) || report.Revision <= 0 || report.Findings == nil || !validReviewDecision(report.Decision, report.Findings) {
 		return nil, ErrProtocol
 	}
-	for _, finding := range report.Findings {
+	return &report, nil
+}
+
+func validReviewDecision(decision string, findings []string) bool {
+	if decision != "approved" && decision != "changes_requested" || decision == "changes_requested" && len(findings) == 0 {
+		return false
+	}
+	for _, finding := range findings {
 		if validatePlanText(finding, "finding") != nil {
-			return nil, ErrProtocol
+			return false
 		}
 	}
-	return &report, nil
+	return true
 }
 
 func ReviewSession(ctx context.Context, endpoint, credential string, params ReviewParams) (ReviewResult, error) {

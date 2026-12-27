@@ -77,11 +77,12 @@ func (s *Session) readHistory(ctx context.Context, tx *sql.Tx, taskIndex map[int
 func readEvents(ctx context.Context, tx *sql.Tx, id string, filter *int64) ([]Event, error) {
 	events, err := tx.QueryContext(ctx, `SELECT e.event_id, e.invocation_id, e.task_id, e.step_id, e.revision, coalesce(e.actor_id,''), coalesce(e.reason,''), e.kind, e.recorded_at,
  CASE WHEN e.kind='step-finished' THEN s.outcome ELSE '' END, coalesce(e.kind='step-finished' AND s.finish_observed,0),
- CASE WHEN h.handoff_id IS NOT NULL THEN json_object('reporter',h.reporter,'done',json(h.done),'remaining',json(h.remaining),'decisions',json(h.decisions),'uncertainties',json(h.uncertainties)) END, c.report, r.report, coalesce(e.text,'')
+ CASE WHEN h.handoff_id IS NOT NULL THEN json_object('reporter',h.reporter,'done',json(h.done),'remaining',json(h.remaining),'decisions',json(h.decisions),'uncertainties',json(h.uncertainties)) END, c.report, r.report, coalesce(e.text,''), a.report
  FROM events e LEFT JOIN steps s USING(session_id,step_id)
  LEFT JOIN task_handoffs h ON h.handoff_id=e.handoff_id AND h.session_id=e.session_id AND h.task_id=e.task_id
  LEFT JOIN check_reports c ON c.event_id=e.event_id AND c.session_id=e.session_id
  LEFT JOIN session_reviews r ON r.event_id=e.event_id AND r.session_id=e.session_id
+ LEFT JOIN review_activity a ON a.event_id=e.event_id
  WHERE e.session_id=? AND (? IS NULL OR e.task_id=?) ORDER BY e.event_id`, id, filter, filter)
 	if err != nil {
 		return nil, err
@@ -91,14 +92,36 @@ func readEvents(ctx context.Context, tx *sql.Tx, id string, filter *int64) ([]Ev
 	for events.Next() {
 		var event Event
 		var at int64
-		var raw, check, review []byte
-		if err := events.Scan(&event.ID, &event.InvocationID, &event.TaskID, &event.StepID, &event.Revision, &event.Actor, &event.Reason, &event.Kind, &at, &event.Outcome, &event.Observed, &raw, &check, &review, &event.Text); err != nil {
+		var raw, check, review, activity []byte
+		if err := events.Scan(&event.ID, &event.InvocationID, &event.TaskID, &event.StepID, &event.Revision, &event.Actor, &event.Reason, &event.Kind, &at, &event.Outcome, &event.Observed, &raw, &check, &review, &event.Text, &activity); err != nil {
 			return nil, err
 		}
 		if raw != nil {
 			event.Report, err = rpc.ParseHandoff(raw)
 			if err != nil {
 				return nil, err
+			}
+		}
+		if activity != nil {
+			switch event.Kind {
+			case "task-review":
+				report, err := rpc.ParseTaskReview(activity)
+				if err != nil {
+					return nil, err
+				}
+				event.TaskReview = &report
+			case "correction-add":
+				report, err := rpc.ParseCorrectionBatch(activity)
+				if err != nil {
+					return nil, err
+				}
+				event.CorrectionBatch = &report
+			case "correction-check":
+				report, err := rpc.ParseCorrectionCheck(activity)
+				if err != nil {
+					return nil, err
+				}
+				event.CorrectionCheck = &report
 			}
 		}
 		if review != nil {

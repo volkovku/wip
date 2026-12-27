@@ -8,6 +8,8 @@ import (
 )
 
 type TaskDetail struct {
+	Corrections []CorrectionState `json:"corrections,omitempty"`
+	TaskReview  *TaskReviewState  `json:"task_review,omitempty"`
 	QueryIdentity
 	TaskSummary
 	Version            int64          `json:"version"`
@@ -54,7 +56,17 @@ func GetTaskShow(ctx context.Context, endpoint, credential, selector string, tas
 	}
 	var result TaskDetail
 	fields := object(raw)
-	if len(fields) != 19 && (len(fields) != 20 || fields["latest_reports"] == nil) || !requiredValues(fields, "details") || jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil {
+	if fields["task_review"] != nil {
+		var review TaskReviewState
+		if json.Unmarshal(fields["task_review"], &review) != nil || review.EventID <= 0 {
+			return TaskDetail{}, ErrProtocol
+		}
+		if _, err := ParseTaskReview(object(fields["task_review"])["report"]); err != nil {
+			return TaskDetail{}, ErrProtocol
+		}
+		delete(fields, "task_review")
+	}
+	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !validCorrections(fields, result.Corrections, result.Revision) || len(fields) != 19 && (len(fields) != 20 || fields["latest_reports"] == nil) || !requiredValues(fields, "details") {
 		return TaskDetail{}, ErrProtocol
 	}
 	for _, key := range []string{"examples", "session_checks", "checks", "claim", "block_reason", "handoff"} {

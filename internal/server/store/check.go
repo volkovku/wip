@@ -118,6 +118,9 @@ func (s *Session) readTaskChecks(ctx context.Context, tx *sql.Tx, taskIndex map[
 func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64, allTasks bool, accept func(int64, rpc.CheckSummary)) error {
 	scope := "task_id IS ?"
 	args := []any{session, revision, task}
+	if !allTasks && task == nil {
+		scope += ` AND event_id>coalesce((SELECT max(a.event_id) FROM review_activity a JOIN events e USING(event_id) WHERE a.session_id=?1 AND a.revision=?2 AND a.task_id IS NULL AND e.kind='correction-check'),0)`
+	}
 	if allTasks {
 		scope = "task_id IS NOT NULL"
 		args = args[:2]

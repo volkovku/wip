@@ -14,6 +14,7 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
+	Activity    string
 	Edit        rpc.PlanEdit
 	Text        string
 	Commands    bool
@@ -309,6 +310,50 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 			return err
 		}
 		return check.readCheck(args[1])
+	}
+	taskReview := &Operation{}
+	taskReviewCmd := command("task-review", "task.review", "Request or record a task review", taskReview)
+	taskReviewCmd.Use = "task-review <task_id> <report>"
+	taskReviewCmd.Flags().StringVar(&taskReview.SessionID, "session-id", "", "Session UUID")
+	taskReviewCmd.Args = handoffCmd.Args
+	taskReviewCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		id, err := positiveID(args[0])
+		if err != nil {
+			return fmt.Errorf("task ID must be a positive decimal integer")
+		}
+		taskReview.TaskID = &id
+		if err := validateSessionID(taskReview.SessionID); err != nil {
+			return err
+		}
+		taskReview.Stdin = args[1] == "-"
+		taskReview.Activity = args[1]
+		if !taskReview.Stdin {
+			if _, err := rpc.ParseTaskReview([]byte(args[1])); err != nil {
+				return fmt.Errorf("invalid task review report")
+			}
+		}
+		return nil
+	}
+	for _, spec := range []struct{ name, method, description string }{
+		{"correction-add", "correction.add", "Record corrections for review findings"},
+		{"correction-check", "correction.check", "Report a focused correction check"},
+	} {
+		op := &Operation{}
+		cmd := command(spec.name, spec.method, spec.description, op)
+		cmd.Use = spec.name + " <report>"
+		cmd.Args = oneArgument
+		cmd.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
+		cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+			if err := validateSessionID(op.SessionID); err != nil {
+				return err
+			}
+			op.Stdin = args[0] == "-"
+			op.Activity = args[0]
+			if op.Stdin {
+				return nil
+			}
+			return op.ValidateActivity([]byte(args[0]))
+		}
 	}
 	open.Args = oneArgument
 	open.PreRunE = func(cmd *cobra.Command, args []string) error {
@@ -631,6 +676,25 @@ func validateSessionID(id string) error {
 	}
 	if _, err := uuid.Parse(id); err != nil {
 		return fmt.Errorf("--session-id must be a UUID")
+	}
+	return nil
+}
+
+func (op *Operation) ValidateActivity(raw []byte) error {
+	var err error
+	switch op.Command {
+	case "task-review":
+		_, err = rpc.ParseTaskReview(raw)
+	case "correction-add":
+		_, err = rpc.ParseCorrectionBatch(raw)
+	case "correction-check":
+		_, err = rpc.ParseCorrectionCheck(raw)
+	}
+	if err != nil {
+		if op.Command == "task-review" {
+			return fmt.Errorf("invalid task review report")
+		}
+		return fmt.Errorf("invalid %s report", op.Command)
 	}
 	return nil
 }
