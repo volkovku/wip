@@ -196,6 +196,57 @@ func TestEarlyReviewWithBaseOnlyCheckpoint(t *testing.T) {
 	c.expectNext("start", `"task_id":2`)
 }
 
+func TestCheckpointReturnRequiresFreshSuite(t *testing.T) {
+	for _, mode := range []string{"ordinary", "early", "final"} {
+		t.Run(mode, func(t *testing.T) {
+			c := reviewSetup(t)
+			suite := strings.Replace(earlyPass, "./ui", "./...", 1)
+			c.run("session-verify", suite)
+			if mode != "early" {
+				c.run("task-done", "2")
+			}
+			if mode != "ordinary" {
+				var review int64
+				if mode == "early" {
+					request := c.reviewEvent("task-review", "1", earlyRequest)
+					review = c.reviewEvent("task-review", "1", reviewReply(request, "A", "changes_requested", `["Missing first case","Missing second case"]`))
+				} else {
+					review = c.reviewEvent("session-review", bindSnapshot(changesReport, "A"))
+				}
+				c.run("correction-add", reviewBatch(review))
+				c.run("correction-check", correctionPass(review, 2, "second"))
+				c.run("correction-check", correctionPass(review, 1, "first"))
+			}
+			b := c.saveSnapshot(0, "B")
+			if mode != "ordinary" {
+				c.run("session-verify", suite)
+			}
+			c.saveSnapshot(b, "A")
+			output(t, c.cmd("server-stop"))
+			output(t, c.cmd("server-start"))
+			if mode == "early" {
+				next := c.reviewEvent("task-review", "1", earlyRequest)
+				c.run("task-review", "1", reviewReply(next, "A", "approved", "[]"))
+				c.run("task-done", "2")
+			}
+			c.expectNext("verify")
+			c.reject("checks", "session-review", bindSnapshot(approvalReport, "A"))
+			c.reject("checks", "session-finish")
+			if mode != "ordinary" {
+				history := c.run("session-history", "--json")
+				if strings.Count(history, `"kind":"session-verify"`) != 2 {
+					t.Fatal(history)
+				}
+			}
+			c.run("session-verify", suite)
+			c.expectNext("review")
+			c.run("session-review", bindSnapshot(approvalReport, "A"))
+			c.expectNext("session-finish")
+			c.run("session-finish")
+		})
+	}
+}
+
 func TestReopenDuringEarlyCorrections(t *testing.T) {
 	c := reviewSetup(t)
 	request := c.reviewEvent("task-review", "1", earlyRequest)

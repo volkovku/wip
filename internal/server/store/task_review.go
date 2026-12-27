@@ -64,7 +64,7 @@ func validateTaskReview(ctx context.Context, tx *sql.Tx, w workflow, task taskSt
 	if err := requireBase(ctx, tx, w.view.SessionID, &report.SourceRevision); err != nil {
 		return err
 	}
-	source, boundary, err := sourceRun(ctx, tx, w.view.SessionID, w.view.Revision)
+	source, boundary, err := sourceRun(ctx, tx, w.view.SessionID, w.view.Revision, nil)
 	if err != nil {
 		return err
 	}

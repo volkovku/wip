@@ -105,7 +105,8 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 	}
 	if selected == 0 {
 		var event int64
-		w.source, w.sourceBoundary, err = sourceRun(ctx, tx, id, view.Revision)
+		excluded := map[int64]bool{}
+		w.source, w.sourceBoundary, err = sourceRun(ctx, tx, id, view.Revision, excluded)
 		if err != nil {
 			return w, err
 		}
@@ -113,9 +114,12 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 		if err != nil {
 			return w, err
 		}
-		err = readChecks(ctx, tx, id, view.Revision, nil, false, func(_ int64, summary rpc.CheckSummary, source rpc.Source) {
+		err = readChecks(ctx, tx, id, view.Revision, nil, false, func(eventID, _ int64, summary rpc.CheckSummary, source rpc.Source) {
+			if excluded[eventID] {
+				return
+			}
 			w.reports = append(w.reports, summary)
-			if w.source == nil || source == *w.source {
+			if w.source == nil || eventID > w.sourceBoundary && source == *w.source {
 				w.applicable = append(w.applicable, summary)
 			}
 		})

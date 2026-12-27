@@ -9,13 +9,14 @@ import (
 // CurrentSource uses only reported pairs. Older reports without both identifiers
 // remain readable but cannot replace an identified snapshot.
 func CurrentSource(ctx context.Context, tx *sql.Tx, id string, revision int64) (*rpc.Source, error) {
-	source, _, err := sourceRun(ctx, tx, id, revision)
+	source, _, err := sourceRun(ctx, tx, id, revision, nil)
 	return source, err
 }
 
 // Keep the boundary of the current run so an A → B → A sequence cannot
-// resurrect an approval from the first A.
-func sourceRun(ctx context.Context, tx *sql.Tx, id string, revision int64) (*rpc.Source, int64, error) {
+// resurrect a check or approval from the first A. Keep late checks in the
+// event history, even if a later checkpoint returns to the same source.
+func sourceRun(ctx context.Context, tx *sql.Tx, id string, revision int64, excluded map[int64]bool) (*rpc.Source, int64, error) {
 	// During a correction window, only the last successful correction or a
 	// verified checkpoint can move the source. Keep late checks in history
 	// without letting them take effect when the reviewer answers.
@@ -36,19 +37,19 @@ func sourceRun(ctx context.Context, tx *sql.Tx, id string, revision int64) (*rpc
  UNION ALL
  SELECT event_id,base,digest FROM corrections
  )
- SELECT event_id,base,digest FROM (
- SELECT event_id,json_extract(report,'$.source_revision') AS base,json_extract(report,'$.source_digest') AS digest
- FROM check_reports WHERE session_id=?1 AND revision=?2 AND task_id IS NULL
- AND NOT EXISTS (
+ SELECT event_id,base,digest,excluded FROM (
+ SELECT event_id,json_extract(report,'$.source_revision') AS base,json_extract(report,'$.source_digest') AS digest,
+ EXISTS (
  SELECT 1 FROM anchors a WHERE a.event_id=(SELECT max(event_id) FROM anchors WHERE event_id<check_reports.event_id)
  AND (a.base<>json_extract(check_reports.report,'$.source_revision') OR a.digest<>json_extract(check_reports.report,'$.source_digest'))
  AND EXISTS (SELECT 1 FROM corrections c WHERE c.event_id<check_reports.event_id AND (c.until_event IS NULL OR c.until_event>check_reports.event_id))
- )
+ ) AS excluded
+ FROM check_reports WHERE session_id=?1 AND revision=?2 AND task_id IS NULL
  UNION ALL
- SELECT event_id,json_extract(report,'$.source_revision'),json_extract(report,'$.source_digest')
+ SELECT event_id,json_extract(report,'$.source_revision'),json_extract(report,'$.source_digest'),0
  FROM session_reviews WHERE session_id=?1 AND revision=?2
  UNION ALL
- SELECT event_id,base,digest FROM anchors
+ SELECT event_id,base,digest,0 FROM anchors
  ) WHERE trim(base)<>'' AND trim(digest)<>'' ORDER BY event_id DESC`, id, revision)
 	if err != nil {
 		return nil, 0, err
@@ -58,8 +59,15 @@ func sourceRun(ctx context.Context, tx *sql.Tx, id string, revision int64) (*rpc
 	for rows.Next() {
 		var event int64
 		var source rpc.Source
-		if err := rows.Scan(&event, &source.Revision, &source.Digest); err != nil {
+		var late bool
+		if err := rows.Scan(&event, &source.Revision, &source.Digest, &late); err != nil {
 			return nil, 0, err
+		}
+		if late {
+			if excluded != nil {
+				excluded[event] = true
+			}
+			continue
 		}
 		if current == nil {
 			current = &source
