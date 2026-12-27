@@ -71,6 +71,8 @@ These changes extend the [current workflow](WORKFLOW.md). Priorities indicate de
   - Extend `session-verify`, `session-review`, `session-next` and `session-finish`.
 - [x] [WIP-26 — Reopen completed tasks when their acceptance criteria change](tasks/WIP-26-task-reopening.md)
   - `task-reopen` and automatic reopening when obligations change
+- [ ] [WIP-30 — Keep late check reports from overriding a verified checkpoint](tasks/WIP-30-checkpoint-source.md)
+  - Keep reports for other snapshots in history and require final checks and review on the verified source.
 
 ### P1 Review and corrections
 
@@ -78,6 +80,8 @@ These changes extend the [current workflow](WORKFLOW.md). Priorities indicate de
   - `task-review` for an optional review before the next task
 - [x] [WIP-28 — Track review corrections within the approved scope](tasks/WIP-28-review-corrections.md)
   - Link corrective work to findings and repeat verification and review.
+- [ ] [WIP-31 — Block later tasks during early review and corrections](tasks/WIP-31-early-review-block.md)
+  - Enforce the review required by `session-next` in `task-start` and `task-done`.
 
 ### P2 Plan migration
 
