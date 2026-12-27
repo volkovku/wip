@@ -59,17 +59,17 @@ func taskDetail(ctx context.Context, tx *sql.Tx, id string, task int64) (rpc.Tas
 	if state.stepID.Valid {
 		result.Claim = &rpc.Claim{Actor: state.holder, StepID: state.stepID.Int64}
 	}
-	var shared, local string
-	err = tx.QueryRowContext(ctx, `SELECT coalesce(json_extract(?, '$.Shared'),'[]'), item.value FROM json_each(?,'$.Tasks') item WHERE json_extract(item.value,'$.ID')=?`, w.view.definition, w.view.definition, task).Scan(&shared, &local)
+	var shared string
+	err = tx.QueryRowContext(ctx, `SELECT coalesce(json_extract(?, '$.Shared'),'[]')`, w.view.definition).Scan(&shared)
 	if err != nil {
 		return rpc.TaskDetail{}, err
 	}
 	var sections []plan.Section
-	var selected plan.Task
 	if err := json.Unmarshal([]byte(shared), &sections); err != nil {
 		return rpc.TaskDetail{}, err
 	}
-	if err := json.Unmarshal([]byte(local), &selected); err != nil {
+	selected, err := w.view.taskDefinition(ctx, tx, task)
+	if err != nil {
 		return rpc.TaskDetail{}, err
 	}
 	result.Details = selected.Details
@@ -126,4 +126,15 @@ func resultSections(result *rpc.TaskDetail, sections []plan.Section, shared bool
 		}
 	}
 	return nil
+}
+
+func (view planView) taskDefinition(ctx context.Context, tx *sql.Tx, task int64) (plan.Task, error) {
+	var raw string
+	var selected plan.Task
+	err := tx.QueryRowContext(ctx, `SELECT item.value FROM json_each(?,'$.Tasks') item WHERE json_extract(item.value,'$.ID')=?`, view.definition, task).Scan(&raw)
+	if err != nil {
+		return selected, err
+	}
+	err = json.Unmarshal([]byte(raw), &selected)
+	return selected, err
 }

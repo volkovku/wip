@@ -57,8 +57,7 @@ func Handler(endpoint, credential string, stop func(), sessions SessionMethods) 
 			defer stop()
 		}
 		var bodyOut bytes.Buffer
-		enc := json.NewEncoder(&bodyOut)
-		enc.SetEscapeHTML(false)
+		enc := wireEncoder(&bodyOut)
 		limit := maxBodyBytes
 		if reply.status && reply.Result != nil {
 			limit = maxStatusBytes + workflowAllowance
@@ -70,6 +69,19 @@ func Handler(endpoint, credential string, stop func(), sessions SessionMethods) 
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(bodyOut.Bytes())
 	})
+}
+
+func wireEncoder(w io.Writer) *json.Encoder {
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	return enc
+}
+
+func errorSize(rejection *Error) int {
+	var data bytes.Buffer
+	// The error contains only a code and a message. The envelope owns the newline.
+	_ = wireEncoder(&data).Encode(rejection)
+	return data.Len() - 1
 }
 
 // ResultFits checks the encoded envelope. The encoder preserves raw IDs and appends one newline. Both fragments are already JSON encoded.

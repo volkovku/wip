@@ -16,14 +16,8 @@ func StartTask(db *sql.DB, now func() time.Time) rpc.TaskStarter {
 			if err != nil {
 				return nil, err
 			}
-			if w.view.paused {
-				return nil, rpc.ErrTaskBlocked
-			}
-			if w.view.Approval != "approved" {
-				return nil, rpc.ErrApprovalRequired
-			}
-			if !state.eligible() {
-				return nil, rpc.ErrTaskBlocked
+			if err := w.checkEligibility(state); err != nil {
+				return nil, err
 			}
 			if state.stepID.Valid {
 				return nil, rpc.ErrTaskClaimed
@@ -56,4 +50,17 @@ func currentTask(ctx context.Context, tx *sql.Tx, params rpc.TaskStartParams) (w
 		return w, state, rpc.ErrStaleTask
 	}
 	return w, state, nil
+}
+
+func (w workflow) checkEligibility(state taskState) error {
+	if w.view.paused {
+		return rpc.ErrTaskBlocked
+	}
+	if w.view.Approval != "approved" {
+		return rpc.ErrApprovalRequired
+	}
+	if !state.eligible() {
+		return rpc.ErrTaskBlocked
+	}
+	return nil
 }

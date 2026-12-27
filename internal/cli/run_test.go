@@ -150,7 +150,7 @@ func TestCanonicalHelp(t *testing.T) {
 		}
 		commands = append(commands, fields[0])
 	}
-	want := []string{"password-clear", "password-set", "password-status", "plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "project-list", "server-start", "server-state", "server-stop", "session-history", "session-list", "session-next", "session-start", "session-status", "session-verify", "step-finish", "step-start", "task-block", "task-check", "task-handoff", "task-list", "task-show", "task-start", "task-unblock"}
+	want := []string{"password-clear", "password-set", "password-status", "plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "project-list", "server-start", "server-state", "server-stop", "session-history", "session-list", "session-next", "session-start", "session-status", "session-verify", "step-finish", "step-start", "task-block", "task-check", "task-done", "task-handoff", "task-list", "task-show", "task-start", "task-unblock"}
 	if !slices.Equal(commands, want) {
 		t.Errorf("commands: %q", commands)
 	}
@@ -283,9 +283,9 @@ func TestStepHelpAndFlagNames(t *testing.T) {
 
 func TestPlanUsage(t *testing.T) {
 	const id = "51a935b3-1f24-4832-92e4-712ce2504917"
-	for _, cmd := range []string{"plan-approve", "plan-reject", "task-start"} {
+	for _, cmd := range []string{"plan-approve", "plan-reject", "task-start", "task-done"} {
 		args := []string{cmd, "--session-id", id}
-		if cmd == "task-start" {
+		if cmd == "task-start" || cmd == "task-done" {
 			checkUsageError(t, args...)
 			args = append(args, "3")
 		} else {
@@ -314,7 +314,7 @@ func TestPlanUsage(t *testing.T) {
 			checkUsageError(t, append(args, "--actor", actor)...)
 		}
 		for _, value := range []string{"0", "-1", "1.5", "+1", "9223372036854775808", ""} {
-			if cmd == "task-start" {
+			if cmd == "task-start" || cmd == "task-done" {
 				checkUsageError(t, cmd, "--session-id", id, value)
 			} else {
 				invalidRevision := slices.Clone(args)

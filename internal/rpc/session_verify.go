@@ -7,7 +7,7 @@ import (
 )
 
 func VerifySession(ctx context.Context, endpoint, credential string, params CheckParams) (CheckResult, error) {
-	if params.TaskID != nil || params.IfVersion != nil {
+	if params.Report.CriterionID != 0 || params.TaskID != nil || params.IfVersion != nil {
 		return CheckResult{}, ErrProtocol
 	}
 	return sendCheck(ctx, endpoint, credential, "session.verify", params)
@@ -16,7 +16,7 @@ func VerifySession(ctx context.Context, endpoint, credential string, params Chec
 func sessionVerify(ctx context.Context, fields map[string]json.RawMessage, write CheckWriter, started time.Time, id json.RawMessage, invocation int64) (json.RawMessage, *Error) {
 	session := querySessionID(fields)
 	report, err := ParseCheck(fields["report"])
-	if err != nil || session == "" || len(fields) != 2 {
+	if err != nil || report.CriterionID != 0 || session == "" || len(fields) != 2 {
 		return nil, &Error{CodeInvalidParams, "Invalid params"}
 	}
 	if write == nil {

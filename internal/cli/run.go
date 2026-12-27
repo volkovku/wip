@@ -253,6 +253,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		return cmd
 	}
 	taskWrite("task-start", "task.start", "Claim a task and open an implementation step", &Operation{})
+	taskWrite("task-done", "task.done", "Complete a task", &Operation{})
 	block := &Operation{}
 	blockCmd := taskWrite("task-block", "task.block", "Block a task", block)
 	blockCmd.Flags().StringVar(&block.Reason, "reason", "", "Reason to block the task")
@@ -455,7 +456,13 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		if err := validateSessionID(verify.SessionID); err != nil {
 			return err
 		}
-		return verify.readCheck(args[0])
+		if err := verify.readCheck(args[0]); err != nil {
+			return err
+		}
+		if verify.Check.CriterionID != 0 {
+			return fmt.Errorf("criterion_id requires task-check")
+		}
+		return nil
 	}
 	status := &Operation{}
 	show := command("session-status", "session.status", "Show session status", status)

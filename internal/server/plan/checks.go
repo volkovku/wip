@@ -30,12 +30,18 @@ func (items *checkItems) Open(parent ast.Node, reader text.Reader, ctx parser.Co
 }
 
 // ChecksPassed applies the same matching rules to shared and task-local lists.
-// Use source offsets so inline Markdown stays part of the name.
 func ChecksPassed(body string, reports []rpc.CheckSummary) bool {
-	passed := map[string]bool{}
+	_, _, state := FirstPendingCheck(body, reports)
+	return state == ""
+}
+
+// FirstPendingCheck returns the first unmet item, counting positions in the
+// original list. Source offsets preserve inline Markdown in names.
+func FirstPendingCheck(body string, reports []rpc.CheckSummary) (int, string, string) {
+	outcomes := map[string]string{}
 	for _, report := range reports {
-		if report.Outcome == "passed" {
-			passed[CheckName(report.Name)] = true
+		if report.CriterionID == 0 {
+			outcomes[CheckName(report.Name)] = report.Outcome
 		}
 	}
 	items := &checkItems{BlockParser: parser.NewListItemParser()}
@@ -44,19 +50,24 @@ func ChecksPassed(body string, reports []rpc.CheckSummary) bool {
 	doc := p.Parse(text.NewReader([]byte(body)))
 	list, ok := doc.FirstChild().(*ast.List)
 	if !ok || len(items.starts) != list.ChildCount() {
-		return false
+		return 1, "", "missing"
 	}
 	items.starts = append(items.starts, len(body))
 	for i, start := range items.starts[:len(items.starts)-1] {
 		line := strings.TrimSpace(body[start:items.starts[i+1]])
 		marker := strings.IndexByte(line, list.Marker)
 		if marker < 0 {
-			return false
+			return i + 1, "", "missing"
 		}
 		name := CheckName(line[marker+1:])
-		if name != "" && !passed[name] {
-			return false
+		if name == "" || outcomes[name] == "passed" {
+			continue
 		}
+		state := outcomes[name]
+		if state == "" {
+			state = "missing"
+		}
+		return i + 1, name, state
 	}
-	return true
+	return 0, "", ""
 }

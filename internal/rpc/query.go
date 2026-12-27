@@ -38,7 +38,7 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	if strings.HasPrefix(method, "task.") || method == "session.history" {
 		task = queryTaskID(fields)
 	}
-	if method == "task.start" || method == "task.block" || method == "task.unblock" {
+	if method == "task.start" || method == "task.done" || method == "task.block" || method == "task.unblock" {
 		actor = taskActor(fields)
 	}
 	if method == "task.handoff" || method == "task.check" || method == "session.verify" {

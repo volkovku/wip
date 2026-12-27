@@ -39,6 +39,7 @@ func TestRPCErrorCodes(t *testing.T) {
 		{"CodeAlreadyBlocked", rpc.CodeAlreadyBlocked, -32020},
 		{"CodeNotBlocked", rpc.CodeNotBlocked, -32021},
 		{"CodeTaskTooLarge", rpc.CodeTaskTooLarge, -32022},
+		{"CodeTaskEvidencePending", rpc.CodeTaskEvidencePending, -32023},
 	} {
 		if tc.code != tc.wire {
 			t.Errorf("%s = %d, want %d", tc.name, tc.code, tc.wire)

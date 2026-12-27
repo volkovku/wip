@@ -21,6 +21,10 @@ const stepSession = "51a935b3-1f24-4832-92e4-712ce2504917"
 const stepEpoch = 1767225600000000
 
 func stepServer(t *testing.T, now func() time.Time) (http.Handler, *sql.DB) {
+	return stepServerWithCommit(t, now, nil)
+}
+
+func stepServerWithCommit(t *testing.T, now func() time.Time, committed func(string)) (http.Handler, *sql.DB) {
 	t.Helper()
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	xdg.Reload()
@@ -35,7 +39,7 @@ func stepServer(t *testing.T, now func() time.Time) (http.Handler, *sql.DB) {
  INSERT INTO tasks VALUES (?,3,'open')`, stepSession, stepSession); err != nil {
 		t.Fatal(err)
 	}
-	methods := rpc.SessionMethods{Now: now, TrackQuery: store.TrackQuery(db, now), TaskShow: store.TaskShow(db), History: store.History(db), StartTask: store.StartTask(db, now), BlockTask: store.BlockTask(db, now), HandoffTask: store.HandoffTask(db, now), RecordCheck: store.RecordCheck(db, now), UnblockTask: store.UnblockTask(db, now), ApprovePlan: store.ApprovePlan(db, now), RejectPlan: store.RejectPlan(db, now), ImportPlan: store.ImportPlan(db, now), ReadPlan: store.ReadPlan(db), StartStep: store.StartStep(db, now), FinishStep: store.FinishStep(db, now), Status: store.SessionStatus(db)}
+	methods := rpc.SessionMethods{Committed: committed, CompleteTask: store.CompleteTask(db, now), Now: now, TrackQuery: store.TrackQuery(db, now), TaskShow: store.TaskShow(db), History: store.History(db), StartTask: store.StartTask(db, now), BlockTask: store.BlockTask(db, now), HandoffTask: store.HandoffTask(db, now), RecordCheck: store.RecordCheck(db, now), UnblockTask: store.UnblockTask(db, now), ApprovePlan: store.ApprovePlan(db, now), RejectPlan: store.RejectPlan(db, now), ImportPlan: store.ImportPlan(db, now), ReadPlan: store.ReadPlan(db), StartStep: store.StartStep(db, now), FinishStep: store.FinishStep(db, now), Status: store.SessionStatus(db)}
 	return rpc.Handler(endpoint, credential, func() {}, methods), db
 }
 

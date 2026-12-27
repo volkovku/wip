@@ -11,26 +11,27 @@ const (
 
 // Application errors for session and step operations.
 const (
-	CodeSessionNotFound    = -32001
-	CodeTaskNotFound       = -32002
-	CodeStepNotFound       = -32003
-	CodeStepFinished       = -32004
-	CodeScopeClosed        = -32005
-	CodeInvalidPlan        = -32006
-	CodePlanNotFound       = -32007
-	CodeRevisionNotFound   = -32008
-	CodeDuplicatePlanID    = -32009
-	CodeActiveTask         = -32010
-	CodeRetiredTask        = -32011
-	CodeLegacyPlan         = -32012
-	CodePlanTooLarge       = -32013
-	CodeLegacyTaskConflict = -32014
-	CodeStaleRevision      = -32015
-	CodeApprovalRequired   = -32016
-	CodeTaskClaimed        = -32017
-	CodeStaleTask          = -32018
-	CodeTaskBlocked        = -32019
-	CodeAlreadyBlocked     = -32020
-	CodeNotBlocked         = -32021
-	CodeTaskTooLarge       = -32022
+	CodeSessionNotFound     = -32001
+	CodeTaskNotFound        = -32002
+	CodeStepNotFound        = -32003
+	CodeStepFinished        = -32004
+	CodeScopeClosed         = -32005
+	CodeInvalidPlan         = -32006
+	CodePlanNotFound        = -32007
+	CodeRevisionNotFound    = -32008
+	CodeDuplicatePlanID     = -32009
+	CodeActiveTask          = -32010
+	CodeRetiredTask         = -32011
+	CodeLegacyPlan          = -32012
+	CodePlanTooLarge        = -32013
+	CodeLegacyTaskConflict  = -32014
+	CodeStaleRevision       = -32015
+	CodeApprovalRequired    = -32016
+	CodeTaskClaimed         = -32017
+	CodeStaleTask           = -32018
+	CodeTaskBlocked         = -32019
+	CodeAlreadyBlocked      = -32020
+	CodeNotBlocked          = -32021
+	CodeTaskTooLarge        = -32022
+	CodeTaskEvidencePending = -32023
 )

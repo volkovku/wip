@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"time"
 
 	"github.com/volkovku/wip/internal/rpc"
@@ -32,6 +34,19 @@ func RecordCheck(db *sql.DB, now func() time.Time) rpc.CheckWriter {
 			if view.Revision != report.Revision {
 				return nil, rpc.ErrStaleRevision
 			}
+			if report.CriterionID != 0 {
+				if params.TaskID == nil {
+					return nil, rpc.ErrUnknownCriterion
+				}
+				task, err := view.taskDefinition(ctx, tx, *params.TaskID)
+				if err != nil {
+					return nil, err
+				}
+				title := fmt.Sprintf("Criterion %d", report.CriterionID)
+				if !slices.ContainsFunc(task.Sections, func(s plan.Section) bool { return s.Title == title }) {
+					return nil, rpc.ErrUnknownCriterion
+				}
+			}
 			scope.invocation = params.InvocationID
 			scope.actor = &report.Reporter
 			scope.revision = &report.Revision
@@ -41,7 +56,7 @@ func RecordCheck(db *sql.DB, now func() time.Time) rpc.CheckWriter {
 			if report.Outcome == "invalidated" {
 				var last string
 				err := tx.QueryRowContext(ctx, `SELECT json_extract(report,'$.outcome') FROM check_reports
-WHERE session_id=? AND revision=? AND task_id IS ? AND name_key=? ORDER BY event_id DESC LIMIT 1`, params.SessionID, report.Revision, params.TaskID, plan.CheckName(report.Name)).Scan(&last)
+WHERE session_id=? AND revision=? AND task_id IS ? AND coalesce(json_extract(report,'$.criterion_id'),0)=? AND (?<>0 OR name_key=?) ORDER BY event_id DESC LIMIT 1`, params.SessionID, report.Revision, params.TaskID, report.CriterionID, report.CriterionID, plan.CheckName(report.Name)).Scan(&last)
 				if err == sql.ErrNoRows || last == "invalidated" {
 					return nil, rpc.ErrNoCheck
 				}
@@ -107,9 +122,9 @@ func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64,
 		scope = "task_id IS NOT NULL"
 		args = args[:2]
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT coalesce(task_id,0),json_extract(report,'$.name'),json_extract(report,'$.outcome'),json_extract(report,'$.reporter'),json_extract(report,'$.finished_at')
+	rows, err := tx.QueryContext(ctx, `SELECT coalesce(task_id,0),coalesce(json_extract(report,'$.criterion_id'),0),json_extract(report,'$.name'),json_extract(report,'$.outcome'),json_extract(report,'$.reporter'),json_extract(report,'$.finished_at')
 FROM check_reports WHERE event_id IN (
-SELECT max(event_id) FROM check_reports WHERE session_id=? AND revision=? AND `+scope+` GROUP BY task_id,name_key)
+SELECT max(event_id) FROM check_reports WHERE session_id=? AND revision=? AND `+scope+` GROUP BY task_id,json_extract(report,'$.criterion_id'),CASE WHEN json_extract(report,'$.criterion_id') IS NULL THEN name_key END)
 ORDER BY event_id DESC`, args...)
 	if err != nil {
 		return err
@@ -118,7 +133,7 @@ ORDER BY event_id DESC`, args...)
 	for rows.Next() {
 		var taskID int64
 		var summary rpc.CheckSummary
-		if err := rows.Scan(&taskID, &summary.Name, &summary.Outcome, &summary.Reporter, &summary.FinishedAt); err != nil {
+		if err := rows.Scan(&taskID, &summary.CriterionID, &summary.Name, &summary.Outcome, &summary.Reporter, &summary.FinishedAt); err != nil {
 			return err
 		}
 		accept(taskID, summary)

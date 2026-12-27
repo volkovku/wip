@@ -76,7 +76,7 @@ func taskWriteResult(params TaskStartParams, result json.RawMessage, err error) 
 	result, rejection := stepResult(result, err)
 	if rejection != nil {
 		switch rejection.Code {
-		case CodeTaskClaimed, CodeStaleTask, CodeTaskBlocked, CodeAlreadyBlocked, CodeNotBlocked:
+		case CodeTaskEvidencePending, CodeTaskClaimed, CodeStaleTask, CodeTaskBlocked, CodeAlreadyBlocked, CodeNotBlocked:
 			rejection.Message += fmt.Sprintf(". Run wip task-show %d --session-id %s", params.TaskID, params.SessionID)
 		}
 	}
@@ -91,6 +91,7 @@ var ErrTaskBlocked = errors.New("task blocked")
 var ErrAlreadyBlocked = errors.New("task already manually blocked")
 var ErrNotBlocked = errors.New("task has no manual block")
 var ErrTaskTooLarge = errors.New("task details exceed 8 MiB")
+var ErrTaskEvidencePending = errors.New("task evidence pending")
 
 func taskError(err error) *Error {
 	switch {
@@ -108,6 +109,10 @@ func taskError(err error) *Error {
 		return &Error{CodeNotBlocked, ErrNotBlocked.Error()}
 	case errors.Is(err, ErrTaskTooLarge):
 		return &Error{CodeTaskTooLarge, ErrTaskTooLarge.Error()}
+	case errors.Is(err, ErrTaskEvidencePending):
+		return &Error{CodeTaskEvidencePending, err.Error()}
+	case errors.Is(err, ErrUnknownCriterion):
+		return &Error{CodeInvalidParams, ErrUnknownCriterion.Error()}
 	case errors.Is(err, ErrNoCheck):
 		return &Error{CodeInvalidParams, ErrNoCheck.Error()}
 	case errors.Is(err, ErrStaleRevision):

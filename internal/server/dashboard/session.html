@@ -116,7 +116,7 @@
 </html>
 {{define "time"}}<time datetime="{{.}}" title="{{.}}">{{.}}</time>{{end}}
 {{define "section"}}<h3>{{.Title}}</h3><p>{{.Body}}</p>{{end}}
-{{define "check"}}<p>{{.Name}} · {{.Outcome}} · {{.Reporter}} · {{template "time" .FinishedAt}}</p>{{end}}
+{{define "check"}}<p>{{with .CriterionID}}Criterion #{{.}} · {{end}}{{.Name}} · {{.Outcome}} · {{.Reporter}} · {{template "time" .FinishedAt}}</p>{{end}}
 {{define "step"}}
 <article>
   <strong>#{{.ID}} {{.Name}}</strong> · {{.Outcome}}

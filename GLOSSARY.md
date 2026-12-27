@@ -30,9 +30,9 @@ _Avoid using “task number” to mean the task's position in the plan._
 
 **Requirement** — A constraint that applies to the whole plan or to one task. `task-show` includes the shared requirements and those specific to the selected task.
 
-**Acceptance criterion** — An observable condition for completing a task. In the [link selection example](docs/WORKFLOW.md#agent-workflow), the second of two links with the same target must stay selected after a resize if it remains visible.
+**Acceptance criterion** — An observable condition for completing a task. Each criterion needs a separate passing `task-check` report linked by `criterion_id` in the current revision. In the [link selection example](docs/WORKFLOW.md#agent-workflow), the second of two links with the same target must stay selected after a resize if it remains visible.
 
-**Dependency** — A relationship between two tasks in the same session. If task 3 requires task 2, task 2 is a **prerequisite**. It must be complete before task 3 can start.
+**Dependency** — A relationship between two tasks in the same session. If task 3 requires task 2, task 2 is a **prerequisite**. It must be complete before task 3 can start or close.
 
 **Manual block** — A recorded reason to hold a task, such as a question awaiting an answer. Clearing the block preserves the task's claim and any unmet prerequisites.
 
@@ -66,7 +66,7 @@ _Avoid describing an agent's result as “verified by wip.”_
 
 **Review** — A recorded assessment of the work against a plan revision. The reviewer can approve the work or request changes. A **finding** describes an issue raised during review. A blocking finding sends the session back to corrective work.
 
-**Task completion** — The transition recorded by `task-done` once the approved criteria and required reports support closure. The server closes the task, finishes its active step, and records the event in one transaction.
+**Task completion** — The transition recorded by `task-done` once the approved criteria and required reports support closure. The server closes the task and records the completion event in one transaction. If a claim exists, it also finishes the claim step, even when another agent completes the task.
 
 **Session completion** — The transition recorded by `session-finish` after all tasks are closed and the plan approval, final check reports, and required review satisfy the completion conditions. A finished session remains available for inspection. See [decisions and evidence](docs/WORKFLOW.md#decisions-and-evidence).
 

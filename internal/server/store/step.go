@@ -49,8 +49,17 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 			return nil, err
 		}
 	}
+	eventStep := step.stepID()
+	if command == "task-done" && step.StepID != 0 {
+		_, err = tx.ExecContext(ctx, `INSERT INTO events(session_id,task_id,step_id,actor_id,invocation_id,recorded_at,kind,revision)
+ VALUES (?,?,?,?,?,?,'step-finished',?)`, session, step.TaskID, step.StepID, step.actor, invocation, at, step.revision)
+		if err != nil {
+			return nil, err
+		}
+		eventStep = nil
+	}
 	var event int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO events(session_id,task_id,step_id,actor_id,invocation_id,recorded_at,kind,revision,reason,handoff_id) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING event_id`, session, step.TaskID, step.stepID(), step.actor, invocation, at, kind, step.revision, step.reason, step.handoffID).Scan(&event)
+	err = tx.QueryRowContext(ctx, `INSERT INTO events(session_id,task_id,step_id,actor_id,invocation_id,recorded_at,kind,revision,reason,handoff_id) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING event_id`, session, step.TaskID, eventStep, step.actor, invocation, at, kind, step.revision, step.reason, step.handoffID).Scan(&event)
 	if err != nil {
 		return nil, err
 	}

@@ -187,3 +187,65 @@ func TestCheckLimits(t *testing.T) {
 		t.Fatal(got.Code, got.Body.Len())
 	}
 }
+
+func TestCriterionReports(t *testing.T) {
+	server, _ := stepServer(t, time.Now)
+	const doc = `{"session_id":"` + stepSession + `","markdown":"# Goal\n## Task 3 Three\n### Criterion 1\nFirst\n### Criterion 2\nSecond\n## Task 4 Four\n### Criterion 3\nOther"}`
+	expectDoneCall(t, server, "plan.import", doc, `"revision":1`)
+	criterion := func(id string) string { return strings.TrimSuffix(checkInput, "}") + `,"criterion_id":` + id + "}" }
+	reject := func(method, params string) {
+		t.Helper()
+		if got := sendStep(server, method, params).Body.String(); !hasErrorCode(got, rpc.CodeInvalidParams) {
+			t.Fatal(got)
+		}
+	}
+	for _, id := range []string{"0", "-1", "null", "1.5", "9223372036854775808", `"1"`, "3", "9", `1,"criterion_id":2`} {
+		reject("task.check", taskCheckPrefix+criterion(id)+"}")
+	}
+	reject("session.verify", strings.Replace(taskCheckPrefix, `"task_id":3,`, "", 1)+criterion("1")+"}")
+	expectDoneCall(t, server, "task.check", taskCheckPrefix+checkInput+"}", `"outcome":"failed"`)
+	expectDoneCall(t, server, "task.check", taskCheckPrefix+criterion("1")+"}", `"criterion_id":1`)
+	expectDoneCall(t, server, "task.check", taskCheckPrefix+criterion("2")+"}", `"criterion_id":2`)
+	invalid := strings.Replace(criterion("1"), "failed", "invalidated", 1)
+	expectDoneCall(t, server, "task.check", taskCheckPrefix+invalid+"}", `"outcome":"invalidated"`)
+	reject("task.check", taskCheckPrefix+invalid+"}")
+	show := expectDoneCall(t, server, "task.show", claimThree, `"criterion_id":1,"name":"go test ./...","outcome":"invalidated"`, `"criterion_id":2,"name":"go test ./...","outcome":"failed"`)
+	if strings.Count(show, `"outcome":"failed"`) != 2 {
+		t.Fatal(show)
+	}
+	retry := strings.Replace(strings.Replace(criterion("1"), "failed", "passed", 1), "go test ./...", "New name", 1)
+	expectDoneCall(t, server, "task.check", taskCheckPrefix+retry+"}", `"criterion_id":1`)
+	show = expectDoneCall(t, server, "task.show", claimThree, `"criterion_id":1,"name":"New name","outcome":"passed"`)
+	if strings.Count(show, `"criterion_id":1`) != 1 || strings.Count(show, `"outcome":"failed"`) != 2 {
+		t.Fatal(show)
+	}
+	history := expectDoneCall(t, server, "session.history", claimThree, `"outcome":"invalidated"`)
+	if strings.Count(history, `"criterion_id":1`) != 3 || strings.Count(history, `"check_report":`) != 5 {
+		t.Fatal(history)
+	}
+}
+
+func TestCriterionReportReplies(t *testing.T) {
+	server, _ := stepServer(t, time.Now)
+	doc := strings.Replace(planThree, "Three", `Three\n### Criterion 1\nFirst`, 1)
+	expectDoneCall(t, server, "plan.import", doc, `"revision":1`)
+	expectDoneCall(t, server, "task.check", taskCheckPrefix+checkInput+"}", `"outcome":"failed"`)
+	var reply struct{ Result json.RawMessage }
+	if err := json.Unmarshal(sendStep(server, "task.show", claimThree).Body.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"1", "2", "0", "null"} {
+		body := strings.Replace(string(reply.Result), `"name":"go test ./..."`, `"criterion_id":`+value+`,"name":"go test ./..."`, 1)
+		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var request struct{ ID json.RawMessage }
+			json.NewDecoder(r.Body).Decode(&request)
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":%s}`, request.ID, body)
+		}))
+		_, err := rpc.GetTaskShow(t.Context(), remote.URL, credential, stepSession, 3)
+		remote.Close()
+		if value == "1" && err != nil || value != "1" && !errors.Is(err, rpc.ErrProtocol) {
+			t.Fatal(value, err)
+		}
+	}
+}

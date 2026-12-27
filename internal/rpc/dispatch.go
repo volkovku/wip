@@ -32,7 +32,7 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	params, valid := objectMembers(fields["params"])
 	var invocation Invocation
 	switch method {
-	case "session.history", "session.status", "session.next", "task.list", "task.show", "task.start", "task.block", "task.unblock", "task.handoff", "task.check", "session.verify":
+	case "session.history", "session.status", "session.next", "task.list", "task.show", "task.start", "task.block", "task.done", "task.unblock", "task.handoff", "task.check", "session.verify":
 		invocation, reply.Error = beginQuery(ctx, sessions.TrackQuery, method, params, started)
 		if reply.Error != nil {
 			return reply, false, http.StatusOK
@@ -87,6 +87,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = taskCheck(ctx, params, sessions.RecordCheck, started, id, invocation.ID)
 	case "task.handoff":
 		reply.Result, reply.Error = taskHandoff(ctx, params, sessions.HandoffTask, started, id, invocation.ID)
+	case "task.done":
+		reply.Result, reply.Error = taskDone(ctx, params, sessions.CompleteTask, started, id, invocation.ID)
 	case "task.block":
 		reply.Result, reply.Error = taskBlock(ctx, params, sessions.BlockTask, started, id, invocation.ID)
 	case "task.unblock":
@@ -102,7 +104,7 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	}
 	if reply.Result != nil && sessions.Committed != nil {
 		switch method {
-		case "session.start", "step.start", "step.finish", "task.start", "task.block", "task.unblock", "task.handoff", "task.check", "session.verify", "plan.import", "plan.approve", "plan.reject":
+		case "session.start", "step.start", "step.finish", "task.start", "task.block", "task.done", "task.unblock", "task.handoff", "task.check", "session.verify", "plan.import", "plan.approve", "plan.reject":
 			// The committed result contains the canonical ID, including on creation.
 			var session StartResult
 			if json.Unmarshal(reply.Result, &session) == nil {
@@ -110,15 +112,14 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 			}
 		}
 	}
-	if invocation.Finish != nil && (reply.Result == nil || method != "task.start" && method != "task.block" && method != "task.unblock" && method != "task.handoff" && method != "task.check" && method != "session.verify") {
+	if invocation.Finish != nil && (reply.Result == nil || method != "task.start" && method != "task.done" && method != "task.block" && method != "task.unblock" && method != "task.handoff" && method != "task.check" && method != "session.verify") {
 		size := len(reply.Result)
 		rejection := reply.Error
 		if rejection == nil && reply.Result == nil {
 			rejection = &Error{CodeInternalError, "RPC response exceeds 8 MiB"}
 			size = -1
 		} else if rejection != nil {
-			data, _ := json.Marshal(rejection)
-			size = len(data)
+			size = errorSize(rejection)
 			const envelope = `{"jsonrpc":"2.0","id":,"error":}` + "\n"
 			if len(envelope)+len(id)+size > maxBodyBytes {
 				reply.Error = nil

@@ -37,6 +37,9 @@ func checkParams(op cli.Operation) (rpc.CheckParams, error) {
 			return rpc.CheckParams{}, errors.New("invalid check report")
 		}
 	}
+	if op.TaskID == nil && op.Check.CriterionID != 0 {
+		return rpc.CheckParams{}, errors.New("criterion_id requires task-check")
+	}
 	return rpc.CheckParams{SessionID: op.SessionID, TaskID: op.TaskID, IfVersion: op.IfVersion, Report: op.Check}, nil
 }
 
@@ -48,6 +51,9 @@ func writeCheck(op cli.Operation, result rpc.CheckResult, err error) error {
 			case rpc.CodeStaleRevision:
 				return errors.New("report revision does not match the current plan. Run wip plan-preview for the latest revision")
 			case rpc.CodeInvalidParams:
+				if rejected.Message == rpc.ErrUnknownCriterion.Error() {
+					return rpc.ErrUnknownCriterion
+				}
 				if rejected.Message == rpc.ErrNoCheck.Error() {
 					return rpc.ErrNoCheck
 				}
@@ -70,6 +76,9 @@ func writeCheck(op cli.Operation, result rpc.CheckResult, err error) error {
 }
 
 func writeSummary(text *strings.Builder, summary rpc.CheckSummary) {
+	if summary.CriterionID != 0 {
+		fmt.Fprintf(text, "Criterion #%d · ", summary.CriterionID)
+	}
 	fmt.Fprintf(text, "%s · %s · %s · %s\n", cli.TerminalText(summary.Name), summary.Outcome, cli.TerminalText(summary.Reporter), summary.FinishedAt)
 }
 

@@ -149,7 +149,7 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 	switch event.Kind {
 	case "task-check", "session-verify":
 		report, err := ParseCheck(fields["check_report"])
-		return err == nil && (event.TaskID != nil) == (event.Kind == "task-check") && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter && event.CheckReport.StartedAt == report.StartedAt && event.CheckReport.FinishedAt == report.FinishedAt && (event.StepID == nil) == (report.Outcome == "invalidated")
+		return err == nil && (report.CriterionID == 0 || event.TaskID != nil) && (event.TaskID != nil) == (event.Kind == "task-check") && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter && event.CheckReport.StartedAt == report.StartedAt && event.CheckReport.FinishedAt == report.FinishedAt && (event.StepID == nil) == (report.Outcome == "invalidated")
 	case "session-started":
 		return event.TaskID == nil && event.StepID == nil && event.Revision == nil && event.Actor == ""
 	case "plan-imported", "plan-approved", "plan-rejected":
@@ -165,7 +165,7 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 		return event.StepID != nil
 	case "step-finished":
 		return event.StepID != nil && ValidOutcome(event.Outcome) && event.Observed == (event.Outcome == "interrupted")
-	case "task-started", "task-blocked", "task-unblocked", "task-handoff":
+	case "task-completed", "task-started", "task-blocked", "task-unblocked", "task-handoff":
 		if event.TaskID == nil || event.StepID != nil || event.Revision == nil || event.Actor == "" {
 			return false
 		}

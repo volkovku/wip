@@ -15,26 +15,27 @@ import (
 
 type SessionMethods struct {
 	// Committed reports the session ID after a successful workflow write.
-	Committed   func(string)
-	History     HistoryReader
-	TaskShow    func(context.Context, string, int64) (TaskDetail, error)
-	TaskList    func(context.Context, string) (TaskList, error)
-	Next        func(context.Context, string) (SessionNext, error)
-	TrackQuery  QueryTracker
-	StartTask   TaskStarter
-	BlockTask   TaskWriter
-	HandoffTask TaskWriter
-	RecordCheck CheckWriter
-	UnblockTask TaskWriter
-	RejectPlan  PlanDecider
-	ApprovePlan PlanDecider
-	ReadPlan    PlanReader
-	ImportPlan  PlanImporter
-	FinishStep  StepFinisher
-	StartStep   StepStarter
-	Now         func() time.Time
-	Start       SessionStarter
-	Status      func(context.Context, string) (SessionStatus, error)
+	Committed    func(string)
+	History      HistoryReader
+	TaskShow     func(context.Context, string, int64) (TaskDetail, error)
+	TaskList     func(context.Context, string) (TaskList, error)
+	Next         func(context.Context, string) (SessionNext, error)
+	TrackQuery   QueryTracker
+	StartTask    TaskStarter
+	BlockTask    TaskWriter
+	CompleteTask TaskWriter
+	HandoffTask  TaskWriter
+	RecordCheck  CheckWriter
+	UnblockTask  TaskWriter
+	RejectPlan   PlanDecider
+	ApprovePlan  PlanDecider
+	ReadPlan     PlanReader
+	ImportPlan   PlanImporter
+	FinishStep   StepFinisher
+	StartStep    StepStarter
+	Now          func() time.Time
+	Start        SessionStarter
+	Status       func(context.Context, string) (SessionStatus, error)
 }
 
 var ErrSessionNotFound = errors.New("session not found")
@@ -205,7 +206,7 @@ func statusWorkflowValid(raw json.RawMessage) bool {
 	if len(fields) != 8 && (len(fields) != 10 || fields["omitted_reports"] == nil || fields["reports_hint"] == nil) || !requiredValues(fields, "completed", "total", "blocked") || fields["revision"] == nil || fields["approval"] == nil || jsonv2.Unmarshal(raw, &w, jsonv2.RejectUnknownMembers(true)) != nil {
 		return false
 	}
-	if w.LatestReports == nil || !validSummaries(w.LatestReports) || fields["omitted_reports"] != nil && (w.OmittedReports <= 0 || w.ReportsHint != "session-history") || w.Revision == nil && (len(w.LatestReports) > 0 || w.OmittedReports != 0) || w.Reason == "" || w.Completed < 0 || w.Blocked < 0 || w.Completed > w.Total || w.Blocked > w.Total-w.Completed {
+	if w.LatestReports == nil || !validSummaries(fields["latest_reports"], w.LatestReports, nil) || fields["omitted_reports"] != nil && (w.OmittedReports <= 0 || w.ReportsHint != "session-history") || w.Revision == nil && (len(w.LatestReports) > 0 || w.OmittedReports != 0) || w.Reason == "" || w.Completed < 0 || w.Blocked < 0 || w.Completed > w.Total || w.Blocked > w.Total-w.Completed {
 		return false
 	}
 	return validDecision(w.Revision, w.Approval, w.Stage, w.Total, w.Completed)

@@ -75,6 +75,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `plan-approve` | `plan.approve` | `session_id`, integer `revision`, optional `actor` |
 | `plan-reject` | `plan.reject` | `session_id`, integer `revision`, `reason`, optional `actor` |
 | `task-start` | `task.start` | `session_id`, integer `task_id`, optional `actor` and `if_version` |
+| `task-done` | `task.done` | `session_id`, integer `task_id`, optional `actor` and `if_version` |
 | `task-block` | `task.block` | `session_id`, integer `task_id`, `reason`, optional `actor` and `if_version` |
 | `task-unblock` | `task.unblock` | `session_id`, integer `task_id`, optional `actor` and `if_version` |
 | `task-handoff` | `task.handoff` | `session_id`, integer `task_id`, `report`, optional `if_version` |
@@ -179,19 +180,23 @@ Status reasons, task summary excerpts in recommendations and rejection or pause 
 
 A `task.start` transaction checks the latest revision's approval, membership in its definition and the task's open state. Missing approval returns -32016. A competing claim returns -32017. The server opens an `implementation` step and writes one invocation linked to `task-started` and `step-started` events in that order. Both events carry the actor and approved revision. The paired events identify the step holding the claim until it finishes. Ordinary step names have no effect on claims.
 
-The server reads the task version in the same snapshot as its details. The latest event ID for that task or a plan import or decision in that session supplies the version. Each task write checks optional `if_version` inside the immediate transaction. A mismatch returns -32018. A pause, manual block or unmet prerequisite prevents a claim and returns -32019. A duplicate manual block returns -32020 and an absent manual block returns -32021. Conflicts include a canonical task reload command.
+The server reads the task version in the same snapshot as its details. The latest event ID for that task or a plan import or decision in that session supplies the version. Each task write checks optional `if_version` inside the immediate transaction. A mismatch returns -32018. A pause, manual block or unmet prerequisite prevents a claim or completion and returns -32019. A duplicate manual block returns -32020 and an absent manual block returns -32021. Conflicts include a canonical task reload command.
+
+A `task.done` transaction repeats the approval, membership, version and eligibility checks. It evaluates the current task's criteria and named checks in plan order. Pending evidence returns -32023 with the first unmet item, its state and a reload command. An invalid or foreign `criterion_id` returns -32602.
+
+The server conditionally closes the open task. For a live claim it finishes the paired step as `succeeded` with `finish_observed=false` and appends `step-finished` before `task-completed`. Both events use the completion actor, approved revision, invocation and timestamp. Only the step event and invocation link to the step. An unclaimed task records just `task-completed`. The completion event ID supplies the new task version in either case. The transaction commits the final invocation and activity together with those changes. The dispatcher sends one refresh after commit.
 
 The server checks the resulting task details against the encoded limit with a CLI UUID before committing claims, blocks, handoffs or task check reports. It reserves space for the longest approval and a 19-digit event ID. Oversized details return -32022. A block creates a `task-blocked` event carrying its reason. Clearing it records `task-unblocked`. A `task-handoff` event identifies the exact report through its handoff ID. Each event supplies the resulting version.
 
 The server validates named parameters and resolves the canonical session UUID. A task step requires an existing open task in that session. The server derives task scope from the stored step on finish. A conditional update closes only an open step. Both operations reject finished sessions.
 
-An immediate SQLite transaction serializes competing writes. Each successful transition advances `last_activity_at` to the later of its previous value and the transition time. It records a successful server invocation and a linked `step-started` or `step-finished` event at that instant. An error rolls back all changes. The activity migration backfills the latest session, step or event timestamp. Older step references survive without creating tasks.
+An immediate SQLite transaction serializes competing writes. Each successful transition advances `last_activity_at` to the later of its previous value and the transition time. The server records a successful invocation and links it to the events at that instant. An error rolls back all changes. The activity migration backfills the latest session, step or event timestamp. Older step references survive without creating tasks.
 
 Step errors use -32002 for a missing task, -32003 for a missing step, -32004 for an already finished step and -32005 for a closed scope. IDs outside the selected session report missing. Storage failures use -32603. See [steps and notes](WORKFLOW.md#steps-and-notes) for the result fields.
 
 ## Agent check reports
 
-Schema 12 links each report to one `task-check` or `session-verify` event. The server stores the full [report](WORKFLOW.md#report-input) with the original name and a whitespace-normalized key. An index over session, revision, task, key and descending event ID supports latest-result reads. A null task ID selects the session scope. Report times describe the check. The event records the server time.
+Schema 12 links each report to one `task-check` or `session-verify` event. The server stores the full [report](WORKFLOW.md#report-input) with the original name and a whitespace-normalized key. The server selects the latest event ID per session, revision, task and normalized name for ordinary checks. Criterion reports carry the optional `criterion_id` in the same JSON column and use that ID in place of the name. The existing index covers session, revision, task, name key and descending event ID. A null task ID selects the session scope. Report times describe the check. The event records the server time.
 
 In one immediate transaction the server checks the current revision, open scope and optional task version. It saves the report, any finished step and the event, advances activity and finalizes the invocation. Invalidation requires the latest result in the same scope to be a pass or failure. Missing results and repeated invalidations return -32602. A revision mismatch returns -32015. A task report's event ID supplies its new version. Only a committed change triggers a dashboard refresh.
 
@@ -199,7 +204,7 @@ Status and next evaluate all applicable session results before shortening the st
 
 ## Command tracking
 
-The current build stores successful `session-start`, `plan-import`, `plan-approve`, `plan-reject`, `step-start` and `step-finish` invocations with their linked events. The authenticated dispatcher tracks every attributable attempt on `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check`, `session-verify`, `session-history`, `session-status`, `session-next`, `task-list` and `task-show`. It records the running row before execution and finalizes successful writes in the workflow transaction. Oversized replies, including errors whose echoed ID pushes the envelope over the limit, count as failures with no response byte measurement. [WIP-22](tasks/WIP-22-command-tracking.md) covers the remaining rules below.
+The current build stores successful `session-start`, `plan-import`, `plan-approve`, `plan-reject`, `step-start` and `step-finish` invocations with their linked events. The authenticated dispatcher tracks every attributable attempt on `task-start`, `task-done`, `task-block`, `task-unblock`, `task-handoff`, `task-check`, `session-verify`, `session-history`, `session-status`, `session-next`, `task-list` and `task-show`. It records the running row before execution and finalizes successful writes in the workflow transaction. Oversized replies, including errors whose echoed ID pushes the envelope over the limit, count as failures with no response byte measurement. [WIP-22](tasks/WIP-22-command-tracking.md) covers the remaining rules below.
 
 The dashboard and `session.history` share the event and invocation queries. Plain history reads workflow events in event ID order. With `commands=true`, the invocation query filters both rows and totals to IDs strictly below the lookup's own invocation ID. The lookup is retrospective and appears in later logs. Calls after finish and retrospective calls count once in the separate totals.
 

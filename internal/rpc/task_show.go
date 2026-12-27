@@ -62,7 +62,7 @@ func GetTaskShow(ctx context.Context, endpoint, credential, selector string, tas
 			return TaskDetail{}, ErrProtocol
 		}
 	}
-	if fields["latest_reports"] != nil && (len(result.LatestReports) == 0 || !validSummaries(result.LatestReports)) {
+	if fields["latest_reports"] != nil && (len(result.LatestReports) == 0 || !validSummaries(fields["latest_reports"], result.LatestReports, result.Criteria)) {
 		return TaskDetail{}, ErrProtocol
 	}
 	if result.Handoff != nil {

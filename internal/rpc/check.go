@@ -11,13 +11,15 @@ import (
 	"uuid"
 )
 
+var ErrUnknownCriterion = errors.New("unknown criterion_id. Check the current task criteria with wip task-show")
 var ErrNoCheck = errors.New("no current check result to invalidate")
 
 type CheckSummary struct {
-	Name       string `json:"name"`
-	Outcome    string `json:"outcome"`
-	Reporter   string `json:"reporter"`
-	FinishedAt string `json:"finished_at"`
+	CriterionID int64  `json:"criterion_id,omitempty"`
+	Name        string `json:"name"`
+	Outcome     string `json:"outcome"`
+	Reporter    string `json:"reporter"`
+	FinishedAt  string `json:"finished_at"`
 }
 
 type CheckReport struct {
@@ -57,6 +59,9 @@ func ParseCheck(raw []byte) (CheckReport, error) {
 		return CheckReport{}, ErrProtocol
 	}
 	fields := object(raw)
+	if fields["criterion_id"] != nil && report.CriterionID <= 0 {
+		return CheckReport{}, ErrProtocol
+	}
 	for _, value := range fields {
 		if string(value) == "null" {
 			return CheckReport{}, ErrProtocol
@@ -100,7 +105,7 @@ func checkTime(value string) (time.Time, bool) {
 }
 
 func (s CheckSummary) valid() bool {
-	if !ValidActor(s.Reporter) || strings.TrimSpace(s.Name) == "" || !safePlanText(s.Name) {
+	if s.CriterionID < 0 || !ValidActor(s.Reporter) || strings.TrimSpace(s.Name) == "" || !safePlanText(s.Name) {
 		return false
 	}
 	switch s.Outcome {
@@ -110,8 +115,19 @@ func (s CheckSummary) valid() bool {
 	return false
 }
 
-func validSummaries(reports []CheckSummary) bool {
-	for _, report := range reports {
+func validSummaries(raw json.RawMessage, reports []CheckSummary, criteria []Rule) bool {
+	var fields []map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || len(fields) != len(reports) {
+		return false
+	}
+	ids := make(map[int64]bool, len(criteria))
+	for _, criterion := range criteria {
+		ids[criterion.ID] = true
+	}
+	for i, report := range reports {
+		if fields[i]["criterion_id"] != nil && !ids[report.CriterionID] {
+			return false
+		}
 		if !report.valid() {
 			return false
 		}
@@ -145,6 +161,9 @@ func sendCheck(ctx context.Context, endpoint, credential, method string, params 
 		return CheckResult{}, ErrProtocol
 	}
 	fields := object(raw)
+	if fields["criterion_id"] != nil && result.CriterionID <= 0 {
+		return CheckResult{}, ErrProtocol
+	}
 	if result.TaskID == nil {
 		if fields["task_id"] != nil || fields["version"] != nil {
 			return CheckResult{}, ErrProtocol

@@ -144,3 +144,31 @@ func TestCheckDiagnostics(t *testing.T) {
 	}
 	run("server-stop")
 }
+
+func TestCriterionReportsCLI(t *testing.T) {
+	cmd, _ := sessionServer(t)
+	run := func(args ...string) string { return output(t, cmd(args...)) }
+	id := strings.TrimSpace(run("session-start", "--project-id", "ader", "--issue", "target", "--branch", "main", "--working-tree", "/missing"))
+	path := cmd("server-state").Dir + "/task.md"
+	doc := strings.Replace(linkPlan, "### Checks", "### Criterion 2\nCounter stays visible.\n\n### Checks", 1)
+	if err := os.WriteFile(path, []byte(doc), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("plan-import", path, "--session-id", id)
+	report := strings.TrimSuffix(failedCheck, "}") + `,"criterion_id":1}`
+	for _, result := range []string{run("task-check", "3", report, "--session-id", id), run("task-show", "3", "--session-id", id), run("session-history", "3", "--session-id", id)} {
+		if !strings.Contains(result, "Criterion #1 · Check the highlight and counter.") {
+			t.Fatal(result)
+		}
+	}
+	for _, result := range []string{run("task-check", "3", report, "--session-id", id, "--json"), run("task-show", "3", "--session-id", id, "--json"), run("session-history", "3", "--session-id", id, "--json")} {
+		if !strings.Contains(result, `"criterion_id":1`) {
+			t.Fatal(result)
+		}
+	}
+	run("server-stop")
+	endpoint := strings.TrimSpace(run("server-start"))
+	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id, 200, "Criterion #1 · Check the highlight and counter.")
+	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id+"?task=3", 200, "Criterion #1 · Check the highlight and counter.")
+	run("server-stop")
+}

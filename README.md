@@ -1,6 +1,6 @@
 # wip — Work in progress
 
-`wip` helps agents resume work without reading the whole plan or the previous conversation. The Linux build starts, inspects and stops a local HTTP JSON-RPC server. The server opens and migrates the [local SQLite store](docs/STACK.md#persistence). Agents can start a session, save the returned UUID, import and preview plan revisions, claim approved tasks, record blockers, hand off work, record task and session checks, inspect history, record named steps and recover the next action and its task details after a server restart.
+`wip` helps agents resume work without reading the whole plan or the previous conversation. The Linux build starts, inspects and stops a local HTTP JSON-RPC server. The server opens and migrates the [local SQLite store](docs/STACK.md#persistence). Agents can start a session, save the returned UUID, import and preview plan revisions, claim and complete approved tasks, record blockers, hand off work, record task and session checks, inspect history, record named steps and recover the next action and its task details after a server restart.
 
 ## Planned service
 
@@ -8,7 +8,7 @@ Owners can approve or reject the current revision. The [read-only dashboard](#fo
 
 Agents provide the project ID, issue, branch, worktree, progress and check results. `wip` stores these records without contacting supplied URLs, accessing Git, inspecting source files or running checks.
 
-The [invocation log](docs/WORKFLOW.md#retrospective-analysis) records successful session creation, plan changes and step transitions. It also tracks task claims, blocks, unblocks, handoffs, check reports, history and the four agent queries, including errors attributable to known sessions. Use the dashboard or `wip session-history --session-id "$session_id" --commands` to inspect calls. [WIP-22](docs/tasks/WIP-22-command-tracking.md) covers the remaining commands and client-side rejections.
+The [invocation log](docs/WORKFLOW.md#retrospective-analysis) records successful session creation, plan changes and step transitions. It also tracks task claims, completions, blocks, unblocks, handoffs, check reports, history and the four agent queries, including errors attributable to known sessions. Use the dashboard or `wip session-history --session-id "$session_id" --commands` to inspect calls. [WIP-22](docs/tasks/WIP-22-command-tracking.md) covers the remaining commands and client-side rejections.
 
 ## Linux build and smoke test
 
@@ -19,13 +19,14 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip --help
 ./wip session-start --help
 ./wip task-check --help
+./wip task-done --help
 ./wip session-verify --help
 ./wip password-set --help
 ./wip password-status --help
 ./wip password-clear --help
 ```
 
-All seven help commands exit with code 0 and print usage to stdout. Root help lists 27 commands. Help and argument validation work offline without a server or a database.
+All eight help commands exit with code 0 and print usage to stdout. Root help lists 28 commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status
@@ -77,16 +78,21 @@ wip plan-approve --session-id "$session_id" --revision 1
 wip session-next --session-id "$session_id"
 wip task-list --session-id "$session_id"
 wip task-show 3 --session-id "$session_id"
-step_id=$(wip task-start 3 --session-id "$session_id" --actor worker)
+step_id=$(wip task-start 3 --session-id "$session_id" --actor Ada)
 wip task-block 3 --session-id "$session_id" --reason "Waiting for a resize example"
 wip task-unblock 3 --session-id "$session_id"
 wip task-handoff 3 --session-id "$session_id" \
-  '{"reporter":"worker","done":["Recorded the selection"],"remaining":["Check resize"],"decisions":[],"uncertainties":[]}'
+  '{"reporter":"Ada","done":["Recorded the selection"],"remaining":["Check resize"],"decisions":[],"uncertainties":[]}'
 wip step-finish "$step_id" --outcome succeeded --session-id "$session_id"
+wip task-show 3 --session-id "$session_id"
+wip task-start 3 --session-id "$session_id" --actor Ben
 wip task-check 3 --session-id "$session_id" \
-  '{"reporter":"worker","revision":1,"name":"Check the highlight and counter through the reader UI.","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:00:08Z"}'
+  '{"reporter":"Ben","revision":1,"criterion_id":1,"name":"The second link stays highlighted while visible.","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:00:08Z"}'
+wip task-check 3 --session-id "$session_id" \
+  '{"reporter":"Ben","revision":1,"name":"Check the highlight and counter through the reader UI.","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:00:08Z"}'
+wip task-done 3 --session-id "$session_id" --actor Ben
 wip session-verify --session-id "$session_id" \
-  '{"reporter":"worker","revision":1,"name":"go test ./...","outcome":"failed","started_at":"2026-12-27T09:01:00Z","finished_at":"2026-12-27T09:01:08Z","evidence":["/missing/test.log"]}'
+  '{"reporter":"Ada","revision":1,"name":"go test ./...","outcome":"failed","started_at":"2026-12-27T09:01:00Z","finished_at":"2026-12-27T09:01:08Z","evidence":["/missing/test.log"]}'
 wip session-next --session-id "$session_id"
 wip session-history 3 --session-id "$session_id"
 wip session-history 3 --session-id "$session_id" --commands --json
@@ -101,7 +107,7 @@ The status report shows the issue goal, state, workflow stage, progress, blocked
 
 The five-task example starts at 0/5. After approval, `session-next` recommends task 1 and prints the command for its details. `task-list` shows tasks in saved order. Use `task-show 3` to inspect the third task, its applicable requirements, criteria and checks. Add `--json` to any query for the structured result. The [agent workflow](docs/WORKFLOW.md#agent-workflow) explains how claims and blockers affect selection.
 
-The next worker can read the latest handoff with `task-show 3` and claim the task with `task-start 3`. Use the version from the details in `--if-version` to reject a write based on an older view. See [task progress](docs/WORKFLOW.md#task-progress).
+The next worker can read the latest handoff with `task-show 3` and claim the task with `task-start 3`. After reporting each criterion and local check separately, the worker can complete the task with `task-done 3`. Use the version from the details in `--if-version` to reject a write based on an older view. See [task progress](docs/WORKFLOW.md#task-progress).
 
 Run checks outside `wip`. Save one [agent report](docs/WORKFLOW.md#report-input) per attempt. A recorded failure is a successful command. Inspect the latest task reports with `task-show` and session reports with `session-status`. Use `session-history` or the dashboard timeline for every attempt and its evidence. A new revision starts with an empty set of applicable results.
 
