@@ -106,6 +106,8 @@ func TestReleaseWorkflow(t *testing.T) {
 	const check = `{"reporter":"Ada","revision":13,"name":"Build","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:01:00Z","evidence":["/absent/log"]}`
 	reports(check, "task-check", "1")
 	call("task-done", "1")
+	call("task-reopen", "1", "--reason", "Repeat the resize")
+	call("task-done", "1")
 	reports(check, "session-verify")
 	reports(`{"reporter":"Bo","revision":13,"decision":"approved","findings":[]}`, "session-review")
 	call("session-finish")

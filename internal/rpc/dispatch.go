@@ -143,6 +143,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = taskHandoff(ctx, params, sessions.HandoffTask, started, id, invocation.ID)
 	case "task.done":
 		reply.Result, reply.Error = taskDone(ctx, params, sessions.CompleteTask, started, id, invocation.ID)
+	case "task.reopen":
+		reply.Result, reply.Error = taskReopen(ctx, params, sessions.ReopenTask, started, id, invocation.ID)
 	case "task.block":
 		reply.Result, reply.Error = taskBlock(ctx, params, sessions.BlockTask, started, id, invocation.ID)
 	case "task.unblock":

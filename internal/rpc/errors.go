@@ -45,4 +45,6 @@ const (
 	CodeDependencyNotFound  = -32035
 	CodeRequirementNotFound = -32036
 	CodeCriterionNotFound   = -32037
+	CodeTaskOpen            = -32050
+	CodeUnmappedCriteria    = -32051
 )

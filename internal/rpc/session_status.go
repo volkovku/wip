@@ -34,6 +34,7 @@ type SessionMethods struct {
 	AddDecision     NoteWriter
 	StartTask       TaskStarter
 	BlockTask       TaskWriter
+	ReopenTask      TaskWriter
 	CompleteTask    TaskWriter
 	HandoffTask     TaskWriter
 	RecordCheck     CheckWriter

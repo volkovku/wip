@@ -51,6 +51,8 @@ func TestRPCErrorCodes(t *testing.T) {
 		{"CodeDependencyNotFound", rpc.CodeDependencyNotFound, -32035},
 		{"CodeRequirementNotFound", rpc.CodeRequirementNotFound, -32036},
 		{"CodeCriterionNotFound", rpc.CodeCriterionNotFound, -32037},
+		{"CodeTaskOpen", rpc.CodeTaskOpen, -32050},
+		{"CodeUnmappedCriteria", rpc.CodeUnmappedCriteria, -32051},
 	} {
 		if tc.code != tc.wire {
 			t.Errorf("%s = %d, want %d", tc.name, tc.code, tc.wire)

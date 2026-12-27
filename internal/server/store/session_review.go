@@ -47,7 +47,11 @@ func saveReview(ctx context.Context, tx *sql.Tx, result *rpc.ReviewResult, repor
 
 func latestReview(ctx context.Context, tx *sql.Tx, id string, revision int64) (*rpc.ReviewReport, error) {
 	var raw []byte
-	err := tx.QueryRowContext(ctx, "SELECT report FROM session_reviews WHERE session_id=? AND revision=? ORDER BY event_id DESC LIMIT 1", id, revision).Scan(&raw)
+	after, err := latestReopen(ctx, tx, id, nil)
+	if err != nil {
+		return nil, err
+	}
+	err = tx.QueryRowContext(ctx, "SELECT report FROM session_reviews WHERE session_id=? AND revision=? AND event_id>? ORDER BY event_id DESC LIMIT 1", id, revision, after).Scan(&raw)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

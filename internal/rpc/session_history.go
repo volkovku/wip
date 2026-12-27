@@ -151,7 +151,7 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 	if event.Kind != "task-handoff" && fields["report"] != nil || event.Kind != "task-check" && event.Kind != "session-verify" && fields["check_report"] != nil {
 		return false
 	}
-	if event.Kind != "task-blocked" && event.Kind != "plan-rejected" && event.Kind != "session-paused" && event.Kind != "decision-added" && event.Reason != "" {
+	if event.Kind != "task-reopened" && event.Kind != "task-blocked" && event.Kind != "plan-rejected" && event.Kind != "session-paused" && event.Kind != "decision-added" && event.Reason != "" {
 		return false
 	}
 	switch event.Kind {
@@ -186,11 +186,11 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 		return event.StepID != nil
 	case "step-finished":
 		return event.StepID != nil && ValidOutcome(event.Outcome) && event.Observed == (event.Outcome == "interrupted")
-	case "task-completed", "task-started", "task-blocked", "task-unblocked", "task-handoff":
+	case "task-reopened", "task-completed", "task-started", "task-blocked", "task-unblocked", "task-handoff":
 		if event.TaskID == nil || event.StepID != nil || event.Revision == nil || event.Actor == "" {
 			return false
 		}
-		if event.Kind == "task-blocked" {
+		if event.Kind == "task-reopened" || event.Kind == "task-blocked" {
 			return event.Reason != ""
 		}
 		if event.Kind == "task-handoff" {

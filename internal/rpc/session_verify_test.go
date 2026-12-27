@@ -73,6 +73,9 @@ func TestSessionVerify(t *testing.T) {
 		reject(verifyPrefix+report+","+arg+"}", rpc.CodeInvalidParams)
 	}
 	call("plan.approve", strings.Replace(decisionOne, ":1", ":2", 1), `"approval":"approved"`)
+	check("start")
+	call("task.done", claimThree, `"revision":2`)
+	call("task.done", strings.Replace(claimThree, ":3", ":4", 1), `"revision":2`)
 	if got := check("verify"); len(got.LatestReports) != 0 {
 		t.Fatal(got)
 	}
@@ -191,6 +194,7 @@ func TestSessionBlankCheckName(t *testing.T) {
 	call("plan.import", `{"session_id":"`+stepSession+`","markdown":"# Goal\n## Implementation\n- [x] Done"}`, `"revision":1`)
 	call("plan.import", `{"session_id":"`+stepSession+`","markdown":"# Goal\n## Checks\n- go test\n- \u00a0\n## Task 1 Done"}`, `"revision":2`)
 	call("plan.approve", strings.Replace(decisionOne, ":1", ":2", 1), `"approval":"approved"`)
+	call("task.done", strings.Replace(claimThree, ":3", ":1", 1), `"revision":2`)
 	var exported struct{ Result rpc.PlanExportResult }
 	if err := json.Unmarshal([]byte(call("plan.export", querySession, `"markdown"`)), &exported); err != nil || !strings.Contains(exported.Result.Markdown, "- go test\n- \u00a0\n") {
 		t.Fatal(exported, err)

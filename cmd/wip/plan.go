@@ -14,6 +14,8 @@ func planError(err error) error {
 		switch rejected.Code {
 		case rpc.CodeCriterionNotFound, rpc.CodeRequirementNotFound, rpc.CodeDependencyNotFound, rpc.CodeInvalidDependency, rpc.CodeDuplicateDependency, rpc.CodeDependencyCycle, rpc.CodeLinkedTask:
 			return errors.New(rejected.Message)
+		case rpc.CodeTaskNotFound:
+			return errors.New(rejected.Message)
 		case rpc.CodeInvalidPosition:
 			return rpc.ErrInvalidPosition
 		case rpc.CodeStaleRevision:
@@ -34,6 +36,8 @@ func planError(err error) error {
 			return errors.New("retired task ID. Use a new ID")
 		case rpc.CodeDuplicatePlanID:
 			return errors.New("duplicate task, requirement or criterion ID")
+		case rpc.CodeUnmappedCriteria:
+			return rpc.ErrUnmappedCriteria
 		case rpc.CodeInvalidPlan:
 			return errors.New("invalid plan Markdown. Check the goal, task IDs and sections")
 		case rpc.CodeScopeClosed:

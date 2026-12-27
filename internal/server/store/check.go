@@ -55,8 +55,12 @@ func RecordCheck(db *sql.DB, now func() time.Time) rpc.CheckWriter {
 			result := &rpc.CheckResult{StartResult: view.StartResult, Revision: report.Revision, TaskID: params.TaskID, CheckSummary: report.CheckSummary}
 			if report.Outcome == "invalidated" {
 				var last string
-				err := tx.QueryRowContext(ctx, `SELECT json_extract(report,'$.outcome') FROM check_reports
-WHERE session_id=? AND revision=? AND task_id IS ? AND coalesce(json_extract(report,'$.criterion_id'),0)=? AND (?<>0 OR name_key=?) ORDER BY event_id DESC LIMIT 1`, params.SessionID, report.Revision, params.TaskID, report.CriterionID, report.CriterionID, plan.CheckName(report.Name)).Scan(&last)
+				after, err := latestReopen(ctx, tx, params.SessionID, params.TaskID)
+				if err != nil {
+					return nil, err
+				}
+				err = tx.QueryRowContext(ctx, `SELECT json_extract(report,'$.outcome') FROM check_reports
+WHERE session_id=? AND revision=? AND task_id IS ? AND event_id>? AND coalesce(json_extract(report,'$.criterion_id'),0)=? AND (?<>0 OR name_key=?) ORDER BY event_id DESC LIMIT 1`, params.SessionID, report.Revision, params.TaskID, after, report.CriterionID, report.CriterionID, plan.CheckName(report.Name)).Scan(&last)
 				if err == sql.ErrNoRows || last == "invalidated" {
 					return nil, rpc.ErrNoCheck
 				}
@@ -119,8 +123,15 @@ func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64,
 	scope := "task_id IS ?"
 	args := []any{session, revision, task}
 	if allTasks {
-		scope = "task_id IS NOT NULL"
+		scope = `task_id IS NOT NULL AND event_id>coalesce((SELECT max(e.event_id) FROM events e WHERE e.session_id=check_reports.session_id AND e.kind='task-reopened' AND e.task_id=check_reports.task_id),0)`
 		args = args[:2]
+	} else {
+		after, err := latestReopen(ctx, tx, session, task)
+		if err != nil {
+			return err
+		}
+		scope += " AND event_id>?"
+		args = append(args, after)
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT coalesce(task_id,0),coalesce(json_extract(report,'$.criterion_id'),0),json_extract(report,'$.name'),json_extract(report,'$.outcome'),json_extract(report,'$.reporter'),json_extract(report,'$.finished_at')
 FROM check_reports WHERE event_id IN (

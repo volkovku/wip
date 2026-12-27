@@ -45,7 +45,7 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 			actor = &owner
 		}
 	}
-	if method == "session.pause" || method == "session.resume" || method == "session.finish" || method == "decision.add" || method == "comment.add" || method == "task.start" || method == "task.done" || method == "task.block" || method == "task.unblock" {
+	if method == "session.pause" || method == "session.resume" || method == "session.finish" || method == "decision.add" || method == "comment.add" || method == "task.start" || method == "task.done" || method == "task.reopen" || method == "task.block" || method == "task.unblock" {
 		actor = taskActor(fields)
 	}
 	if method == "task.handoff" || method == "task.check" || method == "session.verify" || method == "session.review" {

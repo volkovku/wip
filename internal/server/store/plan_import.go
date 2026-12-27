@@ -24,25 +24,8 @@ func ImportPlan(db *sql.DB, now func() time.Time) rpc.PlanImporter {
 			if revision == 1 && len(definition.Tasks) == 0 {
 				return nil, rpc.ErrInvalidPlan
 			}
-			if revision > 1 {
-				if definition.Legacy {
-					return nil, rpc.ErrLegacyPlan
-				}
-				var prior string
-				if err := tx.QueryRowContext(ctx, "SELECT definition FROM plans WHERE session_id=? AND revision=?", params.SessionID, revision-1).Scan(&prior); err != nil {
-					return nil, err
-				}
-				var previous plan.Definition
-				if err := json.Unmarshal([]byte(prior), &previous); err != nil {
-					return nil, err
-				}
-				imported := make(map[int64]bool)
-				for _, task := range previous.Tasks {
-					imported[task.ID] = task.ImportedClosed
-				}
-				for i, task := range definition.Tasks {
-					definition.Tasks[i].ImportedClosed = imported[task.ID]
-				}
+			if revision > 1 && definition.Legacy {
+				return nil, rpc.ErrLegacyPlan
 			}
 			if definition.Legacy {
 				// A legacy checklist assigns consecutive IDs from 1. Its positions cannot identify existing tasks.
@@ -55,7 +38,7 @@ func ImportPlan(db *sql.DB, now func() time.Time) rpc.PlanImporter {
 					return nil, rpc.ErrLegacyTaskConflict
 				}
 			}
-			return saveRevision(ctx, tx, scope, revision, definition)
+			return saveRevision(ctx, tx, scope, revision, definition, "plan.import", rpc.PlanEdit{})
 		})
 	}
 }

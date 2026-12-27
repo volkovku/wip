@@ -24,6 +24,7 @@ type PlanRevision struct {
 type PlanImporter func(context.Context, PlanImportParams, time.Time, json.RawMessage) (json.RawMessage, error)
 
 var ErrInvalidPlan = errors.New("invalid plan Markdown")
+var ErrUnmappedCriteria = errors.New("unmapped criteria. Ask for explicit task IDs, then edit the export and reimport")
 var ErrDuplicatePlanID = errors.New("duplicate plan ID")
 var ErrActiveTask = errors.New("active task")
 var ErrRetiredTask = errors.New("retired task")
@@ -95,6 +96,16 @@ func planResult(result json.RawMessage, err error) (json.RawMessage, *Error) {
 		return nil, &Error{CodeRetiredTask, "Retired task ID"}
 	case errors.Is(err, ErrDuplicatePlanID):
 		return nil, &Error{CodeDuplicatePlanID, "Duplicate plan ID"}
+	case errors.Is(err, ErrTaskNotFound):
+		return nil, &Error{CodeTaskNotFound, "Dependency task not found"}
+	case errors.Is(err, ErrInvalidDependency):
+		return nil, &Error{CodeInvalidDependency, err.Error()}
+	case errors.Is(err, ErrDuplicateDependency):
+		return nil, &Error{CodeDuplicateDependency, err.Error()}
+	case errors.Is(err, ErrDependencyCycle):
+		return nil, &Error{CodeDependencyCycle, err.Error()}
+	case errors.Is(err, ErrUnmappedCriteria):
+		return nil, &Error{CodeUnmappedCriteria, ErrUnmappedCriteria.Error()}
 	case errors.Is(err, ErrInvalidPlan):
 		return nil, &Error{CodeInvalidPlan, "Invalid plan Markdown"}
 	case errors.Is(err, ErrSessionNotFound):

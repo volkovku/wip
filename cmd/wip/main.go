@@ -123,6 +123,8 @@ func execute(op cli.Operation) error {
 		return taskHandoff(ctx, op)
 	case "task-done":
 		return taskDone(ctx, op)
+	case "task-reopen":
+		return taskReopen(ctx, op)
 	case "task-block":
 		return taskBlock(ctx, op)
 	case "task-unblock":
