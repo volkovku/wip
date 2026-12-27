@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -196,6 +197,26 @@ func (w *Workflow) FitReports(reports []CheckSummary) error {
 		return err
 	}
 	size := len(`,"workflow":`) + len(base)
+	reserve := 0
+	if len(reports) > 0 {
+		reserve = omissionBytes(len(reports))
+	}
+	if w.Draft != nil && size+reserve > workflowAllowance {
+		// Keep the actionable workflow reason and trim only the copy of the
+		// draft feedback in status. Escaped text can occupy six bytes per byte.
+		draft := *w.Draft
+		feedback, _ := json.Marshal(draft.Reason)
+		limit := workflowAllowance - reserve - size + len(feedback)
+		runes := []rune(draft.Reason)
+		n := sort.Search(len(runes), func(i int) bool {
+			raw, _ := json.Marshal(string(runes[:i+1]) + "…")
+			return len(raw) > limit
+		})
+		draft.Reason = string(runes[:n]) + "…"
+		w.Draft = &draft
+		trimmed, _ := json.Marshal(draft.Reason)
+		size += len(trimmed) - len(feedback)
+	}
 	for i, report := range reports {
 		raw, err := json.Marshal(report)
 		if err != nil {
@@ -208,7 +229,7 @@ func (w *Workflow) FitReports(reports []CheckSummary) error {
 		remaining := len(reports) - i - 1
 		total := size
 		if remaining > 0 {
-			total += len(`,"reports_hint":"session-history"`) + len(`,"omitted_reports":`) + len(strconv.Itoa(remaining))
+			total += omissionBytes(remaining)
 		}
 		if total > workflowAllowance {
 			break
@@ -220,6 +241,10 @@ func (w *Workflow) FitReports(reports []CheckSummary) error {
 		w.ReportsHint = "session-history"
 	}
 	return nil
+}
+
+func omissionBytes(count int) int {
+	return len(`,"reports_hint":"session-history"`) + len(`,"omitted_reports":`) + len(strconv.Itoa(count))
 }
 
 func statusWorkflowValid(raw json.RawMessage) bool {

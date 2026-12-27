@@ -193,7 +193,13 @@ func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, defin
 	if err != nil {
 		return result, err
 	}
-	return result, definition.CheckSize(result, "")
+	// Discard keeps the base revision in both views and uses a longer
+	// approval label. Reserve that space before accepting a draft.
+	largest := result
+	if largest.ActiveRevision != 0 {
+		largest.Approval = "discarded"
+	}
+	return result, definition.CheckSize(largest, "")
 }
 
 var editEvents = map[string]string{"criterion.add": "criterion-added", "criterion.edit": "criterion-edited", "criterion.delete": "criterion-deleted", "requirement.add": "requirement-added", "requirement.edit": "requirement-edited", "requirement.delete": "requirement-deleted", "dependency.remove": "dependency-removed", "dependency.add": "dependency-added", "task.delete": "task-deleted", "task.add": "task-added", "task.edit": "task-edited", "task.move": "task-moved"}

@@ -8,6 +8,43 @@ import (
 	"testing"
 )
 
+func TestDraftStatusWithEscapedBlocker(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Task 1 First")
+	defer output(t, c.cmd("server-stop"))
+	c.run("plan-approve", "--revision", "1")
+	c.run("session-verify", strings.Replace(failedCheck, "Check the highlight and counter.", strings.Repeat("<", 1200), 1))
+	c.run("plan-draft")
+	feedback := strings.Repeat("&", 1024)
+	c.run("plan-reject", "--revision", "2", "--reason", feedback)
+	blocker := strings.Repeat("<", 1024)
+	c.run("checkpoint-set", `{"reporter":"Ada","revision":1,"if_event_id":0,"base_commit":"example-42","initial_snapshot":"/missing/start","check_refs":[],"environment":{},"blocker":"`+blocker+`"}`)
+	var status struct {
+		Workflow struct {
+			Revision int
+			Stage    string
+			Reason   string
+			Draft    struct {
+				Revision int
+				Approval string
+				Reason   string
+			}
+			OmittedReports int    `json:"omitted_reports"`
+			ReportsHint    string `json:"reports_hint"`
+		}
+	}
+	raw := c.run("session-status", "--json")
+	if err := json.Unmarshal([]byte(raw), &status); err != nil {
+		t.Fatal(err)
+	}
+	w := status.Workflow
+	if w.Revision != 1 || w.Stage != "blocked" || !strings.Contains(w.Reason, "checkpoint-set") || !strings.Contains(w.Reason, strings.Repeat("<", 100)) || w.Draft.Revision != 2 || w.Draft.Approval != "rejected" || !strings.HasPrefix(w.Draft.Reason, "&&") || w.OmittedReports != 1 || w.ReportsHint != "session-history" {
+		t.Fatal(w)
+	}
+	if !strings.Contains(c.run("plan-preview"), strings.Repeat("&amp;", 1024)) || !strings.Contains(c.run("checkpoint-show"), blocker) {
+		t.Fatal("missing full reason")
+	}
+}
+
 // The proposed dependency belongs only to the draft. Validation and import
 // must see it, while task execution still uses the approved checkpoint.
 func TestDraftValidationDuringHandoff(t *testing.T) {

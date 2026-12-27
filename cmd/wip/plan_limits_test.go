@@ -7,6 +7,46 @@ import (
 	"testing"
 )
 
+func TestDiscardableDraftBoundary(t *testing.T) {
+	const small = "# Goal\n## Task 1 Resize"
+	c := newEditor(t, small)
+	defer output(t, c.cmd("server-stop"))
+	c.run("plan-approve", "--revision", "1")
+	path := c.cmd("server-state").Dir + "/input.md"
+	c.run("plan-import", path)
+	preview := c.run("plan-preview", "--json")
+	if !strings.Contains(preview, `"approval":"pending"`) || !strings.Contains(preview, `"active_revision":1`) {
+		t.Fatal(preview)
+	}
+	// The CLI includes the newline. A quoted UUID and the RPC wrapper
+	// add 71 bytes. "discarded" adds two bytes in each of two places.
+	const limit = 8 << 20
+	remaining := limit - 71 - len(preview) - 4
+	// HTML followed by JSON escaping writes each ampersand as \u0026amp;.
+	candidate := small + strings.Repeat("&", remaining/10) + strings.Repeat("x", remaining%10)
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(candidate + "x")
+	c.reject("8 MiB", "plan-validate", path)
+	c.reject("8 MiB", "plan-import", path)
+	if c.run("plan-preview", "--json") != preview {
+		t.Fatal("oversized draft changed the plan")
+	}
+	write(candidate)
+	c.run("plan-validate", path)
+	if got := c.run("plan-import", path); got != "3\n" {
+		t.Fatal(got)
+	}
+	c.run("plan-discard", "--revision", "3")
+	if got := c.run("plan-preview", "--revision", "3", "--json"); len(got)+71 != limit || !strings.Contains(got, `"approval":"discarded"`) {
+		t.Fatal(len(got))
+	}
+}
+
 func TestPlanFiles(t *testing.T) {
 	cmd, _ := sessionServer(t)
 	id := strings.TrimSpace(output(t, cmd("session-start", "--project-id", "ader", "--issue", "goal", "--branch", "main", "--working-tree", "/missing")))
