@@ -65,6 +65,9 @@ func (w workflow) checkEligibility(state taskState) error {
 	if w.view.Approval != "approved" {
 		return rpc.ErrApprovalRequired
 	}
+	if w.checkpointBlocker != "" {
+		return fmt.Errorf("%w. %s", rpc.ErrTaskBlocked, w.blockerReason())
+	}
 	if task := w.earlierReview; task != nil {
 		return fmt.Errorf("%w. Pending review #%d for task #%d", rpc.ErrTaskBlocked, task.review.EventID, task.TaskID)
 	}

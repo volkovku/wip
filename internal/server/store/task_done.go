@@ -61,6 +61,10 @@ func (view planView) requireEvidence(ctx context.Context, tx *sql.Tx, id int64) 
 		return err
 	}
 	criteria := map[string]string{}
+	var verified bool
+	if err := tx.QueryRowContext(ctx, "SELECT "+hasVerifiedCheckpoint, view.SessionID, view.Revision).Scan(&verified); err != nil {
+		return err
+	}
 	for _, report := range reports {
 		if report.CriterionID != 0 {
 			criteria[fmt.Sprintf("Criterion %d", report.CriterionID)] = report.Outcome
@@ -71,7 +75,7 @@ func (view planView) requireEvidence(ctx context.Context, tx *sql.Tx, id int64) 
 			position, name, state := plan.FirstPendingCheck(section.Body, reports)
 			if state != "" {
 				item := fmt.Sprintf("check #%d %q", position, excerpt(name, 256))
-				return view.pendingEvidence(id, item, state)
+				return view.pendingEvidence(id, item, state, verified)
 			}
 		} else if number, ok := strings.CutPrefix(section.Title, "Criterion "); ok {
 			state := criteria[section.Title]
@@ -79,13 +83,17 @@ func (view planView) requireEvidence(ctx context.Context, tx *sql.Tx, id int64) 
 				state = "missing"
 			}
 			if state != "passed" {
-				return view.pendingEvidence(id, "criterion_id "+number, state)
+				return view.pendingEvidence(id, "criterion_id "+number, state, verified)
 			}
 		}
 	}
 	return nil
 }
 
-func (view planView) pendingEvidence(id int64, item, state string) error {
-	return fmt.Errorf("%w. Task #%d revision %d %s is %s. Supply a passing report with wip task-check %d --session-id %s <report>", rpc.ErrTaskEvidencePending, id, view.Revision, item, state, id, view.SessionID)
+func (view planView) pendingEvidence(id int64, item, state string, verified bool) error {
+	hint := ""
+	if verified {
+		hint = " with source_revision and source_digest from the verified checkpoint"
+	}
+	return fmt.Errorf("%w. Task #%d revision %d %s is %s. Supply a passing report%s with wip task-check %d --session-id %s <report>", rpc.ErrTaskEvidencePending, id, view.Revision, item, state, hint, id, view.SessionID)
 }

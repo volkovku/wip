@@ -100,22 +100,32 @@ VALUES (?,?,?,?,?,?)`, event, result.SessionID, result.Revision, result.TaskID, 
 func validateInvalidation(ctx context.Context, tx *sql.Tx, params rpc.CheckParams) error {
 	id, report := params.SessionID, params.Report
 	name := plan.CheckName(report.Name)
-	var verified bool
-	if params.TaskID == nil {
-		if err := tx.QueryRowContext(ctx, "SELECT "+hasVerifiedCheckpoint, id, report.Revision).Scan(&verified); err != nil {
-			return err
-		}
+	var digest sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT json_extract(report,'$.verified_digest') FROM checkpoints
+WHERE session_id=? AND revision=? AND trim(json_extract(report,'$.verified_digest'))<>'' ORDER BY event_id DESC LIMIT 1`, id, report.Revision).Scan(&digest); err != nil && err != sql.ErrNoRows {
+		return err
 	}
 	var lateDigest *string
-	if verified {
-		w, err := readWorkflow(ctx, tx, id, 0)
-		if err != nil {
-			return err
+	if digest.Valid {
+		var reports []rpc.CheckSummary
+		if params.TaskID == nil {
+			w, err := readWorkflow(ctx, tx, id, 0)
+			if err != nil {
+				return err
+			}
+			digest.String = w.source.Digest
+			reports = w.reports
+		} else {
+			var err error
+			reports, err = latestChecks(ctx, tx, id, report.Revision, params.TaskID)
+			if err != nil {
+				return err
+			}
 		}
 		// All forms of a current invalidation refer to the same visible result.
-		if report.SourceDigest == nil || strings.Trim(*report.SourceDigest, " ") == "" || *report.SourceDigest == w.source.Digest {
-			for _, current := range w.reports {
-				if plan.CheckName(current.Name) == name && current.Outcome != "invalidated" {
+		if report.SourceDigest == nil || strings.Trim(*report.SourceDigest, " ") == "" || *report.SourceDigest == digest.String {
+			for _, current := range reports {
+				if current.CriterionID == report.CriterionID && (current.CriterionID != 0 || plan.CheckName(current.Name) == name) && current.Outcome != "invalidated" {
 					return nil
 				}
 			}
@@ -143,6 +153,51 @@ const hasVerifiedCheckpoint = `EXISTS (
  SELECT 1 FROM checkpoints WHERE session_id=?1 AND revision=?2 AND trim(json_extract(report,'$.verified_digest'))<>''
 )`
 
+// A task can report focused checks for a new snapshot before saving it.
+// On returning to an earlier digest, only checks after the switch count.
+// Consecutive checkpoints for the same digest share one run.
+const taskCheckSources = `WITH snapshots AS (
+ SELECT event_id, json_extract(report,'$.base_commit') AS base,
+ json_extract(report,'$.verified_digest') AS digest,
+ lag(event_id) OVER (ORDER BY event_id) AS previous_event,
+ lag(json_extract(report,'$.verified_digest')) OVER (ORDER BY event_id) AS previous
+ FROM checkpoints WHERE session_id=?1 AND revision=?2 AND trim(json_extract(report,'$.verified_digest'))<>''
+), runs AS (
+ SELECT event_id,base,digest,
+ CASE WHEN row_number() OVER (PARTITION BY digest ORDER BY event_id)>1 THEN event_id
+ ELSE coalesce(previous_event,0) END AS boundary
+ FROM snapshots WHERE digest IS NOT previous
+) `
+
+// Before the first checkpoint an invalidation targets the latest result for
+// the item, regardless of its source. While another digest is current, an
+// explicit invalidation of a pending result targets its latest complete pair.
+const pendingInvalidation = `(
+ SELECT json_extract(p.report,'$.source_revision')=r.base AND json_extract(p.report,'$.source_digest')=r.digest
+ FROM check_reports p WHERE p.session_id=?1 AND p.revision=?2 AND p.task_id=check_reports.task_id
+ AND p.event_id>r.boundary AND p.event_id<check_reports.event_id
+ AND json_extract(p.report,'$.criterion_id') IS json_extract(check_reports.report,'$.criterion_id')
+ AND (json_extract(p.report,'$.criterion_id') IS NOT NULL OR p.name_key=check_reports.name_key)
+ AND (r.boundary=0 OR (json_extract(p.report,'$.source_revision')=r.base AND json_extract(p.report,'$.source_digest')=r.digest))
+ ORDER BY p.event_id DESC LIMIT 1
+)`
+
+// Freeze closed task summaries at completion. Select applicable reports
+// before grouping by check name or criterion so late results stay in history.
+const taskCheckFilter = ` AND coalesce((
+ SELECT coalesce(check_reports.event_id>r.boundary
+ AND CASE WHEN json_extract(report,'$.outcome')<>'invalidated' THEN
+ json_extract(report,'$.source_revision')=r.base AND json_extract(report,'$.source_digest')=r.digest
+ WHEN check_reports.event_id>r.event_id THEN
+ trim(coalesce(json_extract(report,'$.source_digest'),''))='' OR json_extract(report,'$.source_digest')=r.digest
+ WHEN r.boundary=0 OR json_extract(report,'$.source_digest')=r.digest THEN ` + pendingInvalidation + `
+ ELSE 0 END,0)
+ FROM runs r WHERE NOT EXISTS (
+ SELECT 1 FROM events e WHERE e.session_id=?1 AND e.revision=?2 AND e.task_id=check_reports.task_id
+ AND e.kind='task-completed' AND e.event_id>check_reports.event_id AND e.event_id<r.event_id
+ ) ORDER BY r.event_id DESC LIMIT 1
+),1)`
+
 func latestChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64) ([]rpc.CheckSummary, error) {
 	var reports []rpc.CheckSummary
 	err := readChecks(ctx, tx, session, revision, task, false, 0, func(_, _ int64, summary rpc.CheckSummary, _ rpc.Source) {
@@ -160,6 +215,7 @@ func (s *Session) readTaskChecks(ctx context.Context, tx *sql.Tx, taskIndex map[
 }
 
 func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64, allTasks bool, sourceBoundary int64, accept func(int64, int64, rpc.CheckSummary, rpc.Source)) error {
+	var prefix string
 	scope := "task_id IS ?"
 	args := []any{session, revision, task}
 	if !allTasks && task == nil {
@@ -178,12 +234,14 @@ func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64,
 		scope += " AND event_id>?"
 		args = append(args, after)
 	}
-	where := "session_id=? AND revision=? AND " + scope
+	where := "session_id=?1 AND revision=?2 AND " + scope
 	if allTasks || task != nil {
+		prefix = taskCheckSources
+		where += taskCheckFilter
 		where = `event_id IN (SELECT max(event_id) FROM check_reports WHERE ` + where + `
 GROUP BY task_id,json_extract(report,'$.criterion_id'),CASE WHEN json_extract(report,'$.criterion_id') IS NULL THEN name_key END)`
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT event_id,coalesce(task_id,0),coalesce(json_extract(report,'$.criterion_id'),0),json_extract(report,'$.name'),json_extract(report,'$.outcome'),json_extract(report,'$.reporter'),json_extract(report,'$.finished_at'),coalesce(json_extract(report,'$.source_revision'),''),coalesce(json_extract(report,'$.source_digest'),'')
+	rows, err := tx.QueryContext(ctx, prefix+`SELECT event_id,coalesce(task_id,0),coalesce(json_extract(report,'$.criterion_id'),0),json_extract(report,'$.name'),json_extract(report,'$.outcome'),json_extract(report,'$.reporter'),json_extract(report,'$.finished_at'),coalesce(json_extract(report,'$.source_revision'),''),coalesce(json_extract(report,'$.source_digest'),'')
 FROM check_reports WHERE `+where+` ORDER BY event_id DESC`, args...)
 	if err != nil {
 		return err

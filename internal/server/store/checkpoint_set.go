@@ -4,8 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/volkovku/wip/internal/rpc"
 	"time"
+
+	"github.com/volkovku/wip/internal/rpc"
 )
 
 func SetCheckpoint(db *sql.DB, now func() time.Time) rpc.CheckpointWriter {
@@ -59,5 +60,29 @@ func saveCheckpoint(ctx context.Context, tx *sql.Tx, result *rpc.CheckpointResul
 	}
 	result.EventID = event
 	_, err = tx.ExecContext(ctx, "INSERT INTO checkpoints(event_id,session_id,revision,report) VALUES(?,?,?,?)", event, result.SessionID, result.Report.Revision, string(data))
-	return err
+	if err != nil || result.Report.VerifiedDigest == "" {
+		return err
+	}
+	// A new digest can expose reports that were hidden when submitted.
+	// Check the resulting task details before committing the checkpoint.
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT c.task_id FROM check_reports c
+JOIN tasks t USING(session_id,task_id)
+WHERE c.session_id=?1 AND c.revision=?2 AND t.state='open' AND json_extract(c.report,'$.source_digest')=?3
+AND ?3 IS NOT (SELECT json_extract(report,'$.verified_digest') FROM checkpoints
+ WHERE session_id=?1 AND revision=?2 AND event_id<?4 AND trim(json_extract(report,'$.verified_digest'))<>''
+ ORDER BY event_id DESC LIMIT 1)`, result.SessionID, result.Report.Revision, result.Report.VerifiedDigest, event)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var task int64
+		if err := rows.Scan(&task); err != nil {
+			return err
+		}
+		if err := checkTaskSize(ctx, tx, result.SessionID, task); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }

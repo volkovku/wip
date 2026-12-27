@@ -335,7 +335,17 @@ Use `step-finish` with any valid outcome to release the claim. The task stays op
 
 Use `wip task-done 3 --session-id "$session_id" --actor Ben` to complete an eligible task in the approved current revision. The session must be open and unpaused. Ben can close an unclaimed task or finish Ada's claim. In the latter case the server finishes her implementation step as `succeeded` and records both events under Ben's name. Other steps remain open. The actor defaults to `agent`.
 
-Each criterion and each distinct local check needs its own latest passing report. The first pending item in plan order appears in the error with its state and a command to reload the task. After supplying the missing report, refresh the version before using `--if-version`. A successful command prints `Task #3 completed · version N`, where N is the completion event ID.
+Each criterion and each distinct local check needs its own latest passing report. The first pending item in plan order appears in the error with its state and the command to report it again. After supplying the missing report, refresh the version before using `--if-version`. A successful command prints `Task #3 completed · version N`, where N is the completion event ID.
+
+For an open task, the last verified checkpoint in the current revision fixes the source for completion. Set `source_revision` to its `base_commit` and `source_digest` to its `verified_digest` on each required report. Without a verified checkpoint, the latest report for each item in this attempt suffices. A task without required checks or criteria needs no reports.
+
+When moving from snapshot A to a new snapshot B, use this order for each task.
+
+1. Run the focused checks for B and report the named checks and criteria with B's pair. Until you save the checkpoint, `task-show` and the dashboard still show results for A.
+2. Save the verified checkpoint for B with `checkpoint-set`. Use the latest `if_event_id` from `checkpoint-show --json`. Reports for B submitted since the last verified checkpoint for A now apply.
+3. Check `task-show` and run `task-done`. Later source changes preserve closed tasks and their completion evidence. Reopening requires a fresh attempt.
+
+Repeating a checkpoint for B preserves its reports. Returning to A requires saving the checkpoint for A first, then submitting fresh reports. This keeps late results from A's earlier run in history. A pass or failure missing either identifier cannot replace a matching result. Before the first verified checkpoint, an invalidation applies to the latest report for that item. Once A is verified, an invalidation without a digest applies to A. To invalidate a pending report for B, include its digest. The invalidation follows that report when B becomes current.
 
 ### Reopening tasks
 
@@ -480,14 +490,14 @@ Once all tasks in an approved plan are closed and all corrections have passed, t
 Agents run checks outside `wip`. The `task-check` and `session-verify` commands accept reports. Store the check name, outcome, reporter, relevant task or session, plan revision and step times. Preserve any supplied source revision, digest or evidence reference as metadata. Commands and references in a report are inert text.
 
 - Each nonblank top-level item in a shared or local Checks list names one required session or task check. Drop the list marker, trim and fold whitespace on both sides and preserve case and inline Markdown. Repeated names count once. Extra reports remain visible.
-- Use the last committed event for each check or criterion in its session, revision and scope. Task checks apply only to their own task. A missing, failed or explicitly invalidated report leaves that check pending. A fresh revision starts without applicable results.
+- Use the last applicable event for each check or criterion in its session, revision and scope. Task checks apply only to their own task and [source at completion](#task-progress). A missing, failed or explicitly invalidated report leaves that check pending. A fresh revision starts without applicable results.
 - Keep all previous reports in history, including reports that an agent has superseded.
 
 Only an agent can report an external source change. An edit outside `wip` alone never changes a session's status.
 
 ### Session checkpoints
 
-Use `checkpoint-set <report>` (`checkpoint.set`) to save recovery details for the current plan revision. Use `checkpoint-show` (`checkpoint.show`) to read them after an interruption. Both require `--session-id`. The latest event ID appears in `session-status` and the dashboard. Earlier reports remain in `session-history`. Saving a checkpoint leaves approval, task progress, checks and review decisions untouched.
+Use `checkpoint-set <report>` (`checkpoint.set`) to save recovery details for the current plan revision. Use `checkpoint-show` (`checkpoint.show`) to read them after an interruption. Both require `--session-id`. The latest event ID appears in `session-status` and the dashboard. Earlier reports remain in `session-history`. A verified checkpoint selects which [task checks](#task-progress) and [final checks and reviews](#source-for-final-checks-and-review) apply.
 
 Limit each submitted checkpoint report to 1 MiB. For the first checkpoint use `if_event_id` zero. Include the reporter, current revision, fixed base commit, initial snapshot, check references, explicit environment overrides and a next action or blocker. Before the first passing check, omit both verified fields. Use empty arrays or objects for absent references or overrides.
 
@@ -506,6 +516,20 @@ wip checkpoint-set --session-id "$session_id" - <<'REPORT'
 REPORT
 wip checkpoint-show --session-id "$session_id"
 ```
+
+Use a checkpoint `blocker` when the entire session must wait, even if the report names one unfinished task. For approved, unpaused work, `session-next`, `session-status` and the dashboard show the reason and the recovery command. The session stage is `blocked` even after all tasks close. The blocked count still counts individual tasks held by manual blocks or dependencies. Workers can inspect the session, report checks and hand off work. The server rejects `task-start`, `task-done` and `session-finish` while the blocker applies.
+
+To resume after the interruption above, read the current checkpoint and replace it with a full report containing `next_action` and omitting `blocker`. Here the blocked checkpoint was event 9. Use the actual ID from the query.
+
+```sh
+wip checkpoint-show --session-id "$session_id" --json
+wip checkpoint-set --session-id "$session_id" - <<'REPORT'
+{"reporter":"Ada","revision":1,"if_event_id":9,"base_commit":"base","initial_snapshot":"/missing/start","verified_snapshot":"/missing/passing","verified_digest":"digest-A","task_id":2,"task_snapshot":"https://example.invalid/before","check_refs":["go test ./..."],"environment":{"TMPDIR":"/var/tmp"},"next_action":"Continue task 2"}
+REPORT
+wip session-next --session-id "$session_id"
+```
+
+Only the latest checkpoint of the current revision can hold work. A stale update leaves it in place. Clearing it preserves claims, dependencies and pending reviews. Use `task-block` and `task-unblock` for one task. Use `session-pause` and `session-resume` to suspend and restore session activity, including step starts and reviews. Resuming a paused session restores any outstanding checkpoint blocker.
 
 Snapshot references and check references are inert text. The server stores only supplied values. Reports accept up to 1 MiB of JSON. Supply only non-sensitive overrides using `TMPDIR`, `GOTMPDIR`, `GOCACHE`, `GOMODCACHE`, `CGO_ENABLED`, `GOOS`, `GOARCH`, `GOTOOLCHAIN`, `GOPATH`, `GOROOT`, `GOMAXPROCS`, `LANG`, `LC_ALL`, `TZ`, `TERM`, `COLORTERM`, `COLUMNS` or `LINES`.
 

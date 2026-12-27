@@ -49,7 +49,7 @@ _Avoid using “next task” for every next action._
 
 **Handoff** — A task report for the next worker. It records completed work, remaining work, decisions, and uncertainties. `task-show` includes the latest handoff. Earlier reports remain in history.
 
-**Checkpoint** — A session report that a worker saves with `checkpoint-set`. It identifies the starting source, the last verified snapshot and any interrupted task. A worker can retrieve it with `checkpoint-show` even when no task is active.
+**Checkpoint** — A session report that a worker saves with `checkpoint-set`. It identifies the starting source, the last verified snapshot and any interrupted task. A worker can retrieve it with `checkpoint-show` even when no task is active. A blocker on the latest checkpoint for the current revision prevents starting or completing tasks and finishing the session.
 
 **Source snapshot** — A copy of the working files retained by the agent. The agent reports the starting commit as `source_revision` and a checksum of the working files as `source_digest`. The pair identifies the source used for checks and review. A plan revision identifies the agreed work and can cover several snapshots.
 

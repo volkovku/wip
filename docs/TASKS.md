@@ -94,12 +94,12 @@ These changes extend the [current workflow](WORKFLOW.md). Priorities indicate de
 
 - [ ] [WIP-32 — Keep plan drafts separate from approved work](tasks/WIP-32-plan-drafts.md)
   - Add `plan-draft` and `plan-discard`. Apply proposed changes to active tasks only on `plan-approve`.
-- [ ] [WIP-33 — Require task checks on the verified source](tasks/WIP-33-task-check-source.md)
+- [x] [WIP-33 — Require task checks on the verified source](tasks/WIP-33-task-check-source.md)
   - Match named checks and criterion reports to the verified snapshot before `task-done`.
 
 ### P1 Recovery and plan validation
 
-- [ ] [WIP-34 — Honor checkpoint blockers when resuming and finishing work](tasks/WIP-34-checkpoint-blockers.md)
+- [x] [WIP-34 — Honor checkpoint blockers when resuming and finishing work](tasks/WIP-34-checkpoint-blockers.md)
   - Keep `session-next`, task transitions and `session-finish` consistent with the latest checkpoint.
 - [ ] [WIP-35 — Validate a Markdown plan before import](tasks/WIP-35-plan-validation.md)
   - Add `plan-validate` to report import errors, unmapped criteria and effective checks without saving a revision.

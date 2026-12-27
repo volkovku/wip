@@ -30,20 +30,21 @@ func (task taskState) eligible() bool {
 }
 
 type workflow struct {
-	source         *rpc.Source
-	sourceBoundary int64
-	checkpointBase string
-	reviewCurrent  bool
-	applicable     []rpc.CheckSummary
-	finalFindings  findingState
-	review         *rpc.ReviewReport
-	reports        []rpc.CheckSummary
-	view           planView
-	identity       rpc.QueryIdentity
-	tasks          []taskState
-	earlierReview  *taskState
-	completed      int
-	blocked        int
+	source            *rpc.Source
+	sourceBoundary    int64
+	checkpointBase    string
+	checkpointBlocker string
+	reviewCurrent     bool
+	applicable        []rpc.CheckSummary
+	finalFindings     findingState
+	review            *rpc.ReviewReport
+	reports           []rpc.CheckSummary
+	view              planView
+	identity          rpc.QueryIdentity
+	tasks             []taskState
+	earlierReview     *taskState
+	completed         int
+	blocked           int
 }
 
 func readWorkflow(ctx context.Context, tx *sql.Tx, id string, selected int64) (workflow, error) {
@@ -57,6 +58,11 @@ func readWorkflow(ctx context.Context, tx *sql.Tx, id string, selected int64) (w
 	}
 	w.identity.Revision = &view.Revision
 	w.identity.Approval = &view.Approval
+	err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT json_extract(report,'$.blocker') FROM checkpoints
+WHERE session_id=? AND revision=? ORDER BY event_id DESC LIMIT 1),'')`, id, view.Revision).Scan(&w.checkpointBlocker)
+	if err != nil {
+		return w, err
+	}
 	reviews, err := view.taskReviews(ctx, tx)
 	if err != nil {
 		return w, err
@@ -184,6 +190,11 @@ func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, e
 	case "correct":
 		result.Reason = fmt.Sprintf("Correct revision %d. %s", w.view.Revision, shortText(decision.Reason))
 	default:
+		if w.checkpointBlocker != "" {
+			result.Action = "blocked"
+			result.Reason = w.blockerReason()
+			return result, nil
+		}
 		if w.recommendTaskReview(&result) {
 			return result, nil
 		}
@@ -253,6 +264,11 @@ func (w workflow) selectTask(next *rpc.SessionNext) {
 
 func shortText(value string) string {
 	return excerpt(value, 1024)
+}
+
+func (w workflow) blockerReason() string {
+	hint := "Session blocked. Update the checkpoint with wip checkpoint-set --session-id " + w.view.SessionID + " <report> using next_action and the latest if_event_id. "
+	return hint + excerpt(w.checkpointBlocker, 1024-len(hint))
 }
 func excerpt(value string, limit int) string {
 	if len(value) <= limit {
