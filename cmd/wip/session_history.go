@@ -52,6 +52,18 @@ func sessionHistory(ctx context.Context, op cli.Operation) error {
 		if event.Reason != "" {
 			fmt.Fprintln(&text, cli.TerminalText(event.Reason))
 		}
+		if event.TaskReview != nil {
+			writeTaskReview(&text, *event.TaskReview)
+		}
+		if batch := event.CorrectionBatch; batch != nil {
+			for _, item := range batch.Corrections {
+				fmt.Fprintf(&text, "Review #%d · finding #%d · %s · %s · %s\n", batch.ReviewID, item.Finding, cli.TerminalText(item.Location), cli.TerminalText(item.Trigger), cli.TerminalText(item.Check))
+			}
+		}
+		if report := event.CorrectionCheck; report != nil {
+			fmt.Fprintf(&text, "Review #%d · finding #%d · %s · %s\n", report.ReviewID, report.Finding, cli.TerminalText(*report.SourceRevision), cli.TerminalText(*report.SourceDigest))
+			writeSummary(&text, report.CheckSummary)
+		}
 		writeHandoff(&text, event.Report)
 		if event.Checkpoint != nil {
 			writeCheckpoint(&text, event.Checkpoint)

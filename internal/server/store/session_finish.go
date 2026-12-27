@@ -18,7 +18,7 @@ func (w workflow) requireReady(ctx context.Context, tx *sql.Tx, review bool) err
 	if err != nil {
 		return err
 	}
-	if next.Action == "session-finish" || review && (next.Action == "step-finish" || next.Action == "review" || next.Action == "correct" && w.view.Approval == "approved") {
+	if next.Action == "session-finish" || review && (next.Action == "step-finish" || next.Action == "review") {
 		return nil
 	}
 	return fmt.Errorf("%w. %s", rpc.ErrSessionPending, next.Reason)

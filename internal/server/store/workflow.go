@@ -13,6 +13,8 @@ import (
 )
 
 type taskState struct {
+	review      *rpc.TaskReviewState
+	corrections findingState
 	rpc.TaskSummary
 	version     int64
 	holder      string
@@ -31,6 +33,7 @@ type workflow struct {
 	source        *rpc.Source
 	reviewCurrent bool
 	applicable    []rpc.CheckSummary
+	finalFindings findingState
 	review        *rpc.ReviewReport
 	reports       []rpc.CheckSummary
 	view          planView
@@ -92,6 +95,12 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 	if err := rows.Err(); err != nil {
 		return w, err
 	}
+	if err := w.readTaskReviews(ctx, tx); err != nil {
+		return w, err
+	}
+	if err := w.readFinalCorrections(ctx, tx); err != nil {
+		return w, err
+	}
 	if selected == 0 {
 		var boundary, event int64
 		w.source, boundary, err = sourceRun(ctx, tx, id, view.Revision)
@@ -145,7 +154,13 @@ func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, e
 	case "correct":
 		result.Reason = fmt.Sprintf("Correct revision %d. %s", w.view.Revision, shortText(decision.Reason))
 	default:
+		if w.recommendTaskReview(&result) {
+			return result, nil
+		}
 		if w.completed == len(w.tasks) {
+			if w.finalFindings.recommend(&result) {
+				return result, nil
+			}
 			var body sql.NullString
 			if err := tx.QueryRowContext(ctx, `SELECT json_extract(value,'$.Body') FROM json_each(?,'$.Shared') WHERE json_extract(value,'$.Title')='Checks'`, w.view.definition).Scan(&body); err != nil && err != sql.ErrNoRows {
 				return result, err
@@ -155,21 +170,16 @@ func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, e
 			if body.Valid && !plan.ChecksPassed(body.String, w.applicable) {
 				result.Action = "verify"
 				result.Reason = "Run the final session checks"
-			} else if w.reviewCurrent {
-				if w.review.Decision == "changes_requested" {
-					result.Action = "correct"
-					result.Reason = "Correct review findings. " + excerpt(w.review.Findings[0], 512)
-				} else {
-					result.Action = "session-finish"
-					result.Reason = "Run session-finish"
-					var open sql.NullInt64
-					if err := tx.QueryRowContext(ctx, "SELECT min(step_id) FROM steps WHERE session_id=? AND finished_at IS NULL", w.view.SessionID).Scan(&open); err != nil {
-						return result, err
-					}
-					if open.Valid {
-						result.Action = "step-finish"
-						result.Reason = fmt.Sprintf("Run step-finish %d before closing the session", open.Int64)
-					}
+			} else if w.reviewCurrent && w.review.Decision == "approved" {
+				result.Action = "session-finish"
+				result.Reason = "Run session-finish"
+				var open sql.NullInt64
+				if err := tx.QueryRowContext(ctx, "SELECT min(step_id) FROM steps WHERE session_id=? AND finished_at IS NULL", w.view.SessionID).Scan(&open); err != nil {
+					return result, err
+				}
+				if open.Valid {
+					result.Action = "step-finish"
+					result.Reason = fmt.Sprintf("Run step-finish %d before closing the session", open.Int64)
 				}
 			}
 		} else if w.completed+w.blocked == len(w.tasks) {

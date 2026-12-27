@@ -90,6 +90,16 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 			return nil, err
 		}
 	}
+	if activity, ok := payload.(*rpc.ReviewActivityResult); ok {
+		if err := saveActivity(ctx, tx, activity, step.activity, event); err != nil {
+			return nil, err
+		}
+		if step.TaskID != nil {
+			if err := checkTaskSize(ctx, tx, session, *step.TaskID); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if review, ok := payload.(*rpc.ReviewResult); ok {
 		if err := saveReview(ctx, tx, review, step.review, event); err != nil {
 			return nil, err
@@ -131,6 +141,7 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 
 type transitionScope struct {
 	reopened    []int64
+	activity    json.RawMessage
 	editedTasks []int64
 	text        *string
 	invocation  int64

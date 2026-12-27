@@ -57,6 +57,11 @@ func taskShow(ctx context.Context, op cli.Operation) error {
 	section("Session checks", task.SessionChecks)
 	section("Task checks", task.Checks)
 	writeReports(&text, task.LatestReports)
+	if task.TaskReview != nil {
+		fmt.Fprintf(&text, "Review event #%d\n", task.TaskReview.EventID)
+		writeTaskReview(&text, task.TaskReview.Report)
+	}
+	writeCorrections(&text, task.Corrections)
 	writeHandoff(&text, task.Handoff)
 	return writePlan(op.JSON, task, text.String())
 }

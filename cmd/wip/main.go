@@ -121,6 +121,12 @@ func execute(op cli.Operation) error {
 		return sessionStatus(ctx, op)
 	case "step-finish":
 		return stepFinish(ctx, op)
+	case "correction-add":
+		return addCorrections(ctx, op)
+	case "correction-check":
+		return checkCorrection(ctx, op)
+	case "task-review":
+		return taskReview(ctx, op)
 	case "task-check":
 		return taskCheck(ctx, op)
 	case "task-handoff":

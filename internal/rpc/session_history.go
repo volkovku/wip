@@ -62,22 +62,25 @@ func (history History) MarshalJSON() ([]byte, error) {
 }
 
 type Event struct {
-	Checkpoint   *CheckpointReport `json:"checkpoint,omitempty"`
-	Text         string            `json:"text,omitempty"`
-	Review       *ReviewReport     `json:"review,omitempty"`
-	ID           int64             `json:"event_id"`
-	InvocationID int64             `json:"invocation_id"`
-	TaskID       *int64            `json:"task_id,omitempty"`
-	StepID       *int64            `json:"step_id,omitempty"`
-	Revision     *int64            `json:"revision,omitempty"`
-	Actor        string            `json:"actor,omitempty"`
-	Reason       string            `json:"reason,omitempty"`
-	Kind         string            `json:"kind"`
-	Time         string            `json:"recorded_at"`
-	Outcome      string            `json:"outcome,omitempty"`
-	Observed     bool              `json:"finish_observed"`
-	Report       *Handoff          `json:"report,omitempty"`
-	CheckReport  *CheckReport      `json:"check_report,omitempty"`
+	Checkpoint      *CheckpointReport `json:"checkpoint,omitempty"`
+	CorrectionBatch *CorrectionBatch  `json:"correction_batch,omitempty"`
+	CorrectionCheck *CorrectionCheck  `json:"correction_check,omitempty"`
+	TaskReview      *TaskReview       `json:"task_review,omitempty"`
+	Text            string            `json:"text,omitempty"`
+	Review          *ReviewReport     `json:"review,omitempty"`
+	ID              int64             `json:"event_id"`
+	InvocationID    int64             `json:"invocation_id"`
+	TaskID          *int64            `json:"task_id,omitempty"`
+	StepID          *int64            `json:"step_id,omitempty"`
+	Revision        *int64            `json:"revision,omitempty"`
+	Actor           string            `json:"actor,omitempty"`
+	Reason          string            `json:"reason,omitempty"`
+	Kind            string            `json:"kind"`
+	Time            string            `json:"recorded_at"`
+	Outcome         string            `json:"outcome,omitempty"`
+	Observed        bool              `json:"finish_observed"`
+	Report          *Handoff          `json:"report,omitempty"`
+	CheckReport     *CheckReport      `json:"check_report,omitempty"`
 }
 type HistoryReader func(context.Context, HistoryParams) (History, error)
 
@@ -146,6 +149,12 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 	if event.Kind != "checkpoint-set" && fields["checkpoint"] != nil {
 		return false
 	}
+	if event.Kind != "correction-add" && fields["correction_batch"] != nil || event.Kind != "correction-check" && fields["correction_check"] != nil {
+		return false
+	}
+	if event.Kind != "task-review" && fields["task_review"] != nil {
+		return false
+	}
 	if event.Kind != "session-review" && fields["review"] != nil {
 		return false
 	}
@@ -165,6 +174,15 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 	case "checkpoint-set":
 		report, err := ParseCheckpoint(fields["checkpoint"])
 		return err == nil && event.StepID == nil && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter && event.ID > report.IfEventID && (event.TaskID == nil && report.TaskID == 0 || event.TaskID != nil && *event.TaskID == report.TaskID)
+	case "correction-add":
+		batch, err := ParseCorrectionBatch(fields["correction_batch"])
+		return err == nil && event.StepID == nil && event.Revision != nil && *event.Revision == batch.Revision && event.Actor == batch.Reporter
+	case "correction-check":
+		report, err := ParseCorrectionCheck(fields["correction_check"])
+		return err == nil && event.StepID == nil && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter
+	case "task-review":
+		report, err := ParseTaskReview(fields["task_review"])
+		return err == nil && event.TaskID != nil && event.StepID == nil && event.Revision != nil && *event.Revision == report.Revision && report.Reporter == event.Actor
 	case "session-review":
 		report, err := ParseReview(fields["review"])
 		return err == nil && event.TaskID == nil && event.StepID == nil && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter

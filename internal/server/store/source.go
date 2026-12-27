@@ -25,6 +25,9 @@ FROM session_reviews WHERE session_id=?1 AND revision=?2
 UNION ALL
 SELECT event_id,json_extract(report,'$.base_commit'),json_extract(report,'$.verified_digest')
 FROM checkpoints WHERE session_id=?1 AND revision=?2
+UNION ALL
+SELECT a.event_id,json_extract(a.report,'$.source_revision'),json_extract(a.report,'$.source_digest')
+FROM review_activity a JOIN events e USING(event_id) WHERE a.session_id=?1 AND a.revision=?2 AND e.kind='correction-check' AND json_extract(a.report,'$.outcome')='passed'
 ) WHERE trim(base)<>'' AND trim(digest)<>'' ORDER BY event_id DESC`, id, revision)
 	if err != nil {
 		return nil, 0, err

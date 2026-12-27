@@ -51,4 +51,6 @@ const (
 	CodeStaleSource         = -32043
 	CodeTaskOpen            = -32050
 	CodeUnmappedCriteria    = -32051
+	CodeStaleReview         = -32060
+	CodeInvalidCorrection   = -32061
 )

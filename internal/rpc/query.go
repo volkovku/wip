@@ -48,7 +48,8 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	if method == "session.pause" || method == "session.resume" || method == "session.finish" || method == "decision.add" || method == "comment.add" || method == "task.start" || method == "task.done" || method == "task.reopen" || method == "task.block" || method == "task.unblock" {
 		actor = taskActor(fields)
 	}
-	if method == "checkpoint.set" || method == "task.handoff" || method == "task.check" || method == "session.verify" || method == "session.review" {
+	switch method {
+	case "checkpoint.set", "task.handoff", "task.check", "session.verify", "session.review", "task.review", "correction.add", "correction.check":
 		report := object(fields["report"])
 		if method == "checkpoint.set" {
 			task = queryTaskID(report)
@@ -105,9 +106,11 @@ func validDecision(revision *int64, approval *string, action string, total, comp
 		return *approval == "pending"
 	case "correct":
 		if *approval == "approved" {
-			return completed == total
+			return completed > 0
 		}
 		return *approval == "rejected"
+	case "task-review":
+		return *approval == "approved" && completed > 0
 	case "verify", "review", "session-finish", "step-finish":
 		return *approval == "approved" && completed == total
 	case "start", "resume", "continue", "blocked":

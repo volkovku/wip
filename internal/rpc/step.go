@@ -25,6 +25,10 @@ func stepResult(result json.RawMessage, err error) (json.RawMessage, *Error) {
 		return nil, &Error{CodeStepNotFound, "step not found"}
 	case errors.Is(err, ErrStepFinished):
 		return nil, &Error{CodeStepFinished, "step already finished"}
+	case errors.Is(err, ErrInvalidCorrection):
+		return nil, &Error{CodeInvalidCorrection, err.Error()}
+	case errors.Is(err, ErrStaleReview):
+		return nil, &Error{CodeStaleReview, err.Error()}
 	case errors.Is(err, ErrSessionPending):
 		return nil, &Error{CodeSessionPending, err.Error()}
 	case errors.Is(err, ErrSessionPaused):

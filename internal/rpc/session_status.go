@@ -14,16 +14,19 @@ import (
 )
 
 type SessionMethods struct {
-	SetCheckpoint  CheckpointWriter
-	ShowCheckpoint CheckpointReader
-	EditPlan       PlanEditor
-	ListPlan       PlanLister
-	FinishSession  SessionWriter
-	RecordReview   ReviewWriter
-	PauseSession   SessionWriter
-	ResumeSession  SessionWriter
-	Projects       func(context.Context) ([]ProjectSummary, error)
-	Sessions       func(context.Context, string) ([]SessionSummary, error)
+	SetCheckpoint    CheckpointWriter
+	ShowCheckpoint   CheckpointReader
+	AddCorrections   ReviewActivityWriter
+	CheckCorrection  ReviewActivityWriter
+	EditPlan         PlanEditor
+	ListPlan         PlanLister
+	FinishSession    SessionWriter
+	RecordReview     ReviewWriter
+	RecordTaskReview ReviewActivityWriter
+	PauseSession     SessionWriter
+	ResumeSession    SessionWriter
+	Projects         func(context.Context) ([]ProjectSummary, error)
+	Sessions         func(context.Context, string) ([]SessionSummary, error)
 	// Committed reports the session ID after a successful workflow write.
 	Committed       func(string)
 	History         HistoryReader
