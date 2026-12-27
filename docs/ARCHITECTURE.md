@@ -242,6 +242,8 @@ Schema 15 associates each session checkpoint with its event. The server compares
 
 Schema 16 records early reviews and corrections. A task review reply identifies the request event and its source. A correction batch identifies the review event, with one-based finding numbers local to that review. The approved plan remains intact. A focused check for a correction has its own scope. After a final correction, required session checks must pass again.
 
+The server derives the current source in event order within each plan revision. A verified checkpoint fixes it until a different verified checkpoint or successful correction check changes it. The server excludes reports for other digests before selecting the latest result per check name. A return to a previous digest starts a fresh set of checks and requires a fresh approval. Repeated checkpoints for the same pair preserve results. History retains the original events.
+
 The server checks approval, task completion, outstanding findings and passing session checks before accepting final approval. Once the source is known, the required session reports and final approval must identify the same base commit and digest. An early approval cannot satisfy the final review requirement. The server derives the [next action](WORKFLOW.md#decisions-and-evidence) from these records. Finish repeats the checks and requires an approved final review and no open steps. Outstanding work returns -32026. Recording the finish and its event is atomic.
 
 ## Command tracking

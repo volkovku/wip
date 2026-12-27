@@ -8,6 +8,94 @@ import (
 	"testing"
 )
 
+func TestVerifiedCheckpointWithOtherSuite(t *testing.T) {
+	for _, order := range []string{"before", "after"} {
+		t.Run(order, func(t *testing.T) {
+			c := newEditor(t, "# Goal\n## Checks\n- Suite\n## Task 1 One")
+			defer output(t, c.cmd("server-stop"))
+			c.run("plan-approve", "--revision", "1")
+			c.run("task-done", "1")
+			c.expectNext("verify")
+			const pass = `{"reporter":"Ada","revision":1,"name":"Suite","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:01:00Z","source_revision":"base","source_digest":"A"}`
+			if order == "before" {
+				c.run("session-verify", pass)
+				c.expectNext("review")
+			}
+			c.saveSnapshot(0, "B")
+			if order == "after" {
+				c.run("session-verify", pass)
+			}
+			history := c.run("session-history", "--json")
+			if !strings.Contains(history, `"kind":"session-verify"`) || !strings.Contains(history, `"source_digest":"A"`) {
+				t.Fatal(history)
+			}
+			c.expectNext("verify")
+			c.reject("checks", "session-review", bindSnapshot(approvalReport, "A"))
+			c.reject("checks", "session-review", bindSnapshot(approvalReport, "B"))
+			c.reject("checks", "session-finish")
+		})
+	}
+}
+
+func TestLateSuiteReportsAcrossRestart(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Checks\n- Suite\n## Task 1 One")
+	defer output(t, c.cmd("server-stop"))
+	c.run("plan-approve", "--revision", "1")
+	c.run("task-done", "1")
+	first := c.saveSnapshot(0, "A")
+	check := func(actor, outcome, digest string) {
+		t.Helper()
+		c.run("session-verify", fmt.Sprintf(`{"reporter":%q,"revision":1,"name":"Suite","outcome":%q,"started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:01:00Z","source_revision":"base","source_digest":%q}`, actor, outcome, digest))
+	}
+	check("Ada", "passed", "A")
+	c.run("session-review", bindSnapshot(approvalReport, "A"))
+	second := c.saveSnapshot(first, "B")
+	check("Ben", "failed", "B")
+	check("Ada", "passed", "A")
+	c.expectNext("verify")
+	if got := c.run("session-status", "--json"); !strings.Contains(got, `"outcome":"failed","reporter":"Ben"`) {
+		t.Fatal(got)
+	}
+	check("Ben", "passed", "B")
+	check("Ada", "failed", "A")
+	c.expectNext("review")
+	c.reject("source", "session-review", bindSnapshot(approvalReport, "A"))
+	c.run("session-review", bindSnapshot(approvalReport, "B"))
+	third := c.saveSnapshot(second, "B")
+	check("Ada", "invalidated", "A")
+	output(t, c.cmd("server-stop"))
+	url := strings.TrimSuffix(strings.TrimSpace(output(t, c.cmd("server-start"))), "/rpc") + "/dashboard/session/" + c.id
+	c.expectNext("session-finish")
+	if got := c.run("session-status", "--json"); !strings.Contains(got, `"stage":"session-finish"`) || !strings.Contains(got, `"outcome":"passed","reporter":"Ben"`) || strings.Contains(got, `"reporter":"Ada"`) {
+		t.Fatal(got)
+	}
+	if got := c.run("checkpoint-show", "--json"); !strings.Contains(got, `"verified_digest":"B"`) || !strings.Contains(got, `"source_digest":"B"`) || strings.Contains(got, `"review_superseded":true`) {
+		t.Fatal(got)
+	}
+	if got := dashboardPage(t, url+"?view=commands", 200, "Run session-finish", "Suite · passed · Ben", "Verified digest · B", "Source digest · B"); strings.Contains(got, "Superseded review") || strings.Contains(got, "Suite · invalidated · Ada") {
+		t.Fatal(got)
+	}
+	check("Ben", "invalidated", "B")
+	check("Ada", "passed", "A")
+	c.expectNext("verify")
+	if got := c.run("session-status", "--json"); !strings.Contains(got, `"outcome":"invalidated","reporter":"Ben"`) {
+		t.Fatal(got)
+	}
+	check("Ben", "passed", "B")
+	c.expectNext("session-finish")
+	c.saveSnapshot(third, "A")
+	c.expectNext("verify")
+	if got := c.run("session-status", "--json"); !strings.Contains(got, `"latest_reports":[]`) {
+		t.Fatal(got)
+	}
+	c.reject("checks", "session-review", bindSnapshot(approvalReport, "A"))
+	check("Ada", "passed", "A")
+	c.expectNext("review")
+	c.reject("Review", "session-finish")
+	c.run("session-review", bindSnapshot(approvalReport, "A"))
+	c.run("session-finish")
+}
+
 func TestFinalReviewSource(t *testing.T) {
 	cmd, _ := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
@@ -19,7 +107,8 @@ func TestFinalReviewSource(t *testing.T) {
 	run("plan-import", path, "--session-id", id)
 	run("plan-approve", "--session-id", id, "--revision", "1")
 	run("task-done", "1", "--session-id", id)
-	run("checkpoint-set", `{"reporter":"Ada","revision":1,"if_event_id":0,"base_commit":"base","initial_snapshot":"/missing/start","verified_snapshot":"/missing/A","verified_digest":"A","check_refs":[],"environment":{},"next_action":"Run tests"}`, "--session-id", id)
+	c := editorCLI{t, cmd, id}
+	first := c.saveSnapshot(0, "A")
 	check := func(name, outcome, digest string) string {
 		return fmt.Sprintf(`{"reporter":"Ada","revision":1,"name":%q,"outcome":%q,"started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:01:00Z","source_revision":"base","source_digest":%q}`, name, outcome, digest)
 	}
@@ -42,6 +131,7 @@ func TestFinalReviewSource(t *testing.T) {
 	stage("session-finish")
 	run("session-verify", check("Suite", "invalidated", "A"), "--session-id", id)
 	stage("verify")
+	second := c.saveSnapshot(first, "B")
 	run("session-verify", check("Suite", "passed", "B"), "--session-id", id)
 	stage("verify")
 	run("session-verify", check("Build", "passed", "B"), "--session-id", id)
@@ -59,9 +149,11 @@ func TestFinalReviewSource(t *testing.T) {
 	stage("review")
 	run("session-review", review("B"), "--session-id", id)
 	stage("session-finish")
+	third := c.saveSnapshot(second, "A")
 	run("session-verify", check("Suite", "passed", "A"), "--session-id", id)
 	run("session-verify", check("Build", "passed", "A"), "--session-id", id)
 	stage("review")
+	c.saveSnapshot(third, "B")
 	run("session-verify", check("Suite", "passed", "B"), "--session-id", id)
 	run("session-verify", check("Build", "passed", "B"), "--session-id", id)
 	stage("review")
