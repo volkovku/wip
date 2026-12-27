@@ -111,7 +111,7 @@ func legacy(parts []heading) (Definition, error) {
 		case "constraints", "shared constraints", "requirements", "shared requirements":
 			if strings.TrimSpace(part.body) != "" && validBody(part.body, false) && !strings.Contains(part.body, "\n### ") {
 				requirements++
-				def.Shared = append(def.Shared, Section{fmt.Sprintf("Requirement %d", requirements), part.body})
+				def.Shared = append(def.Shared, Section{Title: fmt.Sprintf("Requirement %d", requirements), Body: part.body})
 				continue
 			}
 		case "checks", "required checks", "session checks":
@@ -138,7 +138,7 @@ func legacy(parts []heading) (Definition, error) {
 				}
 				criteria++
 				task := &def.Tasks[id-1]
-				task.Sections = append(task.Sections, Section{fmt.Sprintf("Criterion %d", criteria), strings.TrimSpace(body)})
+				task.Sections = append(task.Sections, Section{Title: fmt.Sprintf("Criterion %d", criteria), Body: strings.TrimSpace(body)})
 			}
 			continue
 		}
@@ -154,7 +154,7 @@ func legacy(parts []heading) (Definition, error) {
 		def.Context = fencedText(context.String())
 	}
 	if len(sharedChecks) > 0 {
-		def.Shared = append(def.Shared, Section{"Checks", "- " + strings.Join(sharedChecks, "\n- ")})
+		def.Shared = append(def.Shared, Section{Title: "Checks", Body: "- " + strings.Join(sharedChecks, "\n- ")})
 	}
 	def.Unmapped = strings.Join(unmapped, "\n")
 	return def, nil
@@ -185,7 +185,7 @@ func mapDetails(task *Task, parent ast.Node, body string, start, end int, criter
 				checks = append(checks, value)
 			} else {
 				(*criteria)++
-				task.Sections = append(task.Sections, Section{fmt.Sprintf("Criterion %d", *criteria), value})
+				task.Sections = append(task.Sections, Section{Title: fmt.Sprintf("Criterion %d", *criteria), Body: value})
 			}
 			offset := strings.LastIndexByte(body[:line.Start], '\n') + 1
 			details.WriteString(body[start:offset])
@@ -201,6 +201,6 @@ func mapDetails(task *Task, parent ast.Node, body string, start, end int, criter
 		task.Details = fencedText(task.Details)
 	}
 	if len(checks) > 0 {
-		task.Sections = append(task.Sections, Section{"Checks", "- " + strings.Join(checks, "\n- ")})
+		task.Sections = append(task.Sections, Section{Title: "Checks", Body: "- " + strings.Join(checks, "\n- ")})
 	}
 }

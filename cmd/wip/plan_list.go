@@ -26,6 +26,12 @@ func writeList(ctx context.Context, op cli.Operation) error {
 		}
 		return writePlan(op.JSON, result, text.String())
 	}
+	if result.Examples != nil {
+		for _, example := range *result.Examples {
+			fmt.Fprintf(&text, "#%d %s\n", example.ID, bodyText(example.Text))
+		}
+		return writePlan(op.JSON, result, text.String())
+	}
 	if result.Criteria != nil {
 		for _, rule := range *result.Criteria {
 			fmt.Fprintf(&text, "#%d %s\n", rule.ID, cli.TerminalText(rule.Text))

@@ -118,6 +118,10 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `criterion-edit` | `criterion.edit` | `session_id`, `criterion_id`, `text` |
 | `criterion-delete` | `criterion.delete` | `session_id`, `criterion_id` |
 | `criterion-list` | `criterion.list` | `session_id`, `task_id` |
+| `example-add` | `example.add` | `session_id`, `task_id`, `text` |
+| `example-edit` | `example.edit` | `session_id`, `example_id`, `text` |
+| `example-delete` | `example.delete` | `session_id`, `example_id` |
+| `example-list` | `example.list` | `session_id`, `task_id` |
 
 For example, the CLI sends this request for a new session.
 
@@ -188,7 +192,7 @@ In one transaction, store the project association, new session UUID, issue, bran
 
 The `session.status` result contains `session_id`, `project_id`, `goal`, `state`, `branch`, `working_tree`, `started_at`, `last_activity_at`, nullable `finished_at`, the complete typed `issue` and a `workflow` summary. The server derives state from the finish time and pause record and reports UTC timestamps in RFC 3339. Equivalent UUID spellings select the same canonical ID.
 
-The [discovery commands](WORKFLOW.md#finding-a-session) query collections without selecting a session. Every command targeting an existing session requires `--session-id`. Resolve task, requirement, criterion and step IDs inside that session. Reject missing, malformed and unknown selectors even when only one session exists.
+The [discovery commands](WORKFLOW.md#finding-a-session) query collections without selecting a session. Every command targeting an existing session requires `--session-id`. Resolve task, requirement, criterion, example and step IDs inside that session. Reject missing, malformed and unknown selectors even when only one session exists.
 
 ## Plan revisions
 
@@ -211,6 +215,8 @@ Each [individual edit](WORKFLOW.md#task-editing-and-dependencies) creates a pend
 An invalid position returns -32030. Dependency errors use -32031 for invalid endpoints, -32032 for a duplicate, -32033 for a cycle, -32034 for deleting a linked task and -32035 for a missing edge. Missing requirements and criteria return -32036 and -32037 respectively.
 
 [Required check edits](WORKFLOW.md#required-checks) write a pending revision and a `check-added`, `check-edited` or `check-deleted` event in the same transaction. A duplicate check returns -32038. A missing check returns -32039. The editor parses the resulting Markdown to verify the check names and their order. A session check affects the detail size of every task. A task check definition affects only that task. The read-only `check.list` returns the normalized names from the latest visible proposal.
+
+The revision stores each task’s ordered examples in its Examples section. A legacy section body represents one example. The editor reserves example IDs across all saved revisions, including discarded drafts. The latest plan supplies the list and the active plan supplies task details. The server records `example-added`, `example-edited` and `example-deleted` with the task and revision in the same transaction. An unknown example ID returns -32044.
 
 Imports, decisions and views include canonical `session_id`, unchanged `project_id`, numeric `revision` and `approval`. Imports return `pending`. Decisions and views report the selected revision's state. Export adds `markdown` and preview adds `html`. Both render the same stored definition. The template escapes supplied text and embeds styling. Before committing an import or decision the server checks both encoded views with a CLI UUID, envelope and newline against the 8 MiB limit.
 

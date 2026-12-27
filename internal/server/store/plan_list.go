@@ -39,6 +39,13 @@ func ListPlan(db *sql.DB) rpc.PlanLister {
 			}
 			return rpc.PlanList{PlanRevision: view.PlanRevision, Scope: scope, TaskID: p.TaskID, Checks: &names}, nil
 		}
+		if method == "example.list" {
+			if err := restoreExamples(ctx, tx, p.SessionID, def); err != nil {
+				return rpc.PlanList{}, err
+			}
+			entries := listExamples(def, p.TaskID)
+			return rpc.PlanList{PlanRevision: view.PlanRevision, TaskID: p.TaskID, Examples: &entries}, nil
+		}
 		if method == "criterion.list" || method == "requirement.list" {
 			if method == "criterion.list" {
 				rules := listRules(def, p.TaskID, "Criterion")

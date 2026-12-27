@@ -58,6 +58,10 @@ func TestReleaseWorkflow(t *testing.T) {
 	call("requirement-edit", "1", "Keep the occurrence")
 	call("requirement-list", "--task-id", "1")
 	call("requirement-delete", "1")
+	call("example-add", "1", "Wide")
+	call("example-edit", "1", "Narrow")
+	call("example-list", "1")
+	call("example-delete", "1")
 	call("criterion-add", "1", "Visible")
 	call("criterion-edit", "1", "Highlighted")
 	call("criterion-list", "1")
@@ -69,9 +73,9 @@ func TestReleaseWorkflow(t *testing.T) {
 	call("dependency-remove", "1", "--requires", "2")
 	call("task-delete", "2")
 	call("plan-preview")
-	call("plan-approve", "--revision", "17")
+	call("plan-approve", "--revision", "20")
 	call("plan-draft")
-	call("plan-discard", "--revision", "18")
+	call("plan-discard", "--revision", "21")
 	call("task-list")
 	call("task-show", "1")
 	call("task-start", "1")
@@ -110,10 +114,10 @@ func TestReleaseWorkflow(t *testing.T) {
 		c.Stdin = strings.NewReader(payload)
 		output(t, c)
 	}
-	call("checkpoint-set", `{"reporter":"Ada","revision":17,"if_event_id":0,"base_commit":"base","initial_snapshot":"/missing/start","check_refs":[],"environment":{},"next_action":"Run checks"}`)
+	call("checkpoint-set", `{"reporter":"Ada","revision":20,"if_event_id":0,"base_commit":"base","initial_snapshot":"/missing/start","check_refs":[],"environment":{},"next_action":"Run checks"}`)
 	call("checkpoint-show")
 	reports(`{"reporter":"Ada","done":["fixture"],"remaining":[],"decisions":[],"uncertainties":[]}`, "task-handoff", "1")
-	const check = `{"reporter":"Ada","revision":17,"name":"Build","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:01:00Z","evidence":["/absent/log"]}`
+	const check = `{"reporter":"Ada","revision":20,"name":"Build","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:01:00Z","evidence":["/absent/log"]}`
 	reports(check, "task-check", "1")
 	call("task-done", "1")
 	call("task-reopen", "1", "--reason", "Repeat the resize")
@@ -126,20 +130,20 @@ func TestReleaseWorkflow(t *testing.T) {
 		}
 		return result.EventID
 	}
-	request := event("task-review", "1", strings.Replace(earlyRequest, `"revision":1`, `"revision":17`, 1))
+	request := event("task-review", "1", strings.Replace(earlyRequest, `"revision":1`, `"revision":20`, 1))
 	reply := reviewReply(request, "A", "changes_requested", `["Missing first case","Missing second case"]`)
-	decision := event("task-review", "1", strings.Replace(reply, `"revision":1`, `"revision":17`, 1))
-	call("correction-add", strings.Replace(reviewBatch(decision), `"revision":1`, `"revision":17`, 1))
+	decision := event("task-review", "1", strings.Replace(reply, `"revision":1`, `"revision":20`, 1))
+	call("correction-add", strings.Replace(reviewBatch(decision), `"revision":1`, `"revision":20`, 1))
 	for _, item := range []struct {
 		finding int
 		name    string
 	}{{2, "second"}, {1, "first"}} {
-		call("correction-check", strings.Replace(correctionPass(decision, item.finding, item.name), `"revision":1`, `"revision":17`, 1))
+		call("correction-check", strings.Replace(correctionPass(decision, item.finding, item.name), `"revision":1`, `"revision":20`, 1))
 	}
-	request = event("task-review", "1", `{"reporter":"Ada","revision":17,"source_revision":"base","source_digest":"B","risk":"Check <resize> selection"}`)
-	call("task-review", "1", strings.Replace(reviewReply(request, "B", "approved", "[]"), `"revision":1`, `"revision":17`, 1))
+	request = event("task-review", "1", `{"reporter":"Ada","revision":20,"source_revision":"base","source_digest":"B","risk":"Check <resize> selection"}`)
+	call("task-review", "1", strings.Replace(reviewReply(request, "B", "approved", "[]"), `"revision":1`, `"revision":20`, 1))
 	reports(bindSnapshot(check, "B"), "session-verify")
-	reports(`{"reporter":"Bo","revision":17,"decision":"approved","findings":[],"source_revision":"base","source_digest":"B"}`, "session-review")
+	reports(`{"reporter":"Bo","revision":20,"decision":"approved","findings":[],"source_revision":"base","source_digest":"B"}`, "session-review")
 	call("session-finish")
 	if got := call("session-next", "--json"); !strings.Contains(got, `"action":"finished"`) {
 		t.Fatal(got)

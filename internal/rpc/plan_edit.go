@@ -15,6 +15,7 @@ type PlanEdit struct {
 	Description   *string `json:"description,omitempty"`
 	NewName       *string `json:"new_name,omitempty"`
 	Name          *string `json:"name,omitempty"`
+	ExampleID     int64   `json:"example_id,omitempty"`
 	CriterionID   int64   `json:"criterion_id,omitempty"`
 	RequirementID int64   `json:"requirement_id,omitempty"`
 	Text          *string `json:"text,omitempty"`
@@ -27,6 +28,7 @@ type PlanEdit struct {
 }
 
 type EditResult struct {
+	ExampleID     int64 `json:"example_id,omitempty"`
 	CriterionID   int64 `json:"criterion_id,omitempty"`
 	RequirementID int64 `json:"requirement_id,omitempty"`
 	Requires      int64 `json:"requires,omitempty"`
@@ -65,7 +67,7 @@ func (p PlanEdit) Validate(method string) error {
 	if p.Goal != nil || p.Description != nil {
 		return errors.New("unexpected goal or description")
 	}
-	if p.TaskID < 0 || p.Position < 0 || p.Requires < 0 || p.RequirementID < 0 || p.CriterionID < 0 {
+	if p.TaskID < 0 || p.Position < 0 || p.Requires < 0 || p.RequirementID < 0 || p.CriterionID < 0 || p.ExampleID < 0 {
 		return errors.New("IDs and positions must be positive")
 	}
 	if strings.HasPrefix(method, "check.") {
@@ -92,7 +94,7 @@ func (p PlanEdit) Validate(method string) error {
 	if p.Name != nil || p.NewName != nil {
 		return errors.New("unexpected check name")
 	}
-	if p.Text != nil || p.RequirementID != 0 || p.CriterionID != 0 || method == "criterion.list" || method == "requirement.list" {
+	if p.Text != nil || p.RequirementID != 0 || p.CriterionID != 0 || p.ExampleID != 0 || method == "example.list" || method == "criterion.list" || method == "requirement.list" {
 		if p.Position != 0 || p.Requires != 0 || p.Summary != nil || p.Details != nil {
 			return errors.New("unexpected rule fields")
 		}
@@ -102,12 +104,16 @@ func (p PlanEdit) Validate(method string) error {
 			}
 		}
 		switch method {
+		case "example.add", "example.list", "example.edit", "example.delete":
+			if p.CriterionID == 0 && p.RequirementID == 0 && (p.TaskID > 0 || method == "example.edit" || method == "example.delete") {
+				return validateRule(method, p.TaskID, p.ExampleID, p.Text)
+			}
 		case "criterion.add", "criterion.edit", "criterion.delete", "criterion.list":
-			if p.RequirementID == 0 && (p.TaskID > 0 || method == "criterion.edit" || method == "criterion.delete") {
+			if p.ExampleID == 0 && p.RequirementID == 0 && (p.TaskID > 0 || method == "criterion.edit" || method == "criterion.delete") {
 				return validateRule(method, p.TaskID, p.CriterionID, p.Text)
 			}
 		case "requirement.add", "requirement.edit", "requirement.delete", "requirement.list":
-			if p.CriterionID == 0 {
+			if p.CriterionID == 0 && p.ExampleID == 0 {
 				return validateRule(method, p.TaskID, p.RequirementID, p.Text)
 			}
 		}
@@ -179,6 +185,10 @@ func planEdit(ctx context.Context, method string, fields map[string]json.RawMess
 	var params PlanEdit
 	for key, raw := range fields {
 		switch key {
+		case "example_id":
+			if jsonv2.Unmarshal(raw, &params.ExampleID) != nil || params.ExampleID <= 0 {
+				return nil, invalid
+			}
 		case "criterion_id":
 			if jsonv2.Unmarshal(raw, &params.CriterionID) != nil || params.CriterionID <= 0 {
 				return nil, invalid
@@ -253,6 +263,8 @@ func planEdit(ctx context.Context, method string, fields map[string]json.RawMess
 		return nil, &Error{CodeDuplicateDependency, err.Error()}
 	case ErrDependencyCycle:
 		return nil, &Error{CodeDependencyCycle, err.Error()}
+	case ErrExampleNotFound:
+		return nil, &Error{CodeExampleNotFound, err.Error()}
 	case ErrCriterionNotFound:
 		return nil, &Error{CodeCriterionNotFound, err.Error()}
 	case ErrRequirementNotFound:
@@ -304,7 +316,13 @@ func validateRule(method string, task, id int64, text *string) error {
 
 func (r EditResult) matches(method string, p PlanEdit) bool {
 	if method == "plan.edit" {
-		return r.TaskID == 0 && r.CriterionID == 0 && r.RequirementID == 0 && r.Requires == 0
+		return r.ExampleID == 0 && r.TaskID == 0 && r.CriterionID == 0 && r.RequirementID == 0 && r.Requires == 0
+	}
+	if strings.HasPrefix(method, "example.") {
+		return r.ExampleID > 0 && (p.ExampleID == 0 || p.ExampleID == r.ExampleID) && r.Requires == 0 && r.CriterionID == 0 && r.RequirementID == 0 && r.TaskID > 0 && (p.TaskID == 0 || p.TaskID == r.TaskID)
+	}
+	if r.ExampleID != 0 {
+		return false
 	}
 	if strings.HasPrefix(method, "criterion.") {
 		return r.CriterionID > 0 && (p.CriterionID == 0 || r.CriterionID == p.CriterionID) && r.Requires == 0 && r.RequirementID == 0 && r.TaskID > 0 && (p.TaskID == 0 || r.TaskID == p.TaskID)
@@ -322,3 +340,4 @@ func (r EditResult) matches(method string, p PlanEdit) bool {
 }
 
 var ErrCriterionNotFound = errors.New("criterion not found")
+var ErrExampleNotFound = errors.New("example not found")

@@ -84,6 +84,14 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = criterionDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "criterion.list":
 		reply.Result, reply.Error = criterionList(ctx, params, sessions.ListPlan)
+	case "example.add":
+		reply.Result, reply.Error = exampleAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "example.list":
+		reply.Result, reply.Error = exampleList(ctx, params, sessions.ListPlan)
+	case "example.edit":
+		reply.Result, reply.Error = exampleEdit(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "example.delete":
+		reply.Result, reply.Error = exampleDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "task.add":
 		reply.Result, reply.Error = taskAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "project.list":

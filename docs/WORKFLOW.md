@@ -8,7 +8,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 Use `wip --help` for the command list and `wip <command> --help` for flags. The [installation guide](INSTALL.md) includes a complete example. Use the [discovery commands](#finding-a-session) to find a UUID, then pass it as `--session-id` to every [session command](#session-commands). Only `session-start` creates a session. It requires `--project-id`, `--issue`, `--branch` and `--working-tree`.
 
-All 63 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
+All 67 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
 
 ## Command names
 
@@ -142,6 +142,60 @@ All four queries return the canonical `session_id` and unchanged `project_id`. W
 
 Pause, block, dependency and handoff records influence these reads.
 
+### Build and validate a plan without a file
+
+Run `wip server-start`, then use these commands from an empty directory. The working tree can be absent. The example creates two tasks and uses the revision returned by validation for the preview and approval.
+
+```sh
+session_id=$(wip session-start --project-id reader --issue "Improve navigation" \
+  --branch demo --working-tree "$PWD/missing")
+run_plan_command() { wip "$@" --session-id "$session_id"; }
+
+run_plan_command plan-edit --goal "Preserve selection" --description "Resize only"
+run_plan_command task-add --summary "Prepare fixture"
+run_plan_command task-add --summary "Resize dialog"
+run_plan_command dependency-add 2 --requires 1
+run_plan_command requirement-add "Keep links distinct"
+run_plan_command requirement-add "Use the second link" --task-id 2
+run_plan_command criterion-add 2 "Second link stays selected"
+run_plan_command example-add 2 '│  First   Second │
+│  Enter to open  │'
+run_plan_command example-add 2 '│ First  │
+│ Second │'
+run_plan_command check-add Focused --task-id 2
+run_plan_command check-add Suite
+
+run_plan_command plan-validate
+```
+
+The result shows revision 11 as pending. Task 2 requires task 1, criterion 1 and the focused check. The session requires the suite. Review the goal, constraints and examples in the preview. Record approval only after the owner accepts that revision.
+
+```sh
+revision=11
+run_plan_command plan-preview --revision "$revision"
+run_plan_command plan-approve --revision "$revision"
+run_plan_command task-start 1
+run_plan_command task-done 1
+run_plan_command task-start 2
+```
+
+Task 2 needs separate passing reports for the criterion and the named check. The following sample reports use illustrative times and source IDs. Substitute the results of your own checks.
+
+```sh
+run_plan_command task-done 2  # Rejected until criterion 1 has a passing report.
+run_plan_command task-check 2 '{"reporter":"Ada","revision":11,"criterion_id":1,"name":"Selection","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:01:00Z","source_revision":"base","source_digest":"A"}'
+run_plan_command task-done 2  # Rejected until Focused passes.
+run_plan_command task-check 2 '{"reporter":"Ada","revision":11,"name":"Focused","outcome":"passed","started_at":"2026-12-27T09:01:00Z","finished_at":"2026-12-27T09:02:00Z","source_revision":"base","source_digest":"A"}'
+run_plan_command task-done 2
+run_plan_command session-finish  # Rejected while Suite is missing.
+run_plan_command session-verify '{"reporter":"Ada","revision":11,"name":"Suite","outcome":"passed","started_at":"2026-12-27T09:02:00Z","finished_at":"2026-12-27T09:03:00Z","source_revision":"base","source_digest":"A"}'
+run_plan_command session-review '{"reporter":"Lin","revision":11,"decision":"approved","findings":[],"source_revision":"base","source_digest":"A"}'
+run_plan_command session-finish
+run_plan_command session-next
+```
+
+The last command reports a finished session.
+
 ## Session commands
 
 Every command below requires `--session-id <session_id>`. The CLI passes this value as `params.session_id` on every call. Task numbers are local to that session. Examples use task 3. Use `--json` for machine-readable output with both `project_id` and `session_id`. Reject missing or unknown session IDs even if only one session is open.
@@ -244,7 +298,7 @@ The second link stays highlighted while visible.
 ## Task 5 Review the result
 ```
 
-Use one `#` goal and at least one `## Task <id> <summary>`. A goal or task can have a body. Before the tasks, use `## Requirement <id>` and at most one `## Checks` list. Within a task, use `### Requirement <id>`, `### Criterion <id>`, at most one `### Examples` section and one `### Checks` list. Named sections need content. Fenced examples preserve headings and checkboxes as text. IDs are positive decimal integers through 9223372036854775807. Task, requirement and criterion IDs are separate. Shared and local requirements share one ID space.
+Use one `#` goal and at least one `## Task <id> <summary>`. A goal or task can have a body. Before the tasks, use `## Requirement <id>` and at most one `## Checks` list. Within a task, use `### Requirement <id>`, `### Criterion <id>`, at most one `### Examples` section and one `### Checks` list. Named sections need content. Fenced examples preserve headings and checkboxes as text. IDs are positive decimal integers through 9223372036854775807. Task, requirement, criterion and example IDs are separate. Shared and local requirements share one ID space.
 
 Each import creates a revision starting at 1, even when the file is unchanged. Edit an export and import it to reorder tasks or change their definitions. Keep IDs to preserve state and step references. New tasks start open. Removing a task reserves its ID when the change takes effect. Finish its open steps first. Earlier revisions remain readable after restart and session completion. Imports require an open session. Metadata in the file cannot choose a revision, grant approval or change a task's state.
 
@@ -271,7 +325,7 @@ wip plan-reject --session-id "$session_id" --revision 3 --reason "Specify the po
 wip plan-discard --session-id "$session_id" --revision 3
 ```
 
-Edits, imports and rule or dependency lists use the latest proposal. Preview and export show the proposal and its approved base. JSON adds `active_revision` to draft results. The dashboard, `session-status` and `session-next` show both the approved plan and a pending or rejected draft. JSON reports `draft` with its revision, approval and optional rejection reason. Task details, progress, claims, checks, reviews and checkpoints use the approved revision while you revise the draft.
+Edits, imports and rule, example or dependency lists use the latest proposal. Preview and export show the proposal and its approved base. JSON adds `active_revision` to draft results. The dashboard, `session-status` and `session-next` show both the approved plan and a pending or rejected draft. JSON reports `draft` with its revision, approval and optional rejection reason. Task details, progress, claims, checks, reviews and checkpoints use the approved revision while you revise the draft.
 
 Approve the exact draft to activate it against current progress. The server checks removals again, including steps opened during drafting. An approval or discard of a superseded draft fails. A rejected draft can be revised, approved or discarded. Discard restores the approved plan as the default view and retains earlier revisions and decisions in history. New revision numbers always increase.
 
@@ -351,7 +405,43 @@ Requirement and criterion IDs are stable within the session. New IDs exceed prev
 
 Each successful edit creates one pending revision and one history event. The previous revision and its reports remain available. Review the new plan with `plan-preview` or `plan-export` and approve it before implementing the proposed changes. The editor accepts up to 1 MiB per text field and rejects changes that would alter the structure of the exported Markdown or exceed the 8 MiB limit for previews or exports. The server checks affected task details before the changes take effect.
 
-Creation prints the new ID. Other edits print the revision and `pending`. With `--json`, edits and lists return `session_id`, `project_id`, `revision` and `approval`. Edits include the affected `task_id`, `requirement_id` or `criterion_id` and the prerequisite ID as `requires` for dependency changes. RPC parameters use the same names as the CLI flags with underscores in place of hyphens. Positional IDs use the corresponding ID field and positional text uses `text`.
+Creation prints the new ID. Other edits print the revision and `pending`. With `--json`, edits and lists return `session_id`, `project_id`, `revision` and `approval`. Edits include the affected `task_id`, `requirement_id`, `criterion_id` or `example_id` and the prerequisite ID as `requires` for dependency changes. RPC parameters use the same names as the CLI flags with underscores in place of hyphens. Positional IDs use the corresponding ID field and positional text uses `text`.
+
+### Task examples
+
+| CLI command | JSON-RPC method | Result |
+| --- | --- | --- |
+| `example-add 3 <text>` | `example.add` | Append a layout or other example to task 3 and return its ID |
+| `example-edit <id> <text>` | `example.edit` | Replace one example in place |
+| `example-delete <id>` | `example.delete` | Remove one example and clear the section when empty |
+| `example-list 3` | `example.list` | List task 3's examples in insertion order |
+
+Pass the entire layout as one argument. This shell example uses two widths and replaces only the narrow layout.
+
+```sh
+wip example-add 3 '  ┌────────────────────┐
+  │ > Alpha  Beta      │
+  │ Enter Save  q Quit │
+  └────────────────────┘' --session-id "$session_id"
+narrow=$(wip example-add 3 '  ┌───────────┐
+  │ > Alpha   │
+  │ Enter Save│
+  │ q    Quit │
+  └───────────┘' --session-id "$session_id")
+wip example-edit "$narrow" '  ┌───────────┐
+  │ > Beta    │
+  │ Enter Save│
+  │ q    Quit │
+  └───────────┘' --session-id "$session_id"
+wip example-list 3 --session-id "$session_id" --json
+wip plan-preview --session-id "$session_id" > draft.html
+```
+
+The `examples` array contains `id` and `text`. IDs belong to the session and survive edits and task moves. Deleted or discarded IDs stay reserved. The list shows the latest proposal. `task-show` shows the active examples as one string joined by blank lines, or null when empty. Approve an example edit like any other plan change. Examples create no checks or criteria. A change to examples alone leaves completed tasks closed.
+
+Use nonblank UTF-8 text up to 1 MiB per example. The editor preserves spaces and line breaks and normalizes CRLF to LF. Preview and dashboard use monospaced text with horizontal scrolling. Headings, checkboxes, markup and URLs inside examples stay literal.
+
+A free-form `### Examples` section imports as one entry. Edited examples export under a single heading, each in a tilde fence tagged `wip-example`. The exporter chooses a fence longer than any run of tildes in the text, with at least three tildes. When editing the file, keep each opening and closing fence on its own line. Import preserves the IDs of unchanged examples on the same task.
 
 ### Required checks
 

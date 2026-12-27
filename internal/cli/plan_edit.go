@@ -53,10 +53,15 @@ func registerEditor(command func(string, string, string, *Operation) *cobra.Comm
 			if strings.HasPrefix(usage, "<task_id>") || strings.HasPrefix(usage, "<id>") {
 				id, err := positiveID(args[0])
 				if err != nil {
+					if strings.HasPrefix(name, "example-") && strings.HasPrefix(usage, "<id>") {
+						return fmt.Errorf("example ID must be a positive decimal integer")
+					}
 					return fmt.Errorf("task ID must be a positive decimal integer")
 				}
 				if strings.HasPrefix(usage, "<id>") {
-					if strings.HasPrefix(name, "criterion-") {
+					if strings.HasPrefix(name, "example-") {
+						p.ExampleID = id
+					} else if strings.HasPrefix(name, "criterion-") {
 						p.CriterionID = id
 					} else {
 						p.RequirementID = id
@@ -110,6 +115,10 @@ func registerEditor(command func(string, string, string, *Operation) *cobra.Comm
 	}
 	register("criterion-add", "Add a task criterion", "<task_id> <text>")
 	register("criterion-list", "List task criteria", "<task_id>")
+	register("example-add", "Add a task example", "<task_id> <text>")
+	register("example-list", "List task examples", "<task_id>")
+	register("example-edit", "Replace a task example", "<id> <text>")
+	register("example-delete", "Delete a task example", "<id>")
 	register("criterion-edit", "Replace a criterion", "<id> <text>")
 	register("criterion-delete", "Delete a criterion", "<id>")
 	register("requirement-add", "Add a requirement", "<text>").Flags().String("task-id", "", "Restrict to a task")

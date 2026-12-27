@@ -13,6 +13,9 @@ func writeEdit(ctx context.Context, op cli.Operation) error {
 	if err != nil {
 		return planError(err)
 	}
+	if op.Method == "example.add" {
+		return writePlan(op.JSON, result, fmt.Sprintln(result.ExampleID))
+	}
 	if op.Method == "criterion.add" {
 		return writePlan(op.JSON, result, fmt.Sprintln(result.CriterionID))
 	}

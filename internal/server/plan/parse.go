@@ -27,6 +27,8 @@ type Task struct {
 	Sections         []Section
 }
 type Section struct {
+	Examples    []rpc.Rule `json:",omitempty"`
+	Freeform    bool       `json:",omitempty"`
 	Title, Body string
 }
 
@@ -193,7 +195,7 @@ func Parse(markdown string) (Definition, error) {
 			continue
 		}
 		local := len(plan.Tasks) > 0
-		if part.level != 2 && !local || part.level != 3 && local || strings.TrimSpace(part.body) == "" || !validBody(part.body, kind == "Checks") {
+		if part.level != 2 && !local || part.level != 3 && local || strings.TrimSpace(part.body) == "" || kind != "Examples" && !validBody(part.body, kind == "Checks") {
 			return Definition{}, sectionIssue(plan.Tasks, kind, rpc.ErrInvalidPlan)
 		}
 		section := Section{Title: kind, Body: part.body}
@@ -244,6 +246,13 @@ func Parse(markdown string) (Definition, error) {
 				return Definition{}, sectionIssue(plan.Tasks, kind, rpc.ErrInvalidPlan)
 			}
 			seen[kind] = true
+			if kind == "Examples" {
+				var err error
+				section, err = parseExamples(part.body)
+				if err != nil {
+					return Definition{}, sectionIssue(plan.Tasks, kind, err)
+				}
+			}
 		default:
 			return Definition{}, sectionIssue(plan.Tasks, kind, rpc.ErrInvalidPlan)
 		}

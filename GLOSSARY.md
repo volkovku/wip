@@ -19,7 +19,7 @@ _Avoid using a branch name or worktree path as a synonym for project ID._
 
 ## Plans and tasks
 
-**Plan** — The goal, its optional description, requirements, ordered tasks, examples, acceptance criteria, and required checks for a session. A **plan revision** is one saved version. Importing Markdown or changing the goal, description, task definitions, order, dependencies, requirements, criteria, or required checks creates a new revision.
+**Plan** — The goal, its optional description, requirements, ordered tasks, examples, acceptance criteria, and required checks for a session. A **plan revision** is one saved version. Importing Markdown or changing the goal, description, task definitions, order, dependencies, requirements, examples, criteria, or required checks creates a new revision.
 
 **Plan preview** — The full plan for a selected revision, including its approval state. A **plan export** renders the same revision as Markdown. Editing an exported file affects the stored plan only when someone imports it. See [plan revisions](docs/WORKFLOW.md#plan-revisions).
 
@@ -31,6 +31,8 @@ _Avoid using a branch name or worktree path as a synonym for project ID._
 _Avoid using “task number” to mean the task's position in the plan._
 
 **Requirement** — A constraint that applies to the whole plan or to one task. `task-show` includes the shared requirements and those specific to the selected task.
+
+**Example** — An ordered piece of literal text on a task, such as a terminal layout. Use its session-local ID to edit or delete it independently. See [task examples](docs/WORKFLOW.md#task-examples).
 
 **Acceptance criterion** — An observable condition for completing a task. Each criterion needs a separate passing `task-check` report linked by `criterion_id` in the current revision. In the [link selection example](docs/WORKFLOW.md#agent-workflow), the second of two links with the same target must stay selected after a resize if it remains visible.
 
