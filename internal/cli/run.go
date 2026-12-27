@@ -427,18 +427,28 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 			return validateSessionID(op.SessionID)
 		}
 	}
-	plan := &Operation{}
-	importPlan := command("plan-import", "plan.import", "Import a Markdown plan", plan)
-	importPlan.Use = "plan-import <file>"
-	importPlan.Flags().StringVar(&plan.SessionID, "session-id", "", "Session UUID")
-	importPlan.Args = oneArgument
-	importPlan.PreRunE = func(cmd *cobra.Command, args []string) error {
-		if strings.TrimSpace(args[0]) == "" {
-			return fmt.Errorf("plan file is required")
+	planFile := func(name, method, description string) *cobra.Command {
+		plan := &Operation{}
+		cmd := command(name, method, description, plan)
+		cmd.Use = name + " <file>"
+		cmd.Flags().StringVar(&plan.SessionID, "session-id", "", "Session UUID")
+		cmd.Args = oneArgument
+		cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(args[0]) == "" {
+				return fmt.Errorf("plan file is required")
+			}
+			plan.PlanFile = args[0]
+			return validateSessionID(plan.SessionID)
 		}
-		plan.PlanFile = args[0]
-		return validateSessionID(plan.SessionID)
+		return cmd
 	}
+	planFile("plan-import", "plan.import", "Import a Markdown plan")
+	validate := planFile("plan-validate", "plan.validate", "Check a Markdown plan without applying it")
+	validate.Long = `Check a Markdown plan against the current session without applying it.
+See the mapped criteria and required checks for each task and the session.
+
+Importable plans exit 0. The status is ready for approval or unresolved
+when criteria need task IDs. Invalid plans and runtime failures exit 1.`
 	closeStep := &Operation{}
 	finish := command("step-finish", "step.finish", "Finish an open step", closeStep)
 	finish.Use = "step-finish <step_id>"

@@ -141,6 +141,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = planPreview(ctx, params, sessions.ReadPlan)
 	case "plan.import":
 		reply.Result, reply.Error = planImport(ctx, params, sessions.ImportPlan, started, id)
+	case "plan.validate":
+		reply.Result, reply.Error = planValidate(ctx, params, sessions.ValidatePlan)
 	case "correction.add":
 		reply.Result, reply.Error = addCorrections(ctx, params, sessions.AddCorrections, started, id, invocation.ID)
 	case "correction.check":

@@ -17,18 +17,9 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 		return nil, err
 	}
 	defer tx.Rollback()
-	step := transitionScope{StepIdentity: rpc.StepIdentity{SessionID: session}}
-	var finished sql.NullInt64
-	var activity int64
-	err = tx.QueryRowContext(ctx, "SELECT project_id,finished_at,last_activity_at FROM sessions WHERE session_id=?", session).Scan(&step.ProjectID, &finished, &activity)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, rpc.ErrSessionNotFound
-	}
+	step, activity, err := openTransitionScope(ctx, tx, session)
 	if err != nil {
 		return nil, err
-	}
-	if finished.Valid {
-		return nil, rpc.ErrScopeClosed
 	}
 	at := now().UnixMicro()
 	if command == "session-finish" {
@@ -137,6 +128,23 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 		return nil, err
 	}
 	return result, nil
+}
+
+func openTransitionScope(ctx context.Context, tx *sql.Tx, session string) (transitionScope, int64, error) {
+	scope := transitionScope{StepIdentity: rpc.StepIdentity{SessionID: session}}
+	var finished sql.NullInt64
+	var activity int64
+	err := tx.QueryRowContext(ctx, "SELECT project_id,finished_at,last_activity_at FROM sessions WHERE session_id=?", session).Scan(&scope.ProjectID, &finished, &activity)
+	if errors.Is(err, sql.ErrNoRows) {
+		return scope, 0, rpc.ErrSessionNotFound
+	}
+	if err != nil {
+		return scope, 0, err
+	}
+	if finished.Valid {
+		return scope, 0, rpc.ErrScopeClosed
+	}
+	return scope, activity, nil
 }
 
 type transitionScope struct {

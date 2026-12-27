@@ -45,6 +45,7 @@ func TestReleaseWorkflow(t *testing.T) {
 	if err := os.WriteFile(plan, []byte("# Reader\n\n## Checks\n- Build\n\n## Task 1 Resize\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	call("plan-validate", plan)
 	call("plan-import", plan)
 	call("plan-reject", "--revision", "1", "--reason", "Clarify resize")
 	call("task-add", "--summary", "Temporary")

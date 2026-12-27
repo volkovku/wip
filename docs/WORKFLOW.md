@@ -8,7 +8,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 Use `wip --help` for the command list and `wip <command> --help` for flags. The [installation guide](INSTALL.md) includes a complete example. Use the [discovery commands](#finding-a-session) to find a UUID, then pass it as `--session-id` to every [session command](#session-commands). Only `session-start` creates a session. It requires `--project-id`, `--issue`, `--branch` and `--working-tree`.
 
-All 55 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
+All 56 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
 
 ## Command names
 
@@ -99,6 +99,7 @@ The text report shows the first nonblank line of the issue, trimmed and abbrevia
 Import a plan and save a standalone preview for review.
 
 ```sh
+wip plan-validate --session-id "$session_id" currentwork.md
 wip plan-import --session-id "$session_id" currentwork.md
 wip plan-preview --session-id "$session_id" > review.html
 ```
@@ -170,12 +171,21 @@ While paused, allow reads and ordinary check reports about ongoing work. Reject 
 | CLI command | JSON-RPC method | Result |
 | --- | --- | --- |
 | `plan-import <file>` | `plan.import` | Import a new plan revision |
+| `plan-validate <file>` | `plan.validate` | Inspect an import candidate and its required checks |
 | `plan-export [--revision <n>]` | `plan.export` | Render the stored revision as Markdown |
 | `plan-preview [--revision <n>]` | `plan.preview` | Full plan with its revision and approval state |
 | `plan-approve --revision <n> [--actor <name>]` | `plan.approve` | Record approval of the previewed revision |
 | `plan-reject --revision <n> --reason <text> [--actor <name>]` | `plan.reject` | Record the rejection and requested changes against that revision |
 
-Import reads a regular file, including a bare filename, and prints its new revision number. Use UTF-8 text up to 1 MiB with LF or CRLF line endings and optional tabs. The CLI and server reject blank text, malformed UTF-8 and unsafe control characters. Both views write to stdout and default to the latest revision. Export produces Markdown. Preview produces standalone HTML with links and images shown as inert text. Use `--json` for the identifiers, revision, approval state and selected document.
+Validation and import read a regular file, including a bare filename. Use UTF-8 text up to 1 MiB with LF or CRLF line endings and optional tabs. The CLI and server reject blank text, malformed UTF-8 and unsafe control characters. Import prints its new revision number. Both views write to stdout and default to the latest revision. Export produces Markdown. Preview produces standalone HTML with links and images shown as inert text. Use `--json` for the identifiers, revision, approval state and selected document.
+
+Run `wip plan-validate plan.md --session-id "$session_id" --json` to see which checks and criteria the server would require. The server tests the candidate against the current session and records the attempt in the command log. Validation leaves the plan, approval, progress, activity and workflow history intact. Import repeats the checks against the session at that time.
+
+- `ready` means the file can be imported and presented for approval. Review the saved revision with `plan-preview` before deciding.
+- `unresolved` means the file can be imported but approval requires mapping the items in `unmapped`. Follow the `diagnostic` to assign task IDs.
+- Invalid input and runtime errors exit with code 1 and a diagnostic on stderr. Incorrect command arguments exit with code 2.
+
+Both importable statuses exit with code 0. JSON includes `session_id`, `project_id`, `status`, `session_checks` and `tasks` in plan order. Each task has `task_id`, `summary`, `criteria` with IDs and text, and `checks`. Validation collapses whitespace in check names and lists each distinct name once per scope in order of first appearance. Case matters. An empty `session_checks` array appears as `Session checks: none` in text. An instruction to run `go test ./...` in task prose creates no required check. Place the command in a list under `## Checks` to require a session report.
 
 Save this example as `plan.md`.
 
@@ -265,6 +275,7 @@ The previous worker reported that the fixture is ready.
 If ownership is unclear, the preview shows `Unmapped criteria` and approval fails. Ask for explicit task IDs. In a separate copy of the export, move each item under the appropriate task as a `### Criterion <id>` section with a unique ID and remove the resolved section. Reimport the copy and preview the new revision. For subsequent changes to a legacy file, reconcile its tasks against the exported IDs by identity. Retain the IDs of existing tasks, assign unused IDs to new tasks and preserve any prerequisite lists. The original file stays untouched.
 
 ```sh
+wip plan-validate currentwork.md --session-id "$session_id"
 wip plan-import currentwork.md --session-id "$session_id"
 wip plan-preview --session-id "$session_id" > preview.html
 wip plan-export --session-id "$session_id" > migrated.md

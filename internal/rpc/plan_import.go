@@ -56,22 +56,30 @@ func (r PlanRevision) valid(session string) bool {
 }
 
 func planImport(ctx context.Context, fields map[string]json.RawMessage, importer PlanImporter, started time.Time, id json.RawMessage) (json.RawMessage, *Error) {
-	var params PlanImportParams
-	if len(fields) != 2 || !nonblank(fields["session_id"], &params.SessionID) || jsonv2.Unmarshal(fields["markdown"], &params.Markdown) != nil {
-		return nil, &Error{CodeInvalidParams, "Invalid params"}
+	params, rejection := planFileParams(fields)
+	if rejection != nil {
+		return nil, rejection
 	}
-	if err := ValidateMarkdown(params.Markdown); err != nil {
-		return nil, &Error{CodeInvalidParams, err.Error()}
-	}
-	selector, err := uuid.Parse(params.SessionID)
-	if err != nil {
-		return nil, &Error{CodeInvalidParams, "Invalid params"}
-	}
-	params.SessionID = selector.String()
 	if importer == nil {
 		return nil, &Error{CodeMethodNotFound, "Method not found"}
 	}
 	return planResult(importer(ctx, params, started, id))
+}
+
+func planFileParams(fields map[string]json.RawMessage) (PlanImportParams, *Error) {
+	var params PlanImportParams
+	if len(fields) != 2 || !nonblank(fields["session_id"], &params.SessionID) || jsonv2.Unmarshal(fields["markdown"], &params.Markdown) != nil {
+		return params, &Error{CodeInvalidParams, "Invalid params"}
+	}
+	if err := ValidateMarkdown(params.Markdown); err != nil {
+		return params, &Error{CodeInvalidParams, err.Error()}
+	}
+	selector, err := uuid.Parse(params.SessionID)
+	if err != nil {
+		return params, &Error{CodeInvalidParams, "Invalid params"}
+	}
+	params.SessionID = selector.String()
+	return params, nil
 }
 
 func planResult(result json.RawMessage, err error) (json.RawMessage, *Error) {

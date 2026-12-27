@@ -1,0 +1,126 @@
+package rpc
+
+import (
+	"context"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"strings"
+	"uuid"
+)
+
+type PlanValidation struct {
+	StartResult
+	Status        string           `json:"status"`
+	Tasks         []ValidationTask `json:"tasks"`
+	SessionChecks []string         `json:"session_checks"`
+	Unmapped      string           `json:"unmapped,omitempty"`
+	Diagnostic    string           `json:"diagnostic,omitempty"`
+}
+
+type ValidationTask struct {
+	TaskID   int64    `json:"task_id"`
+	Summary  string   `json:"summary"`
+	Criteria []Rule   `json:"criteria"`
+	Checks   []string `json:"checks"`
+}
+
+type PlanValidator func(context.Context, PlanImportParams) (PlanValidation, error)
+
+// PlanIssue identifies a failed import check without changing its RPC code.
+type PlanIssue struct {
+	Location string
+	Err      error
+}
+
+func (i PlanIssue) Error() string { return i.Err.Error() }
+func (i PlanIssue) Unwrap() error { return i.Err }
+
+func ValidatePlan(ctx context.Context, endpoint, credential string, params PlanImportParams) (PlanValidation, error) {
+	if err := ValidateMarkdown(params.Markdown); err != nil {
+		return PlanValidation{}, err
+	}
+	id, err := uuid.Parse(params.SessionID)
+	if err != nil {
+		return PlanValidation{}, err
+	}
+	raw, err := call(ctx, endpoint, credential, "plan.validate", params)
+	if err != nil {
+		return PlanValidation{}, err
+	}
+	var result PlanValidation
+	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !result.valid(id.String()) {
+		return PlanValidation{}, ErrProtocol
+	}
+	return result, nil
+}
+
+func (r PlanValidation) valid(session string) bool {
+	if r.SessionID != session || !validProjectID(r.ProjectID) || r.Tasks == nil || r.SessionChecks == nil {
+		return false
+	}
+	for _, task := range r.Tasks {
+		if task.TaskID <= 0 || task.Summary == "" || task.Criteria == nil || task.Checks == nil {
+			return false
+		}
+		for _, criterion := range task.Criteria {
+			if criterion.ID <= 0 || criterion.Text == "" {
+				return false
+			}
+		}
+	}
+	return r.Status == "ready" && r.Unmapped == "" && r.Diagnostic == "" ||
+		r.Status == "unresolved" && r.Unmapped != "" && r.Diagnostic != ""
+}
+
+func planValidate(ctx context.Context, fields map[string]json.RawMessage, validate PlanValidator) (json.RawMessage, *Error) {
+	params, rejection := planFileParams(fields)
+	if rejection != nil {
+		return nil, rejection
+	}
+	if validate == nil {
+		return nil, &Error{CodeMethodNotFound, "Method not found"}
+	}
+	result, err := validate(ctx, params)
+	if err != nil {
+		_, rejection := planResult(nil, err)
+		var issue PlanIssue
+		errors.As(err, &issue)
+		switch rejection.Code {
+		case CodeInvalidPlan:
+			rejection.Message = "Check the heading and section format in docs/WORKFLOW.md."
+			if strings.HasSuffix(issue.Location, "Checks") {
+				rejection.Message = "Use a nonempty list with one check name per item."
+			}
+			if strings.HasSuffix(issue.Location, "Requires") {
+				rejection.Message = "Use a nonempty list with one task ID per item."
+			}
+		case CodeDuplicatePlanID:
+			rejection.Message = "Duplicate ID. Give each Task, Requirement or Criterion a unique ID within its kind."
+		case CodeTaskNotFound:
+			rejection.Message = "Restore the missing task or correct its ID."
+		case CodeInvalidDependency, CodeDuplicateDependency, CodeDependencyCycle:
+			rejection.Message += ". Edit the list to remove the conflicting dependency."
+		case CodeLegacyPlan:
+			rejection.Message = "Checklists are for first import only. Run plan-export and edit the explicit task IDs."
+		case CodeActiveTask:
+			rejection.Message = "Keep the active task in the plan or finish its open steps first."
+		case CodeRetiredTask:
+			rejection.Message = "Retired task ID. Assign a new ID to the task."
+		case CodePlanTooLarge:
+			rejection.Message += ". Shorten the plan or split it into smaller sessions."
+		case CodeScopeClosed:
+			rejection.Message = "Session closed. Select an open session."
+		case CodeSessionNotFound:
+			rejection.Message = "Session not found. Check --session-id."
+		}
+		if issue.Location != "" {
+			rejection.Message = issue.Location + ". " + rejection.Message
+		}
+		if rejection.Code != CodeSessionNotFound && rejection.Code != CodeInternalError {
+			rejection.Message = "Invalid plan. " + rejection.Message
+		}
+		return nil, rejection
+	}
+	return planResult(json.Marshal(result))
+}

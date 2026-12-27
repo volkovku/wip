@@ -49,6 +49,7 @@ Resize with the second of two identical targets selected.
 The second link remains selected while visible.
 PLAN
 
+wip plan-validate plan.md --session-id "$session_id"
 wip plan-import plan.md --session-id "$session_id"
 wip plan-preview --session-id "$session_id" > preview.html
 ```

@@ -224,6 +224,7 @@ func Serve() error {
 		RejectPlan:       store.RejectPlan(db, time.Now),
 		ApprovePlan:      store.ApprovePlan(db, time.Now),
 		ImportPlan:       store.ImportPlan(db, time.Now),
+		ValidatePlan:     store.ValidatePlan(db),
 		ReadPlan:         store.ReadPlan(db),
 		StartStep:        store.StartStep(db, time.Now),
 		FinishStep:       store.FinishStep(db, time.Now),

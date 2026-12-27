@@ -24,6 +24,7 @@ With Go 1.27 or later, build from the repository root and check local help.
 CGO_ENABLED=0 go build ./cmd/wip
 ./wip --help
 ./wip session-start --help
+./wip plan-validate --help
 ./wip task-check --help
 ./wip task-done --help
 ./wip session-verify --help
@@ -32,7 +33,7 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip password-clear --help
 ```
 
-All eight help commands exit with code 0 and print usage to stdout. Root help lists 55 commands. Help and argument validation work offline without a server or a database.
+All nine help commands exit with code 0 and print usage to stdout. Root help lists 56 commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status
@@ -76,6 +77,7 @@ session_id=$(wip session-start \
   --branch issue/link-navigation \
   --working-tree /src/ader-links)
 
+wip plan-validate --session-id "$session_id" plan.md
 wip plan-import --session-id "$session_id" plan.md
 wip plan-export --session-id "$session_id" > saved.md
 wip plan-preview --session-id "$session_id" --revision 1 > review.html

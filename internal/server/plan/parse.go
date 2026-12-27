@@ -138,12 +138,33 @@ func validBlocks(doc ast.Node, body string, checks bool) bool {
 
 const emptyExport = "<!-- wip: no tasks -->\n"
 
+// Name only recognized sections and numeric IDs. Headings can contain arbitrary input.
+func sectionIssue(tasks []Task, kind string, err error) error {
+	switch kind {
+	case "Requires", "Checks", "Criterion", "Requirement", "Examples", "Unmapped":
+	default:
+		kind = "section"
+	}
+	if len(tasks) > 0 {
+		kind = fmt.Sprintf("Task %d %s", tasks[len(tasks)-1].ID, kind)
+	}
+	return rpc.PlanIssue{Location: kind, Err: err}
+}
+
+func idIssue(kind, number string, err error) error {
+	if err == rpc.ErrDuplicatePlanID {
+		id, _ := strconv.ParseInt(number, 10, 64)
+		kind = fmt.Sprintf("%s %d", kind, id)
+	}
+	return rpc.PlanIssue{Location: kind, Err: err}
+}
+
 func Parse(markdown string) (Definition, error) {
 	empty := strings.HasPrefix(markdown, emptyExport)
 	markdown = strings.TrimPrefix(markdown, emptyExport)
 	parts := headings(strings.ReplaceAll(markdown, "\r\n", "\n"))
 	if len(parts) == 0 || parts[0].level != 1 || parts[0].title == "" || !validBody(parts[0].body, false) {
-		return Definition{}, rpc.ErrInvalidPlan
+		return Definition{}, rpc.PlanIssue{Location: "Goal", Err: rpc.ErrInvalidPlan}
 	}
 	for _, part := range parts[1:] {
 		if part.level == 2 && (part.title == "Implementation" || part.title == "Ordered implementation") {
@@ -162,10 +183,10 @@ func Parse(markdown string) (Definition, error) {
 			number, summary, _ := strings.Cut(rest, " ")
 			id, err := tasks.claim(number)
 			if err != nil {
-				return Definition{}, err
+				return Definition{}, idIssue(kind, number, err)
 			}
 			if strings.TrimSpace(summary) == "" || !validBody(part.body, false) {
-				return Definition{}, rpc.ErrInvalidPlan
+				return Definition{}, rpc.PlanIssue{Location: fmt.Sprintf("Task %d", id), Err: rpc.ErrInvalidPlan}
 			}
 			plan.Tasks = append(plan.Tasks, Task{ID: id, Summary: strings.TrimSpace(summary), Details: part.body})
 			seen = map[string]bool{}
@@ -173,35 +194,35 @@ func Parse(markdown string) (Definition, error) {
 		}
 		local := len(plan.Tasks) > 0
 		if part.level != 2 && !local || part.level != 3 && local || strings.TrimSpace(part.body) == "" || !validBody(part.body, kind == "Checks") {
-			return Definition{}, rpc.ErrInvalidPlan
+			return Definition{}, sectionIssue(plan.Tasks, kind, rpc.ErrInvalidPlan)
 		}
 		section := Section{Title: kind, Body: part.body}
 		switch kind {
 		case "Requires":
 			if !local || rest != "" || seen[kind] || !validBody(part.body, true) {
-				return Definition{}, rpc.ErrInvalidPlan
+				return Definition{}, sectionIssue(plan.Tasks, kind, rpc.ErrInvalidPlan)
 			}
 			seen[kind] = true
 			task := &plan.Tasks[len(plan.Tasks)-1]
 			names, ok := checkNames(part.body)
 			if !ok {
-				return Definition{}, rpc.ErrInvalidPlan
+				return Definition{}, sectionIssue(plan.Tasks, kind, rpc.ErrInvalidPlan)
 			}
 			required := ids{}
 			for _, name := range names {
 				id, err := required.claim(name)
 				if err == rpc.ErrDuplicatePlanID {
-					return Definition{}, rpc.ErrDuplicateDependency
+					return Definition{}, sectionIssue(plan.Tasks, kind, rpc.ErrDuplicateDependency)
 				}
 				if err != nil {
-					return Definition{}, err
+					return Definition{}, sectionIssue(plan.Tasks, kind, err)
 				}
 				task.Requires = append(task.Requires, id)
 			}
 			continue
 		case "Unmapped":
 			if local || rest != "criteria" || plan.Unmapped != "" {
-				return Definition{}, rpc.ErrInvalidPlan
+				return Definition{}, sectionIssue(plan.Tasks, kind, rpc.ErrInvalidPlan)
 			}
 			plan.Unmapped = part.body
 			continue
@@ -209,22 +230,22 @@ func Parse(markdown string) (Definition, error) {
 			used := requirements
 			if kind == "Criterion" {
 				if !local {
-					return Definition{}, rpc.ErrInvalidPlan
+					return Definition{}, sectionIssue(plan.Tasks, kind, rpc.ErrInvalidPlan)
 				}
 				used = criteria
 			}
 			id, err := used.claim(rest)
 			if err != nil {
-				return Definition{}, err
+				return Definition{}, idIssue(kind, rest, err)
 			}
 			section.Title = fmt.Sprintf("%s %d", kind, id)
 		case "Examples", "Checks":
 			if rest != "" || seen[kind] || kind == "Examples" && !local {
-				return Definition{}, rpc.ErrInvalidPlan
+				return Definition{}, sectionIssue(plan.Tasks, kind, rpc.ErrInvalidPlan)
 			}
 			seen[kind] = true
 		default:
-			return Definition{}, rpc.ErrInvalidPlan
+			return Definition{}, sectionIssue(plan.Tasks, kind, rpc.ErrInvalidPlan)
 		}
 		if local {
 			task := &plan.Tasks[len(plan.Tasks)-1]
@@ -234,7 +255,7 @@ func Parse(markdown string) (Definition, error) {
 		}
 	}
 	if len(plan.Tasks) == 0 && !empty {
-		return Definition{}, rpc.ErrInvalidPlan
+		return Definition{}, rpc.PlanIssue{Location: "Task", Err: rpc.ErrInvalidPlan}
 	}
 	return plan, nil
 }

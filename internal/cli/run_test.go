@@ -150,7 +150,7 @@ func TestCanonicalHelp(t *testing.T) {
 		}
 		commands = append(commands, fields[0])
 	}
-	want := []string{"checkpoint-set", "checkpoint-show", "comment-add", "correction-add", "correction-check", "criterion-add", "criterion-delete", "criterion-edit", "criterion-list", "decision-add", "dependency-add", "dependency-list", "dependency-remove", "password-clear", "password-set", "password-status", "plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "project-list", "requirement-add", "requirement-delete", "requirement-edit", "requirement-list", "server-start", "server-state", "server-stop", "session-finish", "session-history", "session-list", "session-next", "session-pause", "session-resume", "session-review", "session-start", "session-status", "session-verify", "step-finish", "step-start", "task-add", "task-block", "task-check", "task-delete", "task-done", "task-edit", "task-handoff", "task-list", "task-move", "task-reopen", "task-review", "task-show", "task-start", "task-unblock"}
+	want := []string{"checkpoint-set", "checkpoint-show", "comment-add", "correction-add", "correction-check", "criterion-add", "criterion-delete", "criterion-edit", "criterion-list", "decision-add", "dependency-add", "dependency-list", "dependency-remove", "password-clear", "password-set", "password-status", "plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "plan-validate", "project-list", "requirement-add", "requirement-delete", "requirement-edit", "requirement-list", "server-start", "server-state", "server-stop", "session-finish", "session-history", "session-list", "session-next", "session-pause", "session-resume", "session-review", "session-start", "session-status", "session-verify", "step-finish", "step-start", "task-add", "task-block", "task-check", "task-delete", "task-done", "task-edit", "task-handoff", "task-list", "task-move", "task-reopen", "task-review", "task-show", "task-start", "task-unblock"}
 	if !slices.Equal(commands, want) {
 		t.Errorf("commands: %q", commands)
 	}
@@ -281,6 +281,15 @@ func TestStepHelpAndFlagNames(t *testing.T) {
 	}
 }
 
+func TestPlanValidateHelp(t *testing.T) {
+	got := invoke("plan-validate", "--help")
+	for _, line := range []string{"wip plan-validate <file>", "--session-id", "--json", "ready", "unresolved", "exit 0", "exit 1"} {
+		if !strings.Contains(got.stdout, line) {
+			t.Fatalf("missing %q in %s", line, got.stdout)
+		}
+	}
+}
+
 func TestPlanUsage(t *testing.T) {
 	const id = "51a935b3-1f24-4832-92e4-712ce2504917"
 	for _, cmd := range []string{"plan-approve", "plan-reject", "task-start", "task-done"} {
@@ -333,9 +342,9 @@ func TestPlanUsage(t *testing.T) {
 	}
 	checkOperation(cli.Operation{Command: "plan-reject", Method: "plan.reject", SessionID: id, Revision: &max, Actor: " worker ", Reason: "  Уточнить\r\n\tmore  ", JSON: true}, "plan-reject", "--session-id", id, "--revision", "9223372036854775807", "--actor", " worker ", "--reason", "  Уточнить\r\n\tmore  ", "--json")
 	checkOperation(cli.Operation{Command: "task-start", Method: "task.start", SessionID: id, TaskID: &max}, "task-start", "9223372036854775807", "--session-id", id)
-	for _, cmd := range []string{"plan-import", "plan-preview", "plan-export"} {
+	for _, cmd := range []string{"plan-import", "plan-validate", "plan-preview", "plan-export"} {
 		args := []string{cmd, "--session-id", id}
-		if cmd == "plan-import" {
+		if cmd == "plan-import" || cmd == "plan-validate" {
 			args = append(args, "plan.md")
 			checkUsageError(t, cmd, "--session-id", id)
 		}
@@ -343,7 +352,7 @@ func TestPlanUsage(t *testing.T) {
 		checkUsageError(t, append(args, "--session-id", id)...)
 		checkUsageError(t, append(args, "--json", "--json")...)
 		checkUsageError(t, append(args, "extra")...)
-		if cmd != "plan-import" {
+		if cmd != "plan-import" && cmd != "plan-validate" {
 			for _, value := range []string{"0", "-1", "1.5", "+1", "9223372036854775808", ""} {
 				checkUsageError(t, append(args, "--revision="+value)...)
 			}

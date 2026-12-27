@@ -25,13 +25,17 @@ func TestPlanFiles(t *testing.T) {
 	}
 	for _, item := range []struct{ body, hint string }{{content + "x", "1 MiB"}, {"\xff", "UTF-8"}, {" \t\r\n", "blank"}, {"# Goal\n## Task 1 \x1b", "control"}, {"# Goal\n## Task 1 \x00", "control"}, {"# Goal\n## Task 1 \u202e", "control"}} {
 		write(item.body)
-		failure(t, cmd("plan-import", "--session-id", id, file, "--json"), item.hint)
+		for _, action := range []string{"plan-import", "plan-validate"} {
+			failure(t, cmd(action, "--session-id", id, file, "--json"), item.hint)
+		}
 	}
 	if err := unix.Mkfifo(dir+"/fifo", 0600); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"fifo", "."} {
-		failure(t, cmd("plan-import", "--session-id", id, name), "regular file")
+		for _, action := range []string{"plan-import", "plan-validate"} {
+			failure(t, cmd(action, "--session-id", id, name), "regular file")
+		}
 	}
 	failure(t, cmd("plan-import", "--session-id", id, "absent"), "open plan file")
 	output(t, cmd("server-stop"))
@@ -40,10 +44,10 @@ func TestPlanFiles(t *testing.T) {
 		failure(t, cmd(append(args, "--session-id", id, "--json")...), "wip server-start")
 	}
 	write(linkPlan)
-	for _, view := range []string{"plan-import", "plan-preview", "plan-export"} {
+	for _, view := range []string{"plan-import", "plan-validate", "plan-preview", "plan-export"} {
 		output(t, cmd(view, "--help"))
 		args := []string{view, "--session-id", id, "--json"}
-		if view == "plan-import" {
+		if view == "plan-import" || view == "plan-validate" {
 			args = append(args, file)
 		}
 		failure(t, cmd(args...), "wip server-start")

@@ -61,6 +61,8 @@ func execute(op cli.Operation) error {
 		return planPreview(ctx, op)
 	case "plan-import":
 		return planImport(ctx, op)
+	case "plan-validate":
+		return planValidate(ctx, op)
 	case "task-edit":
 		return taskEdit(ctx, op)
 	case "task-move":

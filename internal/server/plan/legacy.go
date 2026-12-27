@@ -89,11 +89,11 @@ func legacy(parts []heading) (Definition, error) {
 		part.body = strings.Trim(body.String(), "\n")
 		if part.level == 2 && (part.title == "Implementation" || part.title == "Ordered implementation") {
 			if len(def.Tasks) > 0 {
-				return Definition{}, rpc.ErrInvalidPlan
+				return Definition{}, rpc.PlanIssue{Location: part.title, Err: rpc.ErrInvalidPlan}
 			}
 			tasks, err := legacyTasks(part.body, &context, &criteria)
 			if err != nil {
-				return Definition{}, err
+				return Definition{}, rpc.PlanIssue{Location: part.title, Err: err}
 			}
 			def.Tasks = tasks
 		} else {
@@ -119,7 +119,7 @@ func legacy(parts []heading) (Definition, error) {
 				sharedChecks = append(sharedChecks, names...)
 				continue
 			}
-			return Definition{}, rpc.ErrInvalidPlan
+			return Definition{}, rpc.PlanIssue{Location: "Checks", Err: rpc.ErrInvalidPlan}
 		case "acceptance criteria", "criteria", "acceptance criteria and examples":
 			if strings.TrimSpace(part.body) == "" {
 				continue

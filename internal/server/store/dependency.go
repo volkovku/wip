@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"slices"
 
 	"github.com/volkovku/wip/internal/rpc"
@@ -116,10 +117,10 @@ func importDependencies(ctx context.Context, tx *sql.Tx, result rpc.PlanRevision
 	for _, task := range def.Tasks {
 		for _, id := range task.Requires {
 			if id == task.ID {
-				return rpc.ErrInvalidDependency
+				return rpc.PlanIssue{Location: fmt.Sprintf("Task %d Requires", task.ID), Err: rpc.ErrInvalidDependency}
 			}
 			if _, ok := pending[id]; !ok {
-				return rpc.ErrTaskNotFound
+				return rpc.PlanIssue{Location: fmt.Sprintf("Task %d Requires Task %d", task.ID, id), Err: rpc.ErrTaskNotFound}
 			}
 			dependents[id] = append(dependents[id], task.ID)
 		}
@@ -133,7 +134,7 @@ func importDependencies(ctx context.Context, tx *sql.Tx, result rpc.PlanRevision
 		}
 	}
 	if len(ready) != len(def.Tasks) {
-		return rpc.ErrDependencyCycle
+		return rpc.PlanIssue{Location: "Requires", Err: rpc.ErrDependencyCycle}
 	}
 	for _, task := range def.Tasks {
 		for _, id := range task.Requires {

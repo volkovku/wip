@@ -72,6 +72,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `task-list` | `task.list` | `session_id` |
 | `task-show` | `task.show` | `session_id`, positive integer `task_id` |
 | `plan-import` | `plan.import` | `session_id`, `markdown` |
+| `plan-validate` | `plan.validate` | `session_id`, `markdown` |
 | `plan-export` | `plan.export` | `session_id`, optional integer `revision` |
 | `plan-preview` | `plan.preview` | `session_id`, optional integer `revision` |
 | `plan-approve` | `plan.approve` | `session_id`, integer `revision`, optional `actor` |
@@ -188,11 +189,13 @@ The CLI reads the explicitly named regular file and sends its UTF-8 text alone w
 
 An immediate SQLite transaction allocates the next revision, stores the ordered definition and reserves omitted IDs. An unfinished task step blocks removal. Stable IDs preserve progress for unchanged obligations. Changes to applicable requirements, criteria or required task checks reopen affected tasks in the same transaction. The transaction updates activity and records one successful `plan-import` invocation linked to a `plan-imported` event with the revision. The session issue remains the source for status.
 
+`plan.validate` runs the same import checks in a transaction that rolls back before the dispatcher completes the invocation. The result contains the session and project identifiers, status, task criteria and normalized check names. Unmapped criteria include a diagnostic. Invalid candidates use the corresponding import error code. A later import evaluates the candidate again against the current session.
+
 Each [individual edit](WORKFLOW.md#task-editing-and-dependencies) creates a pending revision under the same writer lock. The server allocates IDs inside the session, preserves previous revisions and copies the dependency graph forward with any requested change. A Markdown round trip preserves prerequisite IDs across reordering. Validate the graph before accepting a new revision. A new task can initialize the plan from the session issue. Task order and stable IDs are independent.
 
 An invalid position returns -32030. Dependency errors use -32031 for invalid endpoints, -32032 for a duplicate, -32033 for a cycle, -32034 for deleting a linked task and -32035 for a missing edge. Missing requirements and criteria return -32036 and -32037 respectively.
 
-Each result includes canonical `session_id`, unchanged `project_id`, numeric `revision` and `approval`. Imports return `pending`. Decisions and views report the selected revision's state. Export adds `markdown` and preview adds `html`. Both render the same stored definition. The template escapes supplied text and embeds styling. Before committing an import or decision the server checks both encoded views with a CLI UUID, envelope and newline against the 8 MiB limit.
+Imports, decisions and views include canonical `session_id`, unchanged `project_id`, numeric `revision` and `approval`. Imports return `pending`. Decisions and views report the selected revision's state. Export adds `markdown` and preview adds `html`. Both render the same stored definition. The template escapes supplied text and embeds styling. Before committing an import or decision the server checks both encoded views with a CLI UUID, envelope and newline against the 8 MiB limit.
 
 Decision writes check the latest revision of an open session in the same immediate transaction as the event and invocation. Each `plan-approved` or `plan-rejected` event stores the revision, actor and UTC microsecond timestamp. Rejection stores its reason in the event. Views and server recommendations read the definition and latest decision in one query ordered by event ID. The preview includes current feedback as text. Export carries the state in its comment. A superseded revision returns -32015 and directs the caller to preview the latest revision.
 

@@ -48,6 +48,7 @@ type SessionMethods struct {
 	ApprovePlan     PlanDecider
 	ReadPlan        PlanReader
 	ImportPlan      PlanImporter
+	ValidatePlan    PlanValidator
 	FinishStep      StepFinisher
 	StartStep       StepStarter
 	Now             func() time.Time

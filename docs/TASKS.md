@@ -101,5 +101,5 @@ These changes extend the [current workflow](WORKFLOW.md). Priorities indicate de
 
 - [ ] [WIP-34 — Honor checkpoint blockers when resuming and finishing work](tasks/WIP-34-checkpoint-blockers.md)
   - Keep `session-next`, task transitions and `session-finish` consistent with the latest checkpoint.
-- [ ] [WIP-35 — Validate a Markdown plan before import](tasks/WIP-35-plan-validation.md)
+- [x] [WIP-35 — Validate a Markdown plan before import](tasks/WIP-35-plan-validation.md)
   - Add `plan-validate` to report import errors, unmapped criteria and effective checks without saving a revision.

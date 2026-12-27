@@ -14,6 +14,24 @@ import (
 
 func CheckName(name string) string { return strings.Join(strings.Fields(name), " ") }
 
+// RequiredChecks lists distinct report names in order of first appearance.
+func RequiredChecks(sections []Section) []string {
+	required := []string{}
+	seen := map[string]bool{}
+	for _, section := range sections {
+		if section.Title == "Checks" {
+			names, _ := checkNames(section.Body)
+			for _, name := range names {
+				if name != "" && !seen[name] {
+					seen[name] = true
+					required = append(required, name)
+				}
+			}
+		}
+	}
+	return required
+}
+
 // Capture marker offsets when Goldmark opens each item. Its first child
 // can start on a later line or be a container with no source lines.
 type checkItems struct {

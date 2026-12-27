@@ -11,15 +11,23 @@ import (
 	"github.com/volkovku/wip/internal/server/bootstrap"
 )
 
-func planImport(ctx context.Context, op cli.Operation) error {
+func planFileParams(op cli.Operation) (rpc.PlanImportParams, error) {
 	markdown, err := readText(op.PlanFile, "plan")
 	if err != nil {
-		return localInputError{err}
+		return rpc.PlanImportParams{}, localInputError{err}
 	}
 	if err := rpc.ValidateMarkdown(markdown); err != nil {
-		return localInputError{err}
+		return rpc.PlanImportParams{}, localInputError{err}
 	}
-	result, err := bootstrap.ImportPlan(ctx, rpc.PlanImportParams{SessionID: op.SessionID, Markdown: markdown})
+	return rpc.PlanImportParams{SessionID: op.SessionID, Markdown: markdown}, nil
+}
+
+func planImport(ctx context.Context, op cli.Operation) error {
+	params, err := planFileParams(op)
+	if err != nil {
+		return err
+	}
+	result, err := bootstrap.ImportPlan(ctx, params)
 	if err != nil {
 		return planError(err)
 	}
