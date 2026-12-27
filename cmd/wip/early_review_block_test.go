@@ -86,6 +86,42 @@ func TestPendingReviewBlocksLaterTasks(t *testing.T) {
 	}
 }
 
+func TestPendingReviewWithOtherBlockers(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Task 1 First\n## Task 2 Waiting\n## Task 3 Dependent\n### Requires\n- 2")
+	defer output(t, c.cmd("server-stop"))
+	c.run("plan-approve", "--revision", "1")
+	c.run("task-done", "1")
+	c.run("task-block", "2", "--reason", "Waiting for input")
+	request := c.reviewEvent("task-review", "1", earlyRequest)
+	c.expectNext("task-review", `"task_id":1`)
+	before := c.run("session-history", "--json")
+	for _, task := range []string{"2", "3"} {
+		for _, command := range []string{"task-start", "task-done"} {
+			c.reject(fmt.Sprintf("review #%d for task #1", request), command, task)
+		}
+	}
+	if after := c.run("session-history", "--json"); after != before {
+		t.Fatal(after)
+	}
+	c.reject("version changed", "task-start", "2", "--if-version", "1")
+	c.run("session-pause")
+	c.reject("task blocked. Run wip task-show", "task-done", "3")
+	c.run("session-resume")
+	c.run("plan-reject", "--revision", "1", "--reason", "Reconsider")
+	c.reject("approval", "task-start", "2")
+	c.run("plan-approve", "--revision", "1")
+	c.reviewEvent("task-review", "1", reviewReply(request, "A", "approved", "[]"))
+	for _, task := range []string{"2", "3"} {
+		for _, command := range []string{"task-start", "task-done"} {
+			c.reject("task blocked. Run wip task-show", command, task)
+		}
+	}
+	c.run("task-unblock", "2")
+	c.run("task-done", "2")
+	c.run("task-start", "3")
+	c.run("task-done", "3")
+}
+
 func TestEarlyReviewBlockRecovery(t *testing.T) {
 	c := reviewSetup(t)
 	defer output(t, c.cmd("server-stop"))
