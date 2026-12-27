@@ -150,7 +150,7 @@ func TestCanonicalHelp(t *testing.T) {
 		}
 		commands = append(commands, fields[0])
 	}
-	want := []string{"plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "project-list", "server-start", "server-state", "server-stop", "session-list", "session-start", "session-status", "step-finish", "step-start", "task-start"}
+	want := []string{"plan-approve", "plan-export", "plan-import", "plan-preview", "plan-reject", "project-list", "server-start", "server-state", "server-stop", "session-list", "session-next", "session-start", "session-status", "step-finish", "step-start", "task-list", "task-show", "task-start"}
 	if !slices.Equal(commands, want) {
 		t.Errorf("commands: %q", commands)
 	}
@@ -349,5 +349,27 @@ func TestPlanUsage(t *testing.T) {
 			}
 			checkUsageError(t, append(args, "--revision=1", "--revision=2")...)
 		}
+	}
+}
+
+func TestQueryUsage(t *testing.T) {
+	const id = "51a935b3-1f24-4832-92e4-712ce2504917"
+	for _, name := range []string{"session-next", "session-status", "task-list", "task-show"} {
+		args := []string{name}
+		if name == "task-show" {
+			args = append(args, "3")
+		}
+		checkUsageError(t, args...)
+		checkUsageError(t, append(args, "--session-id", id, "--session-id", id)...)
+		checkUsageError(t, append(args, "--session-id", id, "--json", "--json")...)
+		checkUsageError(t, append(args, "--session-id", id, "--task-id", "3")...)
+	}
+	for _, idText := range []string{"0", "-1", "+1", "1.2", "9223372036854775808"} {
+		checkUsageError(t, "task-show", idText, "--session-id", id)
+	}
+	max := int64(9223372036854775807)
+	got := invoke("task-show", "9223372036854775807", "--session-id", id)
+	if got.code != 0 || len(got.calls) != 1 || !reflect.DeepEqual(got.calls[0], cli.Operation{Command: "task-show", Method: "task.show", SessionID: id, TaskID: &max}) {
+		t.Fatal(got)
 	}
 }

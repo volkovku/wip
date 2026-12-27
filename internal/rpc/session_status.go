@@ -13,6 +13,10 @@ import (
 )
 
 type SessionMethods struct {
+	TaskShow    func(context.Context, string, int64) (TaskDetail, error)
+	TaskList    func(context.Context, string) (TaskList, error)
+	Next        func(context.Context, string) (SessionNext, error)
+	TrackQuery  QueryTracker
 	StartTask   TaskStarter
 	RejectPlan  PlanDecider
 	ApprovePlan PlanDecider
@@ -27,17 +31,29 @@ type SessionMethods struct {
 
 var ErrSessionNotFound = errors.New("session not found")
 
+type Workflow struct {
+	Revision      *int64            `json:"revision"`
+	Approval      *string           `json:"approval"`
+	Stage         string            `json:"stage"`
+	Completed     int               `json:"completed"`
+	Total         int               `json:"total"`
+	Blocked       int               `json:"blocked"`
+	Reason        string            `json:"reason"`
+	LatestReports []json.RawMessage `json:"latest_reports"`
+}
+
 type SessionStatus struct {
-	LastActivityAt string  `json:"last_activity_at"`
-	SessionID      string  `json:"session_id"`
-	ProjectID      string  `json:"project_id"`
-	Goal           string  `json:"goal"`
-	State          string  `json:"state"`
-	Branch         string  `json:"branch"`
-	WorkingTree    string  `json:"working_tree"`
-	StartedAt      string  `json:"started_at"`
-	FinishedAt     *string `json:"finished_at"`
-	Issue          Issue   `json:"issue"`
+	LastActivityAt string   `json:"last_activity_at"`
+	SessionID      string   `json:"session_id"`
+	ProjectID      string   `json:"project_id"`
+	Goal           string   `json:"goal"`
+	State          string   `json:"state"`
+	Branch         string   `json:"branch"`
+	WorkingTree    string   `json:"working_tree"`
+	StartedAt      string   `json:"started_at"`
+	FinishedAt     *string  `json:"finished_at"`
+	Issue          Issue    `json:"issue"`
+	Workflow       Workflow `json:"workflow"`
 }
 
 func GetSessionStatus(ctx context.Context, endpoint, credential, selector string) (SessionStatus, error) {
@@ -53,7 +69,7 @@ func GetSessionStatus(ctx context.Context, endpoint, credential, selector string
 	}
 	fields := object(raw)
 	var status SessionStatus
-	if len(fields) != 10 || fields["finished_at"] == nil || jsonv2.Unmarshal(raw, &status, jsonv2.RejectUnknownMembers(true)) != nil ||
+	if len(fields) != 11 || !statusWorkflowValid(fields["workflow"]) || fields["finished_at"] == nil || jsonv2.Unmarshal(raw, &status, jsonv2.RejectUnknownMembers(true)) != nil ||
 		status.SessionID != id.String() || !validProjectID(status.ProjectID) ||
 		strings.TrimSpace(status.Branch) == "" || strings.TrimSpace(status.WorkingTree) == "" ||
 		status.Issue.validate() != nil || status.Goal != Goal(status.Issue.Value) || !validTimes(status) {
@@ -81,36 +97,21 @@ func validTimes(status SessionStatus) bool {
 		return false
 	}
 	if status.FinishedAt == nil {
-		return status.State == "open"
+		return status.State == "open" && status.Workflow.Stage != "finished" && status.Workflow.Stage != "session-resume" || status.State == "paused" && status.Workflow.Stage == "session-resume"
 	}
 	finished, ok := parseStamp(*status.FinishedAt)
-	return ok && status.State == "finished" && !finished.Before(started) && !activity.Before(finished)
+	return ok && status.State == "finished" && status.Workflow.Stage == "finished" && !finished.Before(started) && !activity.Before(finished)
 }
 
 func sessionStatus(ctx context.Context, fields map[string]json.RawMessage, methods SessionMethods) (json.RawMessage, *Error) {
-	var selector string
-	if len(fields) != 1 || !nonblank(fields["session_id"], &selector) {
-		return nil, &Error{CodeInvalidParams, "Invalid params"}
-	}
-	id, err := uuid.Parse(selector)
-	if err != nil {
+	id := querySessionID(fields)
+	if len(fields) != 1 || id == "" {
 		return nil, &Error{CodeInvalidParams, "Invalid params"}
 	}
 	if methods.Status == nil {
 		return nil, &Error{CodeMethodNotFound, "Method not found"}
 	}
-	status, err := methods.Status(ctx, id.String())
-	if errors.Is(err, ErrSessionNotFound) {
-		return nil, &Error{CodeSessionNotFound, "session not found"}
-	}
-	if err != nil {
-		return nil, &Error{CodeInternalError, "Could not read session"}
-	}
-	data, err := json.Marshal(status)
-	if err != nil {
-		return nil, &Error{CodeInternalError, "Could not encode session"}
-	}
-	return data, nil
+	return queryResult(methods.Status(ctx, id))
 }
 
 func Goal(issue string) string {
@@ -139,5 +140,26 @@ func statusFits(params StartParams) bool {
 	if err != nil {
 		return false
 	}
-	return resultSize(json.RawMessage(`"`+id+`"`), result) <= maxStatusBytes
+	return statusSizeFits(resultSize(json.RawMessage(`"`+id+`"`), result), result)
+}
+
+// Only the encoded workflow member receives this separate allowance.
+const workflowAllowance = 8 << 10
+
+func statusSizeFits(size int, result json.RawMessage) bool {
+	workflow := object(result)["workflow"]
+	memberSize := len(`,"workflow":`) + len(workflow)
+	return workflow != nil && memberSize <= workflowAllowance && size-memberSize <= maxStatusBytes
+}
+
+func statusWorkflowValid(raw json.RawMessage) bool {
+	var w Workflow
+	fields := object(raw)
+	if len(fields) != 8 || !requiredValues(fields, "completed", "total", "blocked") || fields["revision"] == nil || fields["approval"] == nil || jsonv2.Unmarshal(raw, &w, jsonv2.RejectUnknownMembers(true)) != nil {
+		return false
+	}
+	if w.LatestReports == nil || len(w.LatestReports) > 0 || w.Reason == "" || w.Completed < 0 || w.Blocked < 0 || w.Completed > w.Total || w.Blocked > w.Total-w.Completed {
+		return false
+	}
+	return validDecision(w.Revision, w.Approval, w.Stage, w.Total, w.Completed)
 }

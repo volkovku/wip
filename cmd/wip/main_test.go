@@ -86,7 +86,7 @@ func TestServerReadiness(t *testing.T) {
 	}
 	defer db.Close()
 	var versions string
-	if err := db.QueryRow("SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)").Scan(&versions); err != nil || versions != "0,1,2,3,4,5,6,7,8" {
+	if err := db.QueryRow("SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)").Scan(&versions); err != nil || versions != "0,1,2,3,4,5,6,7,8,9,10" {
 		t.Fatalf("migrations: %q, %v", versions, err)
 	}
 	record, err := os.ReadFile(filepath.Join(runtime, "wip", "server.json"))
@@ -646,6 +646,7 @@ func TestOfflineCommands(t *testing.T) {
 	defer url.Close()
 	for _, args := range [][]string{
 		{"session-status", "--session-id", session, "--json"},
+		{"session-next", "--session-id", session}, {"task-list", "--session-id", session}, {"task-show", "3", "--session-id", session},
 		{"step-start", "review", "--session-id", session, "--json"},
 		{"step-finish", "1", "--session-id", session, "--outcome", "failed"},
 		{"session-start", "--project-id", "ader", "--issue", url.URL, "--branch", "main", "--working-tree", "/missing"},

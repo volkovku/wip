@@ -1,0 +1,202 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/volkovku/wip/internal/rpc"
+)
+
+type taskState struct {
+	rpc.TaskSummary
+	holder      string
+	handoff     bool
+	stepID      sql.NullInt64
+	blockReason *string
+	unmet       []int64
+}
+
+type workflow struct {
+	view      planView
+	identity  rpc.QueryIdentity
+	tasks     []taskState
+	completed int
+	blocked   int
+}
+
+func readWorkflow(ctx context.Context, tx *sql.Tx, id string, selected int64) (workflow, error) {
+	view, err := loadPlan(ctx, tx, rpc.PlanSelector{SessionID: id})
+	w := workflow{view: view, identity: rpc.QueryIdentity{StartResult: view.StartResult}}
+	if err == rpc.ErrPlanNotFound {
+		return w, nil
+	}
+	if err != nil {
+		return w, err
+	}
+	w.identity.Revision = &view.Revision
+	w.identity.Approval = &view.Approval
+	// The current definition supplies membership and order. The step paired with
+	// a task-started event identifies the claim across revisions.
+	rows, err := tx.QueryContext(ctx, `WITH claims AS (
+ SELECT e.task_id,e.actor_id,e.step_id FROM events e JOIN steps s USING(session_id,step_id)
+ WHERE e.session_id=? AND e.kind='step-started' AND s.finished_at IS NULL
+ AND EXISTS(SELECT 1 FROM events WHERE session_id=e.session_id AND invocation_id=e.invocation_id AND kind='task-started')
+)
+SELECT t.task_id,json_extract(item.value,'$.Summary'),t.state,coalesce(c.actor_id,''),c.step_id,EXISTS(SELECT 1 FROM task_handoffs WHERE session_id=t.session_id AND task_id=t.task_id),b.reason,
+(SELECT json_group_array(d.prerequisite_id ORDER BY d.prerequisite_id) FROM task_dependencies d JOIN tasks p ON p.session_id=d.session_id AND p.task_id=d.prerequisite_id
+WHERE d.session_id=t.session_id AND d.revision=? AND d.task_id=t.task_id AND p.state<>'closed')
+FROM json_each(?,'$.Tasks') item
+JOIN tasks t ON t.session_id=? AND t.task_id=json_extract(item.value,'$.ID')
+LEFT JOIN claims c ON c.task_id=t.task_id
+LEFT JOIN task_blocks b ON b.session_id=t.session_id AND b.task_id=t.task_id
+WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition, id, selected, selected)
+	if err != nil {
+		return w, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var task taskState
+		var unmet string
+		if err := rows.Scan(&task.TaskID, &task.Summary, &task.Status, &task.holder, &task.stepID, &task.handoff, &task.blockReason, &unmet); err != nil {
+			return w, err
+		}
+		if err := json.Unmarshal([]byte(unmet), &task.unmet); err != nil {
+			return w, err
+		}
+		if task.Status == "closed" {
+			w.completed++
+		} else if task.blockReason != nil || len(task.unmet) > 0 {
+			task.Status = "blocked"
+			w.blocked++
+		} else if task.stepID.Valid {
+			task.Status = "active"
+		}
+		w.tasks = append(w.tasks, task)
+	}
+	return w, rows.Err()
+}
+
+func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, error) {
+	result := rpc.SessionNext{QueryIdentity: w.identity, Actor: "agent", Completed: w.completed, Total: len(w.tasks)}
+	if w.identity.Revision == nil {
+		var issue string
+		if err := tx.QueryRowContext(ctx, "SELECT issue_value FROM sessions WHERE session_id=?", w.view.SessionID).Scan(&issue); err != nil {
+			return result, err
+		}
+		result.Goal = rpc.Goal(issue)
+	} else if err := tx.QueryRowContext(ctx, "SELECT json_extract(?,'$.Goal')", w.view.definition).Scan(&result.Goal); err != nil {
+		return result, err
+	}
+	decision := planAction(w.view)
+	result.Action = decision.Action
+	switch decision.Action {
+	case "finished":
+		result.Reason = "Session finished"
+	case "session-resume":
+		result.Reason = "Run session-resume"
+		if decision.Reason != "" {
+			result.Reason += ". " + shortText(decision.Reason)
+		}
+	case "import":
+		result.Reason = "Import a plan"
+	case "approve":
+		result.Actor = "owner"
+		result.Reason = fmt.Sprintf("Approve revision %d", w.view.Revision)
+	case "correct":
+		result.Reason = fmt.Sprintf("Correct revision %d. %s", w.view.Revision, shortText(decision.Reason))
+	default:
+		if w.completed == len(w.tasks) {
+			var checks bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM json_each(?,'$.Shared') WHERE json_extract(value,'$.Title')='Checks')`, w.view.definition).Scan(&checks); err != nil {
+				return result, err
+			}
+			result.Action = "review"
+			result.Reason = "Review the completed work"
+			if checks {
+				result.Action = "verify"
+				result.Reason = "Run the final session checks"
+			}
+		} else if w.completed+w.blocked == len(w.tasks) {
+			result.Action = "blocked"
+			result.Reason = w.blockedReason()
+		} else {
+			w.selectTask(&result)
+		}
+	}
+	return result, nil
+}
+
+func (w workflow) selectTask(next *rpc.SessionNext) {
+	for _, status := range []string{"active", "resume", "open"} {
+		for _, task := range w.tasks {
+			if status == "resume" {
+				if task.Status != "open" || !task.handoff {
+					continue
+				}
+			} else if task.Status != status {
+				continue
+			}
+			next.TaskID = &task.TaskID
+			next.Summary = &task.Summary
+			verb := "Start"
+			next.Action = "start"
+			switch status {
+			case "resume":
+				verb = "Resume"
+				next.Action = "resume"
+			case "active":
+				verb = "Continue"
+				next.Actor = task.holder
+				next.Action = "continue"
+			}
+			next.Reason = fmt.Sprintf("%s #%d %s", verb, task.TaskID, shortText(task.Summary))
+			return
+		}
+	}
+}
+
+func shortText(value string) string {
+	return excerpt(value, 1024)
+}
+func excerpt(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	for !utf8.RuneStart(value[limit]) {
+		limit--
+	}
+	return value[:limit] + "…"
+}
+
+func (w workflow) blockedReason() string {
+	var parts []string
+	for _, task := range w.tasks {
+		if task.Status != "blocked" {
+			continue
+		}
+		if len(parts) == 3 {
+			parts = append(parts, fmt.Sprintf("%d more", w.blocked-3))
+			break
+		}
+		part := fmt.Sprintf("#%d", task.TaskID)
+		if task.blockReason != nil {
+			part += " " + excerpt(*task.blockReason, 160)
+		}
+		if len(task.unmet) > 0 {
+			part += " requires"
+			for i, id := range task.unmet {
+				if i == 4 {
+					part += fmt.Sprintf(" and %d more", len(task.unmet)-4)
+					break
+				}
+				part += fmt.Sprintf(" #%d", id)
+			}
+		}
+		parts = append(parts, part)
+	}
+	return "Blocked. " + strings.Join(parts, ", ") + ". See task-show for details"
+}

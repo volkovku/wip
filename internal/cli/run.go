@@ -85,7 +85,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 			if strings.HasPrefix(args[i], "-test.") {
 				return fmt.Errorf("unknown flag %q", args[i])
 			}
-			if step || cmd.Name() == "task-start" || strings.HasPrefix(cmd.Name(), "plan-") {
+			if step || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || cmd.Name() == "task-start" || strings.HasPrefix(cmd.Name(), "plan-") {
 				name, _, _ := strings.Cut(args[i], "=")
 				if name == "-h" {
 					name = "--help"
@@ -326,6 +326,27 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		return nil
 	}
 
+	listTasks := &Operation{}
+	tasks := command("task-list", "task.list", "List tasks in plan order", listTasks)
+	tasks.Flags().StringVar(&listTasks.SessionID, "session-id", "", "Session UUID")
+	tasks.PreRunE = func(cmd *cobra.Command, args []string) error { return validateSessionID(listTasks.SessionID) }
+	detail := &Operation{}
+	showTask := command("task-show", "task.show", "Show task details and the latest handoff", detail)
+	showTask.Use = "task-show <task_id>"
+	showTask.Flags().StringVar(&detail.SessionID, "session-id", "", "Session UUID")
+	showTask.Args = oneArgument
+	showTask.PreRunE = func(cmd *cobra.Command, args []string) error {
+		id, err := positiveID(args[0])
+		if err != nil {
+			return fmt.Errorf("task ID must be a positive decimal integer")
+		}
+		detail.TaskID = &id
+		return validateSessionID(detail.SessionID)
+	}
+	next := &Operation{}
+	nextCmd := command("session-next", "session.next", "Show the next action", next)
+	nextCmd.Flags().StringVar(&next.SessionID, "session-id", "", "Session UUID")
+	nextCmd.PreRunE = func(cmd *cobra.Command, args []string) error { return validateSessionID(next.SessionID) }
 	status := &Operation{}
 	show := command("session-status", "session.status", "Show session status", status)
 	show.Flags().StringVar(&status.SessionID, "session-id", "", "Session UUID")

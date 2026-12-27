@@ -1,0 +1,26 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/volkovku/wip/internal/cli"
+	"github.com/volkovku/wip/internal/server/bootstrap"
+)
+
+func sessionNext(ctx context.Context, op cli.Operation) error {
+	result, err := bootstrap.SessionNext(ctx, op.SessionID)
+	if err != nil {
+		return stepError(err)
+	}
+	actor := result.Actor
+	if actor == "owner" || actor == "agent" {
+		actor = strings.ToUpper(actor[:1]) + actor[1:]
+	}
+	text := fmt.Sprintf("%s · %d/%d tasks complete\n%s · %s\n", cli.TerminalText(result.Goal), result.Completed, result.Total, cli.TerminalText(actor), cli.TerminalText(result.Reason))
+	if result.TaskID != nil {
+		text += fmt.Sprintf("Details available via wip task-show %d --session-id %s\n", *result.TaskID, result.SessionID)
+	}
+	return writePlan(op.JSON, result, text)
+}

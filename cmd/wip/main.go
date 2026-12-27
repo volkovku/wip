@@ -38,6 +38,12 @@ func execute(op cli.Operation) error {
 		return planPreview(ctx, op)
 	case "plan-import":
 		return planImport(ctx, op)
+	case "task-list":
+		return taskList(ctx, op)
+	case "task-show":
+		return taskShow(ctx, op)
+	case "session-next":
+		return sessionNext(ctx, op)
 	case "session-status":
 		return sessionStatus(ctx, op)
 	case "step-finish":

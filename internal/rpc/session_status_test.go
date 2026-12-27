@@ -14,12 +14,13 @@ import (
 )
 
 func TestSessionStatusRPC(t *testing.T) {
+	const workflow = `,"workflow":{"revision":null,"approval":null,"stage":"import","completed":0,"total":0,"blocked":0,"reason":"Import a plan","latest_reports":[]}`
 	const id = "51a935b3-1f24-4832-92e4-712ce2504917"
 	handler := rpc.Handler(endpoint, credential, func() {}, rpc.SessionMethods{Status: func(_ context.Context, selector string) (rpc.SessionStatus, error) {
 		if selector != id {
 			return rpc.SessionStatus{}, rpc.ErrSessionNotFound
 		}
-		return rpc.SessionStatus{SessionID: id, ProjectID: "ader", Goal: "goal", State: "open", Branch: "main", WorkingTree: "/tree", LastActivityAt: "2026-12-26T12:00:00Z", StartedAt: "2026-12-26T12:00:00Z", Issue: rpc.Issue{Kind: "prompt", Value: "goal"}}, nil
+		return rpc.SessionStatus{SessionID: id, ProjectID: "ader", Goal: "goal", State: "open", Branch: "main", WorkingTree: "/tree", LastActivityAt: "2026-12-26T12:00:00Z", StartedAt: "2026-12-26T12:00:00Z", Issue: rpc.Issue{Kind: "prompt", Value: "goal"}, Workflow: rpc.Workflow{Stage: "import", Reason: "Import a plan", LatestReports: []json.RawMessage{}}}, nil
 	}})
 	send := func(params string) string {
 		rec := httptest.NewRecorder()
@@ -34,14 +35,15 @@ func TestSessionStatusRPC(t *testing.T) {
 	if got := send(`{"session_id":"a34aaf27-6877-4e16-ad37-ba859949e135"}`); !hasErrorCode(got, rpc.CodeSessionNotFound) {
 		t.Errorf("unknown: %s", got)
 	}
-	if got := send(`{"session_id":"` + strings.ToUpper(id) + `"}`); got != `{"jsonrpc":"2.0","id":"read","result":{"last_activity_at":"2026-12-26T12:00:00Z","session_id":"`+id+`","project_id":"ader","goal":"goal","state":"open","branch":"main","working_tree":"/tree","started_at":"2026-12-26T12:00:00Z","finished_at":null,"issue":{"kind":"prompt","value":"goal"}}}`+"\n" {
+	if got := send(`{"session_id":"` + strings.ToUpper(id) + `"}`); got != `{"jsonrpc":"2.0","id":"read","result":{"last_activity_at":"2026-12-26T12:00:00Z","session_id":"`+id+`","project_id":"ader","goal":"goal","state":"open","branch":"main","working_tree":"/tree","started_at":"2026-12-26T12:00:00Z","finished_at":null,"issue":{"kind":"prompt","value":"goal"}`+workflow+`}}`+"\n" {
 		t.Errorf("status: %s", got)
 	}
 }
 
 func TestSessionStatusClientMetadata(t *testing.T) {
+	const workflow = `,"workflow":{"revision":null,"approval":null,"stage":"import","completed":0,"total":0,"blocked":0,"reason":"Import a plan","latest_reports":[]}`
 	const id = "51a935b3-1f24-4832-92e4-712ce2504917"
-	const base = `{"last_activity_at":"2026-12-26T12:00:00Z","session_id":"` + id + `","project_id":" ader ","goal":"goal","state":"open","branch":" main ","working_tree":" /tree ","started_at":"2026-12-26T12:00:00Z","finished_at":null,"issue":{"kind":"prompt","value":"\n goal \nmore"}}`
+	const base = `{"last_activity_at":"2026-12-26T12:00:00Z","session_id":"` + id + `","project_id":" ader ","goal":"goal","state":"open","branch":" main ","working_tree":" /tree ","started_at":"2026-12-26T12:00:00Z","finished_at":null,"issue":{"kind":"prompt","value":"\n goal \nmore"}` + workflow + `}`
 	query := func(result string) (rpc.SessionStatus, error) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var request struct{ ID json.RawMessage }
@@ -56,6 +58,7 @@ func TestSessionStatusClientMetadata(t *testing.T) {
 		return rpc.GetSessionStatus(t.Context(), server.URL+"/rpc", credential, id)
 	}
 	finished := strings.Replace(base, `"state":"open"`, `"state":"finished"`, 1)
+	finished = strings.Replace(finished, "import", "finished", 1)
 	finished = strings.Replace(finished, `"finished_at":null`, `"finished_at":"2026-12-26T12:00:01Z"`, 1)
 	if _, err := query(finished); !errors.Is(err, rpc.ErrProtocol) {
 		t.Errorf("activity before finish: %v", err)

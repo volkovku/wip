@@ -1,0 +1,66 @@
+package rpc
+
+import (
+	"context"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"uuid"
+)
+
+type QueryIdentity struct {
+	StartResult
+	Revision *int64  `json:"revision"`
+	Approval *string `json:"approval"`
+}
+type SessionNext struct {
+	QueryIdentity
+	Goal      string  `json:"goal"`
+	Completed int     `json:"completed"`
+	Total     int     `json:"total"`
+	Action    string  `json:"action"`
+	Actor     string  `json:"actor"`
+	Reason    string  `json:"reason"`
+	TaskID    *int64  `json:"task_id"`
+	Summary   *string `json:"summary"`
+}
+
+func GetSessionNext(ctx context.Context, endpoint, credential, selector string) (SessionNext, error) {
+	id, err := uuid.Parse(selector)
+	if err != nil {
+		return SessionNext{}, err
+	}
+	raw, err := call(ctx, endpoint, credential, "session.next", struct {
+		SessionID string `json:"session_id"`
+	}{selector})
+	if err != nil {
+		return SessionNext{}, err
+	}
+	var result SessionNext
+	fields := object(raw)
+	if len(fields) != 12 || !requiredValues(fields, "completed", "total") || fields["revision"] == nil || fields["approval"] == nil || fields["task_id"] == nil || fields["summary"] == nil || jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil {
+		return SessionNext{}, ErrProtocol
+	}
+	if !result.valid(id.String()) || result.Goal == "" || result.Completed < 0 || result.Total < result.Completed || !ValidActor(result.Actor) || result.Reason == "" {
+		return SessionNext{}, ErrProtocol
+	}
+	if !validDecision(result.Revision, result.Approval, result.Action, result.Total, result.Completed) || !result.validTask() {
+		return SessionNext{}, ErrProtocol
+	}
+	return result, nil
+}
+func (result SessionNext) validTask() bool {
+	if result.Action == "start" || result.Action == "resume" || result.Action == "continue" {
+		return result.TaskID != nil && *result.TaskID > 0 && result.Summary != nil && *result.Summary != ""
+	}
+	return result.TaskID == nil && result.Summary == nil
+}
+func sessionNext(ctx context.Context, fields map[string]json.RawMessage, methods SessionMethods) (json.RawMessage, *Error) {
+	id := querySessionID(fields)
+	if len(fields) != 1 || id == "" {
+		return nil, &Error{CodeInvalidParams, "Invalid params"}
+	}
+	if methods.Next == nil {
+		return nil, &Error{CodeMethodNotFound, "Method not found"}
+	}
+	return queryResult(methods.Next(ctx, id))
+}

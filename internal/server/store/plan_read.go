@@ -11,9 +11,11 @@ import (
 
 type planView struct {
 	rpc.PlanRevision
-	definition string
-	reason     string
-	finished   bool
+	definition  string
+	reason      string
+	finished    bool
+	paused      bool
+	pauseReason string
 }
 
 type planQuery interface {
@@ -26,13 +28,14 @@ func loadPlan(ctx context.Context, db planQuery, selector rpc.PlanSelector) (pla
 	view := planView{}
 	view.SessionID = selector.SessionID
 	var number sql.NullInt64
-	err := db.QueryRowContext(ctx, `SELECT s.project_id,s.finished_at IS NOT NULL,p.revision,coalesce(p.definition,''),
+	err := db.QueryRowContext(ctx, `SELECT s.project_id,s.finished_at IS NOT NULL,pause.session_id IS NOT NULL,coalesce(pause.reason,''),p.revision,coalesce(p.definition,''),
  coalesce(substr(e.kind,6),'pending'),coalesce(e.reason,'')
  FROM sessions s
+ LEFT JOIN session_pauses pause ON pause.session_id=s.session_id
  LEFT JOIN plans p ON p.session_id=s.session_id AND (? IS NULL OR p.revision=?)
  LEFT JOIN events e ON e.event_id=(SELECT event_id FROM events WHERE session_id=p.session_id AND revision=p.revision
  AND kind IN ('plan-approved','plan-rejected') ORDER BY event_id DESC LIMIT 1)
- WHERE s.session_id=? ORDER BY p.revision DESC LIMIT 1`, selector.Revision, selector.Revision, selector.SessionID).Scan(&view.ProjectID, &view.finished, &number, &view.definition, &view.Approval, &view.reason)
+ WHERE s.session_id=? ORDER BY p.revision DESC LIMIT 1`, selector.Revision, selector.Revision, selector.SessionID).Scan(&view.ProjectID, &view.finished, &view.paused, &view.pauseReason, &number, &view.definition, &view.Approval, &view.reason)
 	if err == sql.ErrNoRows {
 		return view, rpc.ErrSessionNotFound
 	}

@@ -61,9 +61,9 @@ func Handler(endpoint, credential string, stop func(), sessions SessionMethods) 
 		enc.SetEscapeHTML(false)
 		limit := maxBodyBytes
 		if reply.status && reply.Result != nil {
-			limit = maxStatusBytes
+			limit = maxStatusBytes + workflowAllowance
 		}
-		if err := enc.Encode(reply); err != nil || bodyOut.Len() > limit {
+		if err := enc.Encode(reply); err != nil || bodyOut.Len() > limit || reply.status && reply.Result != nil && !statusSizeFits(bodyOut.Len(), reply.Result) {
 			http.Error(w, "RPC response exceeds 8 MiB", http.StatusRequestEntityTooLarge)
 			return
 		}
@@ -80,4 +80,11 @@ func ResultFits(id, result json.RawMessage) bool {
 func resultSize(id, result json.RawMessage) int {
 	const envelope = `{"jsonrpc":"2.0","id":,"result":}` + "\n"
 	return len(envelope) + len(id) + len(result)
+}
+
+func (reply response) fits() bool {
+	if reply.status {
+		return statusSizeFits(resultSize(reply.ID, reply.Result), reply.Result)
+	}
+	return ResultFits(reply.ID, reply.Result)
 }

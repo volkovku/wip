@@ -1,0 +1,49 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"strconv"
+	"time"
+
+	"github.com/volkovku/wip/internal/rpc"
+)
+
+func TrackQuery(db *sql.DB, now func() time.Time) rpc.QueryTracker {
+	return func(ctx context.Context, session, command string, task *int64, started time.Time) (rpc.QueryFinish, error) {
+		var id int64
+		err := db.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,command,task_id,started_at,origin,outcome,after_finish)
+SELECT session_id,?,?,?,'server','running',finished_at IS NOT NULL FROM sessions WHERE session_id=? RETURNING invocation_id`, command, task, started.UnixMicro(), session).Scan(&id)
+		if err == sql.ErrNoRows {
+			return nil, rpc.ErrSessionNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, rejection *rpc.Error, size int) error {
+			end := now()
+			outcome := "succeeded"
+			var code any
+			if rejection != nil {
+				outcome = "rejected"
+				if rejection.Code == rpc.CodeInternalError {
+					outcome = "failed"
+				}
+				code = strconv.Itoa(rejection.Code)
+			}
+			var bytes any
+			if size >= 0 {
+				bytes = size
+			}
+			res, err := db.ExecContext(ctx, `UPDATE command_invocations SET finished_at=?,duration_ms=?,outcome=?,error_code=?,response_bytes=? WHERE invocation_id=?`, max(end.UnixMicro(), started.UnixMicro()), max(0, end.Sub(started).Milliseconds()), outcome, code, bytes, id)
+			if err == nil {
+				var count int64
+				count, err = res.RowsAffected()
+				if err == nil && count != 1 {
+					return sql.ErrNoRows
+				}
+			}
+			return err
+		}, nil
+	}
+}

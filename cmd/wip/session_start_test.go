@@ -86,9 +86,12 @@ ORDER BY i.invocation_id`)
 	checkSessionCounts(t, db, 1, 2)
 }
 
-func checkSessionCounts(t *testing.T, db *sql.DB, projects, sessions int) {
+func checkSessionCounts(t *testing.T, db *sql.DB, projects, sessions int, reads ...int) {
 	t.Helper()
 	for table, want := range map[string]int{"projects": projects, "sessions": sessions, "command_invocations": sessions, "events": sessions} {
+		if table == "command_invocations" && len(reads) > 0 {
+			want += reads[0]
+		}
 		var n int
 		if err := db.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil || n != want {
 			t.Fatalf("%s: count %d, error %v", table, n, err)

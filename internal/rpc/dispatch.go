@@ -29,7 +29,18 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		return reply, false, http.StatusOK
 	}
 	reply.ID = id
-	params := object(fields["params"])
+	params, valid := objectMembers(fields["params"])
+	var finish QueryFinish
+	switch method {
+	case "session.status", "session.next", "task.list", "task.show":
+		finish, reply.Error = beginQuery(ctx, sessions.TrackQuery, method, params, started)
+		if reply.Error != nil {
+			return reply, false, http.StatusOK
+		}
+	}
+	if !valid {
+		params = nil
+	}
 	switch method {
 	case "server.state", "server.stop":
 		if params == nil || len(params) != 0 {
@@ -47,6 +58,12 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 			return reply, true, http.StatusOK
 		}
 		reply.Result = serverState(endpoint)
+	case "task.list":
+		reply.Result, reply.Error = taskList(ctx, params, sessions)
+	case "task.show":
+		reply.Result, reply.Error = taskShow(ctx, params, sessions)
+	case "session.next":
+		reply.Result, reply.Error = sessionNext(ctx, params, sessions)
 	case "session.status":
 		reply.status = true
 		reply.Result, reply.Error = sessionStatus(ctx, params, sessions)
@@ -70,6 +87,22 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = sessionStart(ctx, params, sessions.Start, started, id)
 	default:
 		reply.Error = &Error{CodeMethodNotFound, "Method not found"}
+	}
+	if finish != nil {
+		size := len(reply.Result)
+		rejection := reply.Error
+		if rejection != nil {
+			data, _ := json.Marshal(rejection)
+			size = len(data)
+		} else if !reply.fits() {
+			rejection = &Error{CodeInternalError, "RPC response exceeds 8 MiB"}
+			reply.Result = nil
+			size = -1
+		}
+		if err := finish(context.WithoutCancel(ctx), rejection, size); err != nil {
+			reply.Result = nil
+			reply.Error = &Error{CodeInternalError, "Could not record query"}
+		}
 	}
 	if reply.Result == nil && reply.Error == nil {
 		return reply, false, http.StatusRequestEntityTooLarge

@@ -53,7 +53,7 @@ func TestSessionStep(t *testing.T) {
 	}
 	run("server-stop")
 	var n int
-	if err := db.QueryRow("SELECT (SELECT count(*) FROM steps)+(SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations)").Scan(&n); err != nil || n != 5 {
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM steps)+(SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations)").Scan(&n); err != nil || n != 9 {
 		t.Fatalf("rows %d, %v", n, err)
 	}
 }

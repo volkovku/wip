@@ -1,0 +1,118 @@
+package rpc
+
+import (
+	"context"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"uuid"
+)
+
+type TaskDetail struct {
+	QueryIdentity
+	TaskSummary
+	Details            string   `json:"details"`
+	SharedRequirements []Rule   `json:"shared_requirements"`
+	Requirements       []Rule   `json:"requirements"`
+	Examples           *string  `json:"examples"`
+	Criteria           []Rule   `json:"criteria"`
+	SessionChecks      *string  `json:"session_checks"`
+	Checks             *string  `json:"checks"`
+	Claim              *Claim   `json:"claim"`
+	BlockReason        *string  `json:"block_reason"`
+	UnmetPrerequisites []int64  `json:"unmet_prerequisites"`
+	Handoff            *Handoff `json:"handoff"`
+}
+type Rule struct {
+	ID   int64  `json:"id"`
+	Text string `json:"text"`
+}
+type Claim struct {
+	Actor  string `json:"actor"`
+	StepID int64  `json:"step_id"`
+}
+type Handoff struct {
+	Reporter      string   `json:"reporter"`
+	Done          []string `json:"done"`
+	Remaining     []string `json:"remaining"`
+	Decisions     []string `json:"decisions"`
+	Uncertainties []string `json:"uncertainties"`
+}
+
+func GetTaskShow(ctx context.Context, endpoint, credential, selector string, task int64) (TaskDetail, error) {
+	id, err := uuid.Parse(selector)
+	if err != nil || task <= 0 {
+		return TaskDetail{}, ErrProtocol
+	}
+	raw, err := call(ctx, endpoint, credential, "task.show", struct {
+		SessionID string `json:"session_id"`
+		TaskID    int64  `json:"task_id"`
+	}{selector, task})
+	if err != nil {
+		return TaskDetail{}, err
+	}
+	var result TaskDetail
+	fields := object(raw)
+	if len(fields) != 18 || !requiredValues(fields, "details") || jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil {
+		return TaskDetail{}, ErrProtocol
+	}
+	for _, key := range []string{"examples", "session_checks", "checks", "claim", "block_reason", "handoff"} {
+		if fields[key] == nil {
+			return TaskDetail{}, ErrProtocol
+		}
+	}
+	if !result.QueryIdentity.valid(id.String()) || result.Revision == nil || !result.TaskSummary.valid() || result.TaskID != task || !result.validDetail() {
+		return TaskDetail{}, ErrProtocol
+	}
+	return result, nil
+}
+func (result TaskDetail) validDetail() bool {
+	if result.SharedRequirements == nil || result.Requirements == nil || result.Criteria == nil || result.UnmetPrerequisites == nil {
+		return false
+	}
+	if result.Status == "blocked" && result.BlockReason == nil && len(result.UnmetPrerequisites) == 0 {
+		return false
+	}
+	if result.Claim != nil && (!ValidActor(result.Claim.Actor) || result.Claim.StepID <= 0) {
+		return false
+	}
+	if result.Status == "active" && result.Claim == nil || result.Status == "open" && result.Claim != nil {
+		return false
+	}
+	if result.Handoff != nil {
+		h := result.Handoff
+		if !ValidActor(h.Reporter) || h.Done == nil || h.Remaining == nil || h.Decisions == nil || h.Uncertainties == nil {
+			return false
+		}
+	}
+	for _, rules := range [][]Rule{result.SharedRequirements, result.Requirements, result.Criteria} {
+		for _, rule := range rules {
+			if rule.ID <= 0 || rule.Text == "" {
+				return false
+			}
+		}
+	}
+	for _, id := range result.UnmetPrerequisites {
+		if id <= 0 {
+			return false
+		}
+	}
+	return true
+}
+func taskShow(ctx context.Context, fields map[string]json.RawMessage, methods SessionMethods) (json.RawMessage, *Error) {
+	id := querySessionID(fields)
+	task := queryTaskID(fields)
+	if len(fields) != 2 || id == "" || task == nil {
+		return nil, &Error{CodeInvalidParams, "Invalid params"}
+	}
+	if methods.TaskShow == nil {
+		return nil, &Error{CodeMethodNotFound, "Method not found"}
+	}
+	return queryResult(methods.TaskShow(ctx, id, *task))
+}
+func queryTaskID(fields map[string]json.RawMessage) *int64 {
+	var task int64
+	if jsonv2.Unmarshal(fields["task_id"], &task) != nil || task <= 0 {
+		return nil
+	}
+	return &task
+}

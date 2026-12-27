@@ -371,7 +371,7 @@ func TestAtomicUpgrade(t *testing.T) {
 	exec(t, db, insertStep, session, nil, "review", start, nil, nil, false)
 	closeStore(t, db)
 	db = openStore(t)
-	scalar(t, db, "0,1,2,3,4,5,6,7,8", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
+	scalar(t, db, "0,1,2,3,4,5,6,7,8,9,10", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
 	scalar(t, db, session, "SELECT session_id FROM steps WHERE finished_at IS NULL")
 	scalar(t, db, 0, "SELECT count(*) FROM events")
 }
@@ -382,7 +382,7 @@ func TestInitializedStore(t *testing.T) {
 	scalar(t, db, 0, "SELECT version_id FROM goose_db_version")
 	closeStore(t, db)
 	db = openStore(t)
-	scalar(t, db, "0,1,2,3,4,5,6,7,8", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
+	scalar(t, db, "0,1,2,3,4,5,6,7,8,9,10", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
 }
 
 func TestIncompatibleStore(t *testing.T) {
@@ -502,7 +502,7 @@ func TestPlanUpgrade(t *testing.T) {
 	closeStore(t, db)
 	for range 2 {
 		db = openStore(t)
-		scalar(t, db, 8, "SELECT max(version_id) FROM goose_db_version")
+		scalar(t, db, 10, "SELECT max(version_id) FROM goose_db_version")
 		scalar(t, db, 1, "SELECT count(*) FROM tasks WHERE state='closed' AND task_id=3")
 		scalar(t, db, 2, "SELECT count(*) FROM steps WHERE task_id IN (3,4)")
 		scalar(t, db, 1, "SELECT count(*) FROM tasks")
@@ -523,11 +523,39 @@ func TestDecisionUpgrade(t *testing.T) {
 	closeStore(t, db)
 	for range 2 {
 		db = openStore(t)
-		scalar(t, db, 8, "SELECT max(version_id) FROM goose_db_version")
+		scalar(t, db, 10, "SELECT max(version_id) FROM goose_db_version")
 		scalar(t, db, 1, "SELECT count(*) FROM tasks WHERE state='closed' AND task_id=3")
 		scalar(t, db, 1, "SELECT count(*) FROM plans JOIN events USING(session_id,revision) WHERE kind='plan-imported' AND json_extract(definition,'$.Goal')='Goal'")
 		scalar(t, db, 2, "SELECT count(*) FROM steps WHERE task_id IN (3,4)")
 		scalar(t, db, 1, "SELECT count(*) FROM tasks")
+		closeStore(t, db)
+	}
+}
+
+func TestWorkflowUpgrade(t *testing.T) {
+	path := isolate(t, t.TempDir())
+	db := oldStore(t, path, 8)
+	addSession(t, db, session)
+	addSession(t, db, otherSession)
+	exec(t, db, "INSERT INTO tasks VALUES (?,3,'open'),(?,4,'open'),(?,3,'open')", session, session, otherSession)
+	exec(t, db, "INSERT INTO plans VALUES (?,1,?)", session, `{"Goal":"Links","Tasks":[{"ID":3,"Summary":"Three"},{"ID":4,"Summary":"Four"}]}`)
+	exec(t, db, insertInvocation, session, "plan-approve", "owner", nil, nil, start, start, 0, "server", "succeeded", nil, 30, false, false)
+	exec(t, db, "INSERT INTO events(session_id,invocation_id,recorded_at,kind,revision) VALUES (?,1,?,'plan-approved',1)", session, start)
+	exec(t, db, insertStep, session, 3, "implementation", start, nil, nil, false)
+	exec(t, db, insertInvocation, session, "task-start", "Ada", 3, 1, start, start, 0, "server", "succeeded", nil, 30, false, false)
+	exec(t, db, "INSERT INTO events(session_id,invocation_id,actor_id,task_id,recorded_at,kind,revision) VALUES (?,2,'Ada',3,?,'task-started',1)", session, start)
+	exec(t, db, "INSERT INTO events(session_id,invocation_id,actor_id,task_id,step_id,recorded_at,kind,revision) VALUES (?,2,'Ada',3,1,?,'step-started',1)", session, start)
+	closeStore(t, db)
+	for range 2 {
+		db = openStore(t)
+		next, err := store.SessionNext(db)(t.Context(), session)
+		if err != nil || next.Action != "continue" || next.Actor != "Ada" || next.TaskID == nil || *next.TaskID != 3 {
+			t.Fatal(next, err)
+		}
+		reject(t, db, "INSERT INTO task_dependencies VALUES (?,1,3,4)", otherSession)
+		reject(t, db, "INSERT INTO task_dependencies VALUES (?,1,3,3)", session)
+		reject(t, db, "INSERT INTO task_blocks VALUES (?,4,'Hold')", otherSession)
+		exec(t, db, "INSERT OR IGNORE INTO task_blocks VALUES (?,3,'Other')", otherSession)
 		closeStore(t, db)
 	}
 }

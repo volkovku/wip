@@ -143,7 +143,7 @@ func TestStatusActivityLimit(t *testing.T) {
 		return rec
 	}
 	read := func() *httptest.ResponseRecorder { return send("session.status", `{"session_id":"`+id+`"}`) }
-	if rec := read(); rec.Code != 200 || rec.Body.Len() != limit+49 {
+	if rec := read(); rec.Code != 200 || rec.Body.Len() != limit+49+len(`,"workflow":{"revision":null,"approval":null,"stage":"import","completed":0,"total":0,"blocked":0,"reason":"Import a plan","latest_reports":[]}`) {
 		t.Fatalf("legacy status %d, bytes %d", rec.Code, rec.Body.Len())
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

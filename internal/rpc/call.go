@@ -60,27 +60,42 @@ func authorization(credential string, body []byte) string {
 // Inspect member presence separately from decoding so null and missing fields
 // remain distinguishable. Duplicate names must never override a prior method.
 func object(data []byte) map[string]json.RawMessage {
-	if !utf8.Valid(data) || !json.Valid(data) {
+	fields, valid := objectMembers(data)
+	if !valid {
 		return nil
+	}
+	return fields
+}
+
+// Keep unique selectors for attribution even when another argument is duplicated.
+func objectMembers(data []byte) (map[string]json.RawMessage, bool) {
+	if !utf8.Valid(data) || !json.Valid(data) {
+		return nil, false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	if token, _ := decoder.Token(); token != json.Delim('{') {
-		return nil
+		return nil, false
 	}
 	fields := make(map[string]json.RawMessage)
+	valid := true
 	for decoder.More() {
 		token, err := decoder.Token()
 		name, ok := token.(string)
-		if err != nil || !ok || fields[name] != nil {
-			return nil
+		if err != nil || !ok {
+			return nil, false
 		}
 		var value json.RawMessage
 		if err := decoder.Decode(&value); err != nil {
-			return nil
+			return nil, false
 		}
-		fields[name] = value
+		if _, exists := fields[name]; exists {
+			valid = false
+			fields[name] = nil
+		} else {
+			fields[name] = value
+		}
 	}
-	return fields
+	return fields, valid
 }
 
 func matchesString(raw json.RawMessage, expected string) bool {
@@ -123,7 +138,7 @@ func call(ctx context.Context, endpoint, credential, method string, params any) 
 	}
 	limit := maxBodyBytes
 	if method == "session.status" {
-		limit = maxStatusBytes
+		limit = maxStatusBytes + workflowAllowance
 	}
 	if method == "server.state" || method == "server.stop" {
 		limit = maxLifecycleBytes
@@ -150,6 +165,9 @@ func call(ctx context.Context, endpoint, credential, method string, params any) 
 			return nil, ErrProtocol
 		}
 		return nil, &rejection
+	}
+	if method == "session.status" && !statusSizeFits(len(data), fields["result"]) {
+		return nil, ErrProtocol
 	}
 	if fields["result"] == nil {
 		return nil, ErrProtocol

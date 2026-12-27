@@ -18,11 +18,18 @@ func RecommendPlan(ctx context.Context, db *sql.DB, session string) (PlanRecomme
 	if err != nil && err != rpc.ErrPlanNotFound {
 		return PlanRecommendation{}, err
 	}
+	return planAction(view), nil
+}
+
+func planAction(view planView) PlanRecommendation {
 	result := PlanRecommendation{Revision: view.Revision}
 	switch {
 	case view.finished:
 		result.Action = "finished"
-	case err == rpc.ErrPlanNotFound:
+	case view.paused:
+		result.Action = "session-resume"
+		result.Reason = view.pauseReason
+	case view.Revision == 0:
 		result.Action = "import"
 	case view.Approval == "pending":
 		result.Action = "approve"
@@ -32,5 +39,5 @@ func RecommendPlan(ctx context.Context, db *sql.DB, session string) (PlanRecomme
 	default:
 		result.Action = "continue"
 	}
-	return result, nil
+	return result
 }

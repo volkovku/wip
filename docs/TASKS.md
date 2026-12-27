@@ -31,7 +31,7 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
   - `criterion-add`, `criterion-edit`, `criterion-delete`, `criterion-list`
 - [x] [WIP-07 — Bind approval to the plan](tasks/WIP-07-plan-approval.md)
   - `plan-approve`, `plan-reject` and the initial `task-start` claim with an implementation step
-- [ ] [WIP-08 — Implement agent queries](tasks/WIP-08-agent-queries.md)
+- [x] [WIP-08 — Implement agent queries](tasks/WIP-08-agent-queries.md)
   - `task-list`, `task-show`, `session-next`
 - [ ] [WIP-09 — Show progress in a local browser](tasks/WIP-09-web-dashboard.md)
 

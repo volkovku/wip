@@ -55,7 +55,7 @@ func TestSessionIssueImports(t *testing.T) {
 			t.Errorf("%q: %s (%v)", tc.input, raw, err)
 		}
 	}
-	checkSessionCounts(t, db, 1, len(ids))
+	checkSessionCounts(t, db, 1, len(ids), len(ids))
 	output(t, cmd("server-stop"))
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestSessionIssueImports(t *testing.T) {
 			t.Errorf("status changed after restart: %q", raw)
 		}
 	}
-	checkSessionCounts(t, db, 1, len(ids))
+	checkSessionCounts(t, db, 1, len(ids), len(ids)*2)
 	if calls.Load() != 0 {
 		t.Errorf("external requests: %d", calls.Load())
 	}
@@ -104,7 +104,7 @@ func TestSessionIssueBoundaries(t *testing.T) {
 		bad.Dir = home
 		bad.Env = cmd("server-state").Env
 		failure(t, bad, hint)
-		checkSessionCounts(t, db, 1, 1)
+		checkSessionCounts(t, db, 1, 1, 1)
 	}
 	for _, tc := range []struct{ value, hint string }{{value + "b", "1 MiB"}, {"", "blank"}, {" \t\r\n", "blank"}, {"\xff", "UTF-8"}} {
 		if err := os.WriteFile(file, []byte(tc.value), 0600); err != nil {

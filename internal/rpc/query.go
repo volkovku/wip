@@ -1,0 +1,100 @@
+package rpc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+	"uuid"
+)
+
+type QueryFinish func(context.Context, *Error, int) error
+type QueryTracker func(context.Context, string, string, *int64, time.Time) (QueryFinish, error)
+
+func querySessionID(fields map[string]json.RawMessage) string {
+	var selector string
+	if !nonblank(fields["session_id"], &selector) {
+		return ""
+	}
+	id, err := uuid.Parse(selector)
+	if err != nil {
+		return ""
+	}
+	return id.String()
+}
+
+func beginQuery(ctx context.Context, track QueryTracker, method string, fields map[string]json.RawMessage, started time.Time) (QueryFinish, *Error) {
+	session := querySessionID(fields)
+	if track == nil || session == "" {
+		return nil, nil
+	}
+	var task *int64
+	if method == "task.show" {
+		task = queryTaskID(fields)
+	}
+	finish, err := track(ctx, session, strings.Replace(method, ".", "-", 1), task, started)
+	if errors.Is(err, ErrSessionNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, &Error{CodeInternalError, "Could not record query"}
+	}
+	return finish, nil
+}
+
+func queryResult(value any, err error) (json.RawMessage, *Error) {
+	if err != nil {
+		if !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, ErrPlanNotFound) && !errors.Is(err, ErrTaskNotFound) {
+			return nil, &Error{CodeInternalError, "Could not read query"}
+		}
+		return stepResult(nil, err)
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil, &Error{CodeInternalError, "Could not encode query"}
+	}
+	return data, nil
+}
+
+func (q QueryIdentity) valid(session string) bool {
+	if q.SessionID != session || !validProjectID(q.ProjectID) {
+		return false
+	}
+	if q.Revision == nil {
+		return q.Approval == nil
+	}
+	return q.Approval != nil && (PlanRevision{q.StartResult, *q.Revision, *q.Approval}).valid(session)
+}
+
+func validDecision(revision *int64, approval *string, action string, total, completed int) bool {
+	if revision == nil {
+		return approval == nil && total == 0 && completed == 0 && (action == "import" || action == "finished" || action == "session-resume")
+	}
+	if *revision <= 0 || approval == nil || total <= 0 {
+		return false
+	}
+	switch action {
+	case "finished", "session-resume":
+		return *approval == "pending" || *approval == "approved" || *approval == "rejected"
+	case "approve":
+		return *approval == "pending"
+	case "correct":
+		return *approval == "rejected"
+	case "verify", "review":
+		return *approval == "approved" && completed == total
+	case "start", "resume", "continue", "blocked":
+		return *approval == "approved" && completed < total
+	}
+	return false
+}
+
+// JSON null otherwise decodes to the same Go value as a valid zero or empty string.
+func requiredValues(fields map[string]json.RawMessage, keys ...string) bool {
+	for _, key := range keys {
+		if fields[key] == nil || string(fields[key]) == "null" {
+			return false
+		}
+	}
+	return true
+}

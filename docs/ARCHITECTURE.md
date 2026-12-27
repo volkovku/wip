@@ -53,6 +53,9 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `session-list` | `session.list` | None. Optional `project_id` filter |
 | `session-start` | `session.start` | `project_id`, `issue`, `branch`, `working_tree` |
 | `session-status` | `session.status` | `session_id` |
+| `session-next` | `session.next` | `session_id` |
+| `task-list` | `task.list` | `session_id` |
+| `task-show` | `task.show` | `session_id`, positive integer `task_id` |
 | `plan-import` | `plan.import` | `session_id`, `markdown` |
 | `plan-export` | `plan.export` | `session_id`, optional integer `revision` |
 | `plan-preview` | `plan.preview` | `session_id`, optional integer `revision` |
@@ -103,7 +106,7 @@ The next request needs only the new session ID to locate the work.
 }
 ```
 
-The current build supports lifecycle, session, plan, task start and step methods. The table also includes planned methods. Requests and mutation responses allow up to 8 MiB per encoded body, including the envelope. The server checks the encoded mutation result, echoed ID and newline before commit. Oversized bodies return HTTP 413. Only successful `session.status` replies allow an extra 49 bytes for `last_activity_at`, preserving access to existing sessions at the old limit. Session creation checks the expanded status against that limit. The discovery record retains its separate 4 KiB limit.
+The current build supports lifecycle, session, plan, task start and step methods. The table also includes planned methods. Requests and responses allow up to 8 MiB per encoded body, including the envelope. The server checks the encoded mutation result, echoed ID and newline before commit. Oversized bodies return HTTP 413. Only successful `session.status` replies allow an extra 49 bytes for `last_activity_at` and up to 8192 encoded bytes for the `workflow` member, including its comma and key. The server and client check the metadata and workflow allowances separately. Session creation checks the expanded status against that limit. The discovery record retains its separate 4 KiB limit.
 
 Use the standard JSON-RPC errors for malformed requests and invalid parameters. Reject invalid parameters with -32602 and an unknown session with -32001. Keep transport failures distinguishable from server rejections. Never automatically retry a mutation after losing its response.
 
@@ -130,7 +133,7 @@ Find or create the project by the exact supplied `project_id`. Sessions with the
 
 In one transaction, store the project association, new session UUID, issue, branch, worktree label, UTC start time, initial event and first command invocation. Each successful start creates a distinct session, even on the same branch. The default CLI output is the bare `session_id` followed by a newline. With `--json`, print the result object.
 
-The `session.status` result contains `session_id`, `project_id`, `goal`, `state`, `branch`, `working_tree`, `started_at`, `last_activity_at`, nullable `finished_at` and the complete typed `issue`. The server derives state from the finish time and reports UTC timestamps in RFC 3339. Equivalent UUID spellings select the same canonical ID.
+The `session.status` result contains `session_id`, `project_id`, `goal`, `state`, `branch`, `working_tree`, `started_at`, `last_activity_at`, nullable `finished_at`, the complete typed `issue` and a `workflow` summary. The server derives state from the finish time and pause record and reports UTC timestamps in RFC 3339. Equivalent UUID spellings select the same canonical ID.
 
 The [discovery commands](WORKFLOW.md#finding-a-session) query collections without selecting a session. Every command targeting an existing session requires `--session-id`. Resolve task, requirement, criterion and step IDs inside that session. Reject missing, malformed and unknown selectors even when only one session exists.
 
@@ -146,6 +149,14 @@ Decision writes check the latest revision of an open session in the same immedia
 
 Plan errors use -32006 for invalid Markdown, -32007 for no plan, -32008 for a missing revision, -32009 for duplicate IDs, -32010 for active task removal, -32011 for a retired ID, -32012 for a repeated legacy import, -32013 for oversized views and -32014 for a legacy ID conflicting with an existing task. Unknown sessions use -32001 and finished sessions reject imports with -32005.
 
+## Agent queries
+
+The four [agent queries](WORKFLOW.md#agent-workflow) use one SQLite snapshot each. The server reads current membership and order from the latest plan and joins task states and live claims by session and task ID. A pause overrides plan decisions. A finish record takes precedence over a pause. A block or an incomplete prerequisite excludes a task from selection without releasing its claim. The server counts each blocked task once.
+
+Schema 9 stores handoffs ordered by persistent ID. Schema 10 adds session pauses, task blocks and revision-scoped dependencies. Details read only the applicable sections and the newest handoff for that task. Missing plans return -32007 for list and show. Missing and retired tasks return -32002.
+
+Status reasons, task summary excerpts in recommendations and rejection or pause excerpts use up to 1024 UTF-8 bytes before an ellipsis. Full task summaries remain available in JSON. When all remaining tasks are blocked, the reason lists up to three tasks with up to four unmet prerequisite IDs per task and a count of additional entries. Each manual reason in that list uses up to 160 UTF-8 bytes before an ellipsis. Task details include the full task-specific reasons and prerequisites within the response limit.
+
 ## Task claims and step transitions
 
 A `task.start` transaction checks the latest revision's approval, membership in its definition and the task's open state. Missing approval returns -32016. A competing claim returns -32017. The server opens an `implementation` step and writes one invocation linked to `task-started` and `step-started` events in that order. Both events carry the actor and approved revision. The paired events identify the step holding the claim until it finishes. Ordinary step names have no effect on claims.
@@ -158,7 +169,7 @@ Step errors use -32002 for a missing task, -32003 for a missing step, -32004 for
 
 ## Command tracking
 
-The current build stores successful `session-start`, `plan-import`, `plan-approve`, `plan-reject`, `task-start`, `step-start` and `step-finish` invocations with their linked events. Status and plan reads and rejected attempts leave the store unchanged. [WIP-22](tasks/WIP-22-command-tracking.md) will implement the remaining tracking rules below.
+The current build stores successful `session-start`, `plan-import`, `plan-approve`, `plan-reject`, `task-start`, `step-start` and `step-finish` invocations with their linked events. The authenticated dispatcher also tracks `session-status`, `session-next`, `task-list` and `task-show`, including errors attributable to an existing session. It records the running row before the read and finalizes that row before returning. Oversized replies count as failures with no response byte measurement. [WIP-22](tasks/WIP-22-command-tracking.md) will implement the remaining tracking rules below.
 
 The server records one row per invocation in a separate SQLite `command_invocations` table for [retrospective analysis](WORKFLOW.md#retrospective-analysis). Capture the successful creation of a session and every authenticated command targeting that session. Use the same dispatcher for the CLI and direct RPC clients. Exclude server lifecycle calls, discovery, browser traffic and requests that cannot be attributed to an existing or newly created session.
 

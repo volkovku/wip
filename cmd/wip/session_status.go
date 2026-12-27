@@ -28,6 +28,9 @@ func sessionStatus(ctx context.Context, op cli.Operation) error {
 	var text strings.Builder
 	fmt.Fprintln(&text, cli.TerminalText(status.Goal))
 	fmt.Fprintln(&text, "State   ", status.State)
+	fmt.Fprintln(&text, "Stage   ", status.Workflow.Stage)
+	fmt.Fprintf(&text, "Progress %d/%d · %d blocked\n", status.Workflow.Completed, status.Workflow.Total, status.Workflow.Blocked)
+	fmt.Fprintln(&text, "Reason  ", cli.TerminalText(status.Workflow.Reason))
 	fmt.Fprintln(&text, "Project ", cli.TerminalText(status.ProjectID))
 	fmt.Fprintln(&text, "Branch  ", cli.TerminalText(status.Branch))
 	fmt.Fprintln(&text, "Tree    ", cli.TerminalText(status.WorkingTree))
