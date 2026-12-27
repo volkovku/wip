@@ -13,6 +13,15 @@ import (
 	"github.com/volkovku/wip/internal/rpc"
 )
 
+func TestHistoryResponseTooLarge(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "RPC response exceeds 8 MiB", http.StatusRequestEntityTooLarge)
+	}))
+	defer server.Close()
+	if _, err := rpc.GetHistory(t.Context(), server.URL, credential, rpc.HistoryParams{SessionID: stepSession}); err == nil || !strings.Contains(err.Error(), "exceeds 8 MiB") {
+		t.Fatal(err)
+	}
+}
 func TestQueryLimits(t *testing.T) {
 	writes, db := stepServer(t, time.Now)
 	handler := queryServer(db)
@@ -83,7 +92,7 @@ func TestQuerySelectors(t *testing.T) {
 		if n == 5 {
 			return
 		}
-		result := `{"session_id":"` + session + `","project_id":"ader","revision":1,"approval":"approved","task_id":3,"status":"open","summary":"Three","details":"","shared_requirements":[],"requirements":[],"examples":null,"criteria":[],"session_checks":null,"checks":null,"claim":null,"block_reason":null,"unmet_prerequisites":[],"handoff":null}`
+		result := `{"session_id":"` + session + `","project_id":"ader","revision":1,"approval":"approved","task_id":3,"status":"open","summary":"Three","version":1,"details":"","shared_requirements":[],"requirements":[],"examples":null,"criteria":[],"session_checks":null,"checks":null,"claim":null,"block_reason":null,"unmet_prerequisites":[],"handoff":null}`
 		if n == 3 {
 			result = strings.Replace(result, stepSession, other, 1)
 		}
@@ -260,7 +269,7 @@ func TestQueryRequiredValues(t *testing.T) {
 	}{
 		{"session.next", []string{`"completed":0`, `"total":2`}},
 		{"session.status", []string{`"completed":0`, `"total":2`, `"blocked":0`}},
-		{"task.show", []string{`"details":""`}},
+		{"task.show", []string{`"details":""`, `"version":1`}},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
 			for _, field := range append([]string{""}, tc.fields...) {

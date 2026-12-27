@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 
@@ -18,56 +19,78 @@ func TaskShow(db *sql.DB) func(context.Context, string, int64) (rpc.TaskDetail, 
 			return rpc.TaskDetail{}, err
 		}
 		defer tx.Rollback()
-		w, err := readWorkflow(ctx, tx, id, task)
-		if err != nil {
-			return rpc.TaskDetail{}, err
-		}
-		if w.identity.Revision == nil {
-			return rpc.TaskDetail{}, rpc.ErrPlanNotFound
-		}
-		if len(w.tasks) == 0 {
-			return rpc.TaskDetail{}, rpc.ErrTaskNotFound
-		}
-		state := w.tasks[0]
-		result := rpc.TaskDetail{QueryIdentity: w.identity, TaskSummary: state.TaskSummary, SharedRequirements: []rpc.Rule{}, Requirements: []rpc.Rule{}, Criteria: []rpc.Rule{}, UnmetPrerequisites: []int64{}}
-		result.BlockReason = state.blockReason
-		result.UnmetPrerequisites = state.unmet
-		if state.stepID.Valid {
-			result.Claim = &rpc.Claim{Actor: state.holder, StepID: state.stepID.Int64}
-		}
-		var shared, local string
-		err = tx.QueryRowContext(ctx, `SELECT coalesce(json_extract(?, '$.Shared'),'[]'), item.value FROM json_each(?,'$.Tasks') item WHERE json_extract(item.value,'$.ID')=?`, w.view.definition, w.view.definition, task).Scan(&shared, &local)
-		if err != nil {
-			return rpc.TaskDetail{}, err
-		}
-		var sections []plan.Section
-		var selected plan.Task
-		if err := json.Unmarshal([]byte(shared), &sections); err != nil {
-			return rpc.TaskDetail{}, err
-		}
-		if err := json.Unmarshal([]byte(local), &selected); err != nil {
-			return rpc.TaskDetail{}, err
-		}
-		result.Details = selected.Details
-		if err := resultSections(&result, sections, true); err != nil {
-			return rpc.TaskDetail{}, err
-		}
-		if err := resultSections(&result, selected.Sections, false); err != nil {
-			return rpc.TaskDetail{}, err
-		}
-		if state.handoff {
-			var report string
-			err = tx.QueryRowContext(ctx, `SELECT json_object('reporter',reporter,'done',json(done),'remaining',json(remaining),'decisions',json(decisions),'uncertainties',json(uncertainties))
-FROM task_handoffs WHERE session_id=? AND task_id=? ORDER BY handoff_id DESC LIMIT 1`, id, task).Scan(&report)
-			if err != nil {
-				return rpc.TaskDetail{}, err
-			}
-			if err := json.Unmarshal([]byte(report), &result.Handoff); err != nil {
-				return rpc.TaskDetail{}, err
-			}
-		}
-		return result, nil
+		return taskDetail(ctx, tx, id, task)
 	}
+}
+func checkTaskSize(ctx context.Context, tx *sql.Tx, id string, task int64) error {
+	detail, err := taskDetail(ctx, tx, id, task)
+	if err != nil {
+		return err
+	}
+	// A later decision can lengthen the approval and an unrelated event can
+	// increase the number of digits in the next task version.
+	longestApproval := "approved"
+	detail.Approval = &longestApproval
+	detail.Version = math.MaxInt64
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		return err
+	}
+	if !rpc.ResultFits(json.RawMessage(`"00000000-0000-0000-0000-000000000000"`), raw) {
+		return rpc.ErrTaskTooLarge
+	}
+	return nil
+}
+func taskDetail(ctx context.Context, tx *sql.Tx, id string, task int64) (rpc.TaskDetail, error) {
+	w, err := readWorkflow(ctx, tx, id, task)
+	if err != nil {
+		return rpc.TaskDetail{}, err
+	}
+	if w.identity.Revision == nil {
+		return rpc.TaskDetail{}, rpc.ErrPlanNotFound
+	}
+	if len(w.tasks) == 0 {
+		return rpc.TaskDetail{}, rpc.ErrTaskNotFound
+	}
+	state := w.tasks[0]
+	result := rpc.TaskDetail{QueryIdentity: w.identity, TaskSummary: state.TaskSummary, Version: state.version, SharedRequirements: []rpc.Rule{}, Requirements: []rpc.Rule{}, Criteria: []rpc.Rule{}, UnmetPrerequisites: []int64{}}
+	result.BlockReason = state.blockReason
+	result.UnmetPrerequisites = state.unmet
+	if state.stepID.Valid {
+		result.Claim = &rpc.Claim{Actor: state.holder, StepID: state.stepID.Int64}
+	}
+	var shared, local string
+	err = tx.QueryRowContext(ctx, `SELECT coalesce(json_extract(?, '$.Shared'),'[]'), item.value FROM json_each(?,'$.Tasks') item WHERE json_extract(item.value,'$.ID')=?`, w.view.definition, w.view.definition, task).Scan(&shared, &local)
+	if err != nil {
+		return rpc.TaskDetail{}, err
+	}
+	var sections []plan.Section
+	var selected plan.Task
+	if err := json.Unmarshal([]byte(shared), &sections); err != nil {
+		return rpc.TaskDetail{}, err
+	}
+	if err := json.Unmarshal([]byte(local), &selected); err != nil {
+		return rpc.TaskDetail{}, err
+	}
+	result.Details = selected.Details
+	if err := resultSections(&result, sections, true); err != nil {
+		return rpc.TaskDetail{}, err
+	}
+	if err := resultSections(&result, selected.Sections, false); err != nil {
+		return rpc.TaskDetail{}, err
+	}
+	if state.handoff {
+		var report string
+		err = tx.QueryRowContext(ctx, `SELECT json_object('reporter',reporter,'done',json(done),'remaining',json(remaining),'decisions',json(decisions),'uncertainties',json(uncertainties))
+FROM task_handoffs WHERE session_id=? AND task_id=? ORDER BY handoff_id DESC LIMIT 1`, id, task).Scan(&report)
+		if err != nil {
+			return rpc.TaskDetail{}, err
+		}
+		if err := json.Unmarshal([]byte(report), &result.Handoff); err != nil {
+			return rpc.TaskDetail{}, err
+		}
+	}
+	return result, nil
 }
 
 func resultSections(result *rpc.TaskDetail, sections []plan.Section, shared bool) error {

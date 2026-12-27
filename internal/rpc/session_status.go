@@ -15,11 +15,15 @@ import (
 type SessionMethods struct {
 	// Committed reports the session ID after a successful workflow write.
 	Committed   func(string)
+	History     HistoryReader
 	TaskShow    func(context.Context, string, int64) (TaskDetail, error)
 	TaskList    func(context.Context, string) (TaskList, error)
 	Next        func(context.Context, string) (SessionNext, error)
 	TrackQuery  QueryTracker
 	StartTask   TaskStarter
+	BlockTask   TaskWriter
+	HandoffTask TaskWriter
+	UnblockTask TaskWriter
 	RejectPlan  PlanDecider
 	ApprovePlan PlanDecider
 	ReadPlan    PlanReader

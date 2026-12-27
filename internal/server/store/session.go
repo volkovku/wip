@@ -33,12 +33,7 @@ type SessionTask struct {
 	Steps         []Step
 }
 
-type Event struct {
-	ID, InvocationID                   int64
-	TaskID, StepID, Revision           *int64
-	Actor, Reason, Kind, Time, Outcome string
-	Observed                           bool
-}
+type Event = rpc.Event
 
 type Step struct {
 	ID                               int64

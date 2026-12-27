@@ -34,6 +34,11 @@ func TestRPCErrorCodes(t *testing.T) {
 		{"CodeStaleRevision", rpc.CodeStaleRevision, -32015},
 		{"CodeApprovalRequired", rpc.CodeApprovalRequired, -32016},
 		{"CodeTaskClaimed", rpc.CodeTaskClaimed, -32017},
+		{"CodeStaleTask", rpc.CodeStaleTask, -32018},
+		{"CodeTaskBlocked", rpc.CodeTaskBlocked, -32019},
+		{"CodeAlreadyBlocked", rpc.CodeAlreadyBlocked, -32020},
+		{"CodeNotBlocked", rpc.CodeNotBlocked, -32021},
+		{"CodeTaskTooLarge", rpc.CodeTaskTooLarge, -32022},
 	} {
 		if tc.code != tc.wire {
 			t.Errorf("%s = %d, want %d", tc.name, tc.code, tc.wire)

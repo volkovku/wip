@@ -114,7 +114,7 @@
 </article>
 {{end}}
 {{define "commands"}}
-<p>Tracking is partial. Recorded calls include successful workflow changes and reads of session status, next action, task lists and task details. Totals omit unknown measurements.</p>
+<p>Tracking is partial. Recorded calls include successful workflow changes, all task claims, blocks, unblocks, handoffs, history queries and reads of session status, next action, task lists and task details. Totals omit unknown measurements.</p>
 {{if .Work.Count}}<h3>Work</h3>{{template "totals" .Work}}{{end}}
 {{if .Other.Count}}<h3>Retrospective and after-finish calls</h3>{{template "totals" .Other}}{{end}}
 {{range .Rows}}

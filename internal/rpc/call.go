@@ -133,6 +133,9 @@ func call(ctx context.Context, endpoint, credential, method string, params any) 
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusRequestEntityTooLarge {
+		return nil, errors.New("RPC response exceeds 8 MiB")
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("RPC HTTP status %d", resp.StatusCode)
 	}

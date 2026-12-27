@@ -12,35 +12,48 @@ import (
 func StartTask(db *sql.DB, now func() time.Time) rpc.TaskStarter {
 	return func(ctx context.Context, params rpc.TaskStartParams, started time.Time, id json.RawMessage) (json.RawMessage, error) {
 		return transition(ctx, db, now, started, id, params.SessionID, "task-start", "step-started", func(tx *sql.Tx, step *transitionScope, at int64) (any, error) {
-			current, err := loadPlan(ctx, tx, rpc.PlanSelector{SessionID: params.SessionID})
+			w, state, err := currentTask(ctx, tx, params)
 			if err != nil {
 				return nil, err
 			}
-			if current.Approval != "approved" {
+			if w.view.paused {
+				return nil, rpc.ErrTaskBlocked
+			}
+			if w.view.Approval != "approved" {
 				return nil, rpc.ErrApprovalRequired
 			}
-			// The claim’s step-started event identifies its exact step. Finishing that
-			// step releases the claim, even after a decision or a new plan revision.
-			var member, claimed bool
-			err = tx.QueryRowContext(ctx, `SELECT
- EXISTS(SELECT 1 FROM json_each(?,'$.Tasks') WHERE json_extract(value,'$.ID')=?),
- EXISTS(SELECT 1 FROM events e JOIN steps s USING(session_id,step_id)
- WHERE e.session_id=? AND e.task_id=? AND e.kind='step-started' AND s.finished_at IS NULL
- AND EXISTS(SELECT 1 FROM events WHERE session_id=e.session_id AND invocation_id=e.invocation_id AND kind='task-started'))`,
-				current.definition, params.TaskID, params.SessionID, params.TaskID).Scan(&member, &claimed)
-			if err != nil {
-				return nil, err
+			if !state.eligible() {
+				return nil, rpc.ErrTaskBlocked
 			}
-			if !member {
-				return nil, rpc.ErrTaskNotFound
-			}
-			if claimed {
+			if state.stepID.Valid {
 				return nil, rpc.ErrTaskClaimed
 			}
+			step.invocation = params.InvocationID
 			step.TaskID = &params.TaskID
 			step.actor = &params.Actor
-			step.revision = &current.Revision
+			step.revision = &w.view.Revision
 			return openStep(ctx, tx, step, at, "implementation")
 		})
 	}
+}
+
+func currentTask(ctx context.Context, tx *sql.Tx, params rpc.TaskStartParams) (workflow, taskState, error) {
+	w, err := readWorkflow(ctx, tx, params.SessionID, params.TaskID)
+	if err != nil {
+		return w, taskState{}, err
+	}
+	if w.identity.Revision == nil {
+		return w, taskState{}, rpc.ErrPlanNotFound
+	}
+	if len(w.tasks) == 0 {
+		return w, taskState{}, rpc.ErrTaskNotFound
+	}
+	state := w.tasks[0]
+	if state.Status == "closed" {
+		return w, state, rpc.ErrScopeClosed
+	}
+	if params.IfVersion != nil && *params.IfVersion != state.version {
+		return w, state, rpc.ErrStaleTask
+	}
+	return w, state, nil
 }

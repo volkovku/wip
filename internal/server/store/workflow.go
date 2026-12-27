@@ -13,11 +13,17 @@ import (
 
 type taskState struct {
 	rpc.TaskSummary
+	version     int64
 	holder      string
 	handoff     bool
 	stepID      sql.NullInt64
 	blockReason *string
 	unmet       []int64
+}
+
+// Both claiming and completion require an open task without outstanding blocks.
+func (task taskState) eligible() bool {
+	return task.Status != "closed" && task.blockReason == nil && len(task.unmet) == 0
 }
 
 type workflow struct {
@@ -69,7 +75,7 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 		}
 		if task.Status == "closed" {
 			w.completed++
-		} else if task.blockReason != nil || len(task.unmet) > 0 {
+		} else if !task.eligible() {
 			task.Status = "blocked"
 			w.blocked++
 		} else if task.stepID.Valid {
@@ -77,7 +83,13 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 		}
 		w.tasks = append(w.tasks, task)
 	}
-	return w, rows.Err()
+	if err := rows.Err(); err != nil {
+		return w, err
+	}
+	if selected != 0 && len(w.tasks) > 0 {
+		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? OR kind IN ('plan-imported','plan-approved','plan-rejected'))`, id, selected).Scan(&w.tasks[0].version)
+	}
+	return w, err
 }
 
 func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, error) {

@@ -30,10 +30,10 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	}
 	reply.ID = id
 	params, valid := objectMembers(fields["params"])
-	var finish QueryFinish
+	var invocation Invocation
 	switch method {
-	case "session.status", "session.next", "task.list", "task.show":
-		finish, reply.Error = beginQuery(ctx, sessions.TrackQuery, method, params, started)
+	case "session.history", "session.status", "session.next", "task.list", "task.show", "task.start", "task.block", "task.unblock", "task.handoff":
+		invocation, reply.Error = beginQuery(ctx, sessions.TrackQuery, method, params, started)
 		if reply.Error != nil {
 			return reply, false, http.StatusOK
 		}
@@ -62,6 +62,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = taskList(ctx, params, sessions)
 	case "task.show":
 		reply.Result, reply.Error = taskShow(ctx, params, sessions)
+	case "session.history":
+		reply.Result, reply.Error = sessionHistory(ctx, params, sessions, invocation.ID)
 	case "session.next":
 		reply.Result, reply.Error = sessionNext(ctx, params, sessions)
 	case "session.status":
@@ -79,8 +81,14 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = planPreview(ctx, params, sessions.ReadPlan)
 	case "plan.import":
 		reply.Result, reply.Error = planImport(ctx, params, sessions.ImportPlan, started, id)
+	case "task.handoff":
+		reply.Result, reply.Error = taskHandoff(ctx, params, sessions.HandoffTask, started, id, invocation.ID)
+	case "task.block":
+		reply.Result, reply.Error = taskBlock(ctx, params, sessions.BlockTask, started, id, invocation.ID)
+	case "task.unblock":
+		reply.Result, reply.Error = taskUnblock(ctx, params, sessions.UnblockTask, started, id, invocation.ID)
 	case "task.start":
-		reply.Result, reply.Error = taskStart(ctx, params, sessions.StartTask, started, id)
+		reply.Result, reply.Error = taskStart(ctx, params, sessions.StartTask, started, id, invocation.ID)
 	case "step.start":
 		reply.Result, reply.Error = stepStart(ctx, params, sessions.StartStep, started, id)
 	case "session.start":
@@ -90,7 +98,7 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	}
 	if reply.Result != nil && sessions.Committed != nil {
 		switch method {
-		case "session.start", "step.start", "step.finish", "task.start", "plan.import", "plan.approve", "plan.reject":
+		case "session.start", "step.start", "step.finish", "task.start", "task.block", "task.unblock", "task.handoff", "plan.import", "plan.approve", "plan.reject":
 			// The committed result contains the canonical ID, including on creation.
 			var session StartResult
 			if json.Unmarshal(reply.Result, &session) == nil {
@@ -98,18 +106,27 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 			}
 		}
 	}
-	if finish != nil {
+	if invocation.Finish != nil && (reply.Result == nil || method != "task.start" && method != "task.block" && method != "task.unblock" && method != "task.handoff") {
 		size := len(reply.Result)
 		rejection := reply.Error
-		if rejection != nil {
+		if rejection == nil && reply.Result == nil {
+			rejection = &Error{CodeInternalError, "RPC response exceeds 8 MiB"}
+			size = -1
+		} else if rejection != nil {
 			data, _ := json.Marshal(rejection)
 			size = len(data)
+			const envelope = `{"jsonrpc":"2.0","id":,"error":}` + "\n"
+			if len(envelope)+len(id)+size > maxBodyBytes {
+				reply.Error = nil
+				rejection = &Error{CodeInternalError, "RPC response exceeds 8 MiB"}
+				size = -1
+			}
 		} else if !reply.fits() {
 			rejection = &Error{CodeInternalError, "RPC response exceeds 8 MiB"}
 			reply.Result = nil
 			size = -1
 		}
-		if err := finish(context.WithoutCancel(ctx), rejection, size); err != nil {
+		if err := invocation.Finish(context.WithoutCancel(ctx), rejection, size); err != nil {
 			reply.Result = nil
 			reply.Error = &Error{CodeInternalError, "Could not record query"}
 		}

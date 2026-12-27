@@ -9,6 +9,6 @@ import (
 )
 
 func taskStart(ctx context.Context, op cli.Operation) error {
-	result, err := bootstrap.StartTask(ctx, rpc.TaskStartParams{SessionID: op.SessionID, TaskID: *op.TaskID, Actor: op.Actor})
+	result, err := bootstrap.StartTask(ctx, rpc.TaskStartParams{SessionID: op.SessionID, TaskID: *op.TaskID, Actor: op.Actor, IfVersion: op.IfVersion})
 	return writeStepStart(op.JSON, result, err)
 }

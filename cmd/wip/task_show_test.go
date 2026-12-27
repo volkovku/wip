@@ -27,7 +27,7 @@ func TestTaskShow(t *testing.T) {
 	second := start("other", "# Other\n## Task 3 Other\n")
 	failure(t, cmd("task-show", "5", "--session-id", first), "task not found")
 	show := func(id string) string { return run("task-show", "3", "--session-id", id, "--json") }
-	want := fmt.Sprintf(`{"session_id":"%s","project_id":"ader","revision":1,"approval":"pending","task_id":3,"status":"open","summary":"Preserve the selected link","details":%q,"shared_requirements":[{"id":1,"text":"Keep navigation local."}],"requirements":[{"id":2,"text":"Distinguish links with the same target."}],"examples":"Select the second link, then resize the terminal.","criteria":[{"id":1,"text":"The second link stays highlighted while visible."}],"session_checks":"- go test ./...","checks":"- Check the highlight and counter.","claim":null,"block_reason":null,"unmet_prerequisites":[],"handoff":null}`, first, details) + "\n"
+	want := fmt.Sprintf(`{"session_id":"%s","project_id":"ader","revision":1,"approval":"pending","task_id":3,"status":"open","summary":"Preserve the selected link","version":2,"details":%q,"shared_requirements":[{"id":1,"text":"Keep navigation local."}],"requirements":[{"id":2,"text":"Distinguish links with the same target."}],"examples":"Select the second link, then resize the terminal.","criteria":[{"id":1,"text":"The second link stays highlighted while visible."}],"session_checks":"- go test ./...","checks":"- Check the highlight and counter.","claim":null,"block_reason":null,"unmet_prerequisites":[],"handoff":null}`, first, details) + "\n"
 	if got := show(first); got != want {
 		t.Fatal(got)
 	}
@@ -39,7 +39,7 @@ func TestTaskShow(t *testing.T) {
 		t.Fatal(got)
 	}
 	text := run("task-show", "3", "--session-id", first)
-	for _, part := range []string{details, "Keep navigation local.", "Distinguish links with the same target.", "Select the second link, then resize the terminal.", "The second link stays highlighted while visible.", "Session checks\n- go test ./...", "Task checks\n- Check the highlight and counter."} {
+	for _, part := range []string{"Version 2", details, "Keep navigation local.", "Distinguish links with the same target.", "Select the second link, then resize the terminal.", "The second link stays highlighted while visible.", "Session checks\n- go test ./...", "Task checks\n- Check the highlight and counter."} {
 		if strings.Count(text, part) != 1 {
 			t.Fatal(text)
 		}

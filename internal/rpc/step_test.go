@@ -35,7 +35,7 @@ func stepServer(t *testing.T, now func() time.Time) (http.Handler, *sql.DB) {
  INSERT INTO tasks VALUES (?,3,'open')`, stepSession, stepSession); err != nil {
 		t.Fatal(err)
 	}
-	methods := rpc.SessionMethods{Now: now, StartTask: store.StartTask(db, now), ApprovePlan: store.ApprovePlan(db, now), RejectPlan: store.RejectPlan(db, now), ImportPlan: store.ImportPlan(db, now), ReadPlan: store.ReadPlan(db), StartStep: store.StartStep(db, now), FinishStep: store.FinishStep(db, now), Status: store.SessionStatus(db)}
+	methods := rpc.SessionMethods{Now: now, TrackQuery: store.TrackQuery(db, now), TaskShow: store.TaskShow(db), History: store.History(db), StartTask: store.StartTask(db, now), BlockTask: store.BlockTask(db, now), HandoffTask: store.HandoffTask(db, now), UnblockTask: store.UnblockTask(db, now), ApprovePlan: store.ApprovePlan(db, now), RejectPlan: store.RejectPlan(db, now), ImportPlan: store.ImportPlan(db, now), ReadPlan: store.ReadPlan(db), StartStep: store.StartStep(db, now), FinishStep: store.FinishStep(db, now), Status: store.SessionStatus(db)}
 	return rpc.Handler(endpoint, credential, func() {}, methods), db
 }
 
@@ -114,8 +114,11 @@ func TestStepInvalidParams(t *testing.T) {
 		t.Errorf("UTF-8 %s", got)
 	}
 	var rows int
-	if err := db.QueryRow("SELECT (SELECT count(*) FROM steps)+(SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations)").Scan(&rows); err != nil || rows != 0 {
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM steps)+(SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations WHERE command!='task-start' OR outcome!='rejected')").Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("rows %d: %v", rows, err)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM command_invocations WHERE command='task-start' AND outcome='rejected'").Scan(&rows); err != nil || rows != 3 {
+		t.Fatal(rows, err)
 	}
 	for _, tc := range []struct {
 		method, params string

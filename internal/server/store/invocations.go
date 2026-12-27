@@ -8,25 +8,9 @@ import (
 	"github.com/volkovku/wip/internal/rpc"
 )
 
-type Invocation struct {
-	ID                                         int64
-	Command, Actor, Origin, Outcome, ErrorCode string
-	TaskID, StepID                             *int64
-	Started, Finished                          string
-	DurationMS, ResponseBytes                  *int64
-	Retrospective, AfterFinish                 bool
-}
-
-type InvocationTotals struct {
-	Count                             int
-	ByCommand, ByOutcome              map[string]int
-	ServerMS, ClientMS, ResponseBytes int64
-}
-
-type InvocationLog struct {
-	Rows        []Invocation
-	Work, Other InvocationTotals
-}
+type Invocation = rpc.CommandCall
+type InvocationTotals = rpc.CommandTotals
+type InvocationLog = rpc.CommandLog
 
 // ReadInvocations lists calls for one session, optionally limited to a task
 // and invocation IDs strictly below before. Both filters apply to all totals.
@@ -53,7 +37,7 @@ func readInvocations(ctx context.Context, tx *sql.Tx, session string, task, befo
 		return InvocationLog{}, err
 	}
 	defer rows.Close()
-	log := InvocationLog{}
+	log := InvocationLog{Rows: []Invocation{}}
 	for rows.Next() {
 		var call Invocation
 		var start int64
@@ -65,32 +49,7 @@ func readInvocations(ctx context.Context, tx *sql.Tx, session string, task, befo
 		if finish.Valid {
 			call.Finished = time.UnixMicro(finish.Int64).UTC().Format(time.RFC3339Nano)
 		}
-		log.Rows = append(log.Rows, call)
-		if call.Retrospective || call.AfterFinish {
-			log.Other.add(call)
-		} else {
-			log.Work.add(call)
-		}
+		log.Add(call)
 	}
 	return log, rows.Err()
-}
-
-func (totals *InvocationTotals) add(call Invocation) {
-	if totals.Count == 0 {
-		totals.ByCommand = make(map[string]int)
-		totals.ByOutcome = make(map[string]int)
-	}
-	totals.Count++
-	totals.ByCommand[call.Command]++
-	totals.ByOutcome[call.Outcome]++
-	if call.DurationMS != nil {
-		if call.Origin == "client" {
-			totals.ClientMS += *call.DurationMS
-		} else {
-			totals.ServerMS += *call.DurationMS
-		}
-	}
-	if call.ResponseBytes != nil {
-		totals.ResponseBytes += *call.ResponseBytes
-	}
 }

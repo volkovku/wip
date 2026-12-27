@@ -34,19 +34,13 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	if err != nil {
 		return nil, err
 	}
-	result, err := json.Marshal(payload)
-	if err != nil || !rpc.ResultFits(id, result) {
-		return nil, err
-	}
-	if _, err := tx.ExecContext(ctx, "UPDATE sessions SET last_activity_at=max(last_activity_at,?) WHERE session_id=?", at, session); err != nil {
-		return nil, err
-	}
-	end := now()
-	var invocation int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,task_id,step_id,actor_id,command,started_at,finished_at,duration_ms,origin,outcome,response_bytes)
- VALUES (?,?,?,?,?,?,?,?,'server','succeeded',?) RETURNING invocation_id`, session, step.TaskID, step.stepID(), step.actor, command, started.UnixMicro(), end.UnixMicro(), end.Sub(started).Milliseconds(), len(result)).Scan(&invocation)
-	if err != nil {
-		return nil, err
+	invocation := step.invocation
+	if invocation == 0 {
+		err = tx.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,task_id,step_id,actor_id,command,started_at,origin,outcome)
+ VALUES (?,?,?,?,?,?,'server','running') RETURNING invocation_id`, session, step.TaskID, step.stepID(), step.actor, command, started.UnixMicro()).Scan(&invocation)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if command == "task-start" {
 		_, err = tx.ExecContext(ctx, `INSERT INTO events(session_id,task_id,actor_id,invocation_id,recorded_at,kind,revision)
@@ -55,7 +49,29 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 			return nil, err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO events(session_id,task_id,step_id,actor_id,invocation_id,recorded_at,kind,revision,reason) VALUES (?,?,?,?,?,?,?,?,?)`, session, step.TaskID, step.stepID(), step.actor, invocation, at, kind, step.revision, step.reason)
+	var event int64
+	err = tx.QueryRowContext(ctx, `INSERT INTO events(session_id,task_id,step_id,actor_id,invocation_id,recorded_at,kind,revision,reason,handoff_id) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING event_id`, session, step.TaskID, step.stepID(), step.actor, invocation, at, kind, step.revision, step.reason, step.handoffID).Scan(&event)
+	if err != nil {
+		return nil, err
+	}
+	if update, ok := payload.(*rpc.TaskUpdate); ok {
+		update.Version = event
+	}
+	if command == "task-start" || command == "task-block" || command == "task-handoff" {
+		if err := checkTaskSize(ctx, tx, session, *step.TaskID); err != nil {
+			return nil, err
+		}
+	}
+	result, err := json.Marshal(payload)
+	if err != nil || !rpc.ResultFits(id, result) {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE sessions SET last_activity_at=max(last_activity_at,?) WHERE session_id=?", at, session); err != nil {
+		return nil, err
+	}
+	end := now()
+	var updated int64
+	err = tx.QueryRowContext(ctx, `UPDATE command_invocations SET step_id=?,finished_at=?,duration_ms=?,outcome='succeeded',response_bytes=? WHERE session_id=? AND invocation_id=? AND outcome='running' RETURNING invocation_id`, step.stepID(), max(end.UnixMicro(), started.UnixMicro()), max(0, end.Sub(started).Milliseconds()), len(result), session, invocation).Scan(&updated)
 	if err != nil {
 		return nil, err
 	}
@@ -66,10 +82,12 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 }
 
 type transitionScope struct {
+	invocation int64
 	rpc.StepIdentity
-	reason   *string
-	actor    *string
-	revision *int64
+	reason    *string
+	actor     *string
+	revision  *int64
+	handoffID *int64
 }
 
 func (s transitionScope) stepID() any {

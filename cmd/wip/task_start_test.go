@@ -22,12 +22,12 @@ func TestTaskStart(t *testing.T) {
 	failure(t, cmd("task-start", "3", "--session-id", id), "approval")
 	run("plan-approve", "--session-id", id, "--revision", "1")
 	failure(t, cmd("task-start", "999", "--session-id", id), "Check the task ID and --session-id")
-	if got := run("task-start", "3", "--session-id", id, "--actor", "worker"); got != "1\n" {
+	if got := run("task-start", "3", "--session-id", id, "--actor", "worker", "--if-version", "3"); got != "1\n" {
 		t.Fatal(got)
 	}
 	run("server-stop")
 	run("server-start")
-	failure(t, cmd("task-start", "3", "--session-id", id, "--actor", "worker"), "claimed")
+	failure(t, cmd("task-start", "3", "--session-id", id, "--actor", "worker"), "wip task-show 3 --session-id "+id)
 	if err := os.WriteFile(path, []byte(strings.Replace(linkPlan, "Distinguish links", "Distinguish all links", 1)), 0600); err != nil {
 		t.Fatal(err)
 	}

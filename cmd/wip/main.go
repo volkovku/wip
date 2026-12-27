@@ -51,12 +51,20 @@ func execute(op cli.Operation) error {
 		return taskList(ctx, op)
 	case "task-show":
 		return taskShow(ctx, op)
+	case "session-history":
+		return sessionHistory(ctx, op)
 	case "session-next":
 		return sessionNext(ctx, op)
 	case "session-status":
 		return sessionStatus(ctx, op)
 	case "step-finish":
 		return stepFinish(ctx, op)
+	case "task-handoff":
+		return taskHandoff(ctx, op)
+	case "task-block":
+		return taskBlock(ctx, op)
+	case "task-unblock":
+		return taskUnblock(ctx, op)
 	case "task-start":
 		return taskStart(ctx, op)
 	case "step-start":

@@ -120,13 +120,22 @@ func validatePlanText(markdown, label string) error {
 	if strings.TrimSpace(markdown) == "" {
 		return errors.New(label + " cannot be blank")
 	}
+	if !safePlanText(markdown) {
+		return errors.New(label + " contains unsafe control characters")
+	}
+	return nil
+}
+func safePlanText(markdown string) bool {
+	if !utf8.ValidString(markdown) {
+		return false
+	}
 	for i, r := range markdown {
 		if r == '\n' || r == '\t' || r == '\r' && i+1 < len(markdown) && markdown[i+1] == '\n' {
 			continue
 		}
 		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
-			return errors.New(label + " contains unsafe control characters")
+			return false
 		}
 	}
-	return nil
+	return true
 }

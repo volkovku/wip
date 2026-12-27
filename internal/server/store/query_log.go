@@ -10,17 +10,17 @@ import (
 )
 
 func TrackQuery(db *sql.DB, now func() time.Time) rpc.QueryTracker {
-	return func(ctx context.Context, session, command string, task *int64, started time.Time) (rpc.QueryFinish, error) {
+	return func(ctx context.Context, session, command string, task *int64, actor *string, retrospective bool, started time.Time) (rpc.Invocation, error) {
 		var id int64
-		err := db.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,command,task_id,started_at,origin,outcome,after_finish)
-SELECT session_id,?,?,?,'server','running',finished_at IS NOT NULL FROM sessions WHERE session_id=? RETURNING invocation_id`, command, task, started.UnixMicro(), session).Scan(&id)
+		err := db.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,command,task_id,actor_id,retrospective,started_at,origin,outcome,after_finish)
+SELECT session_id,?,?,?,?,?,'server','running',finished_at IS NOT NULL FROM sessions WHERE session_id=? RETURNING invocation_id`, command, task, actor, retrospective, started.UnixMicro(), session).Scan(&id)
 		if err == sql.ErrNoRows {
-			return nil, rpc.ErrSessionNotFound
+			return rpc.Invocation{}, rpc.ErrSessionNotFound
 		}
 		if err != nil {
-			return nil, err
+			return rpc.Invocation{}, err
 		}
-		return func(ctx context.Context, rejection *rpc.Error, size int) error {
+		return rpc.Invocation{ID: id, Finish: func(ctx context.Context, rejection *rpc.Error, size int) error {
 			end := now()
 			outcome := "succeeded"
 			var code any
@@ -44,6 +44,6 @@ SELECT session_id,?,?,?,'server','running',finished_at IS NOT NULL FROM sessions
 				}
 			}
 			return err
-		}, nil
+		}}, nil
 	}
 }

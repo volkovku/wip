@@ -38,8 +38,8 @@ func stepError(err error) error {
 			return errors.New("no plan. Import a plan first")
 		case rpc.CodeApprovalRequired:
 			return rpc.ErrApprovalRequired
-		case rpc.CodeTaskClaimed:
-			return rpc.ErrTaskClaimed
+		case rpc.CodeTaskClaimed, rpc.CodeStaleTask, rpc.CodeTaskBlocked, rpc.CodeAlreadyBlocked, rpc.CodeNotBlocked, rpc.CodeTaskTooLarge:
+			return errors.New(cli.TerminalText(rejected.Message))
 		case rpc.CodeTaskNotFound:
 			return errors.New("task not found. Check the task ID and --session-id")
 		case rpc.CodeStepNotFound:

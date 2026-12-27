@@ -10,7 +10,11 @@ import (
 )
 
 type QueryFinish func(context.Context, *Error, int) error
-type QueryTracker func(context.Context, string, string, *int64, time.Time) (QueryFinish, error)
+type Invocation struct {
+	ID     int64
+	Finish QueryFinish
+}
+type QueryTracker func(context.Context, string, string, *int64, *string, bool, time.Time) (Invocation, error)
 
 func querySessionID(fields map[string]json.RawMessage) string {
 	var selector string
@@ -24,21 +28,31 @@ func querySessionID(fields map[string]json.RawMessage) string {
 	return id.String()
 }
 
-func beginQuery(ctx context.Context, track QueryTracker, method string, fields map[string]json.RawMessage, started time.Time) (QueryFinish, *Error) {
+func beginQuery(ctx context.Context, track QueryTracker, method string, fields map[string]json.RawMessage, started time.Time) (Invocation, *Error) {
 	session := querySessionID(fields)
 	if track == nil || session == "" {
-		return nil, nil
+		return Invocation{}, nil
 	}
 	var task *int64
-	if method == "task.show" {
+	var actor *string
+	if strings.HasPrefix(method, "task.") || method == "session.history" {
 		task = queryTaskID(fields)
 	}
-	finish, err := track(ctx, session, strings.Replace(method, ".", "-", 1), task, started)
+	if method == "task.start" || method == "task.block" || method == "task.unblock" {
+		actor = taskActor(fields)
+	}
+	if method == "task.handoff" {
+		report := object(fields["report"])
+		if reporter := report["reporter"]; reporter != nil {
+			actor = taskActor(map[string]json.RawMessage{"actor": reporter})
+		}
+	}
+	finish, err := track(ctx, session, strings.Replace(method, ".", "-", 1), task, actor, method == "session.history" && string(fields["commands"]) == "true", started)
 	if errors.Is(err, ErrSessionNotFound) {
-		return nil, nil
+		return Invocation{}, nil
 	}
 	if err != nil {
-		return nil, &Error{CodeInternalError, "Could not record query"}
+		return Invocation{}, &Error{CodeInternalError, "Could not record query"}
 	}
 	return finish, nil
 }

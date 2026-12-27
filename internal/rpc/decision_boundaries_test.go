@@ -63,7 +63,10 @@ func TestDecisionLimits(t *testing.T) {
 		t.Fatal(rec.Code)
 	}
 	var count int
-	if err := db.QueryRow("SELECT (SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations)+(SELECT count(*) FROM steps)").Scan(&count); err != nil || count != 8 {
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations WHERE outcome!='failed')+(SELECT count(*) FROM steps)").Scan(&count); err != nil || count != 8 {
+		t.Fatal(count, err)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM command_invocations WHERE command='task-start' AND outcome='failed' AND response_bytes IS NULL").Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
 	if got := sendStep(handler, "task.start", claimThree).Body.String(); !strings.Contains(got, `"step_id":1`) {
@@ -84,7 +87,7 @@ func TestDecisionRollback(t *testing.T) {
 		t.Helper()
 		var e, i, s, f int
 		var at int64
-		err := db.QueryRow(`SELECT (SELECT count(*) FROM events),(SELECT count(*) FROM command_invocations),(SELECT count(*) FROM steps),
+		err := db.QueryRow(`SELECT (SELECT count(*) FROM events),(SELECT count(*) FROM command_invocations WHERE outcome!='failed'),(SELECT count(*) FROM steps),
  (SELECT count(*) FROM steps WHERE finished_at IS NOT NULL),last_activity_at FROM sessions`).Scan(&e, &i, &s, &f, &at)
 		if err != nil || e != events || i != invocations || s != steps || f != finished || at != activity {
 			t.Fatal(e, i, s, f, at, err)
@@ -114,6 +117,10 @@ func TestDecisionRollback(t *testing.T) {
 		check(tc.method, tc.params, tc.want)
 	}
 	state(5, 4, 1, 1, stepEpoch+8)
+	var failed int
+	if err := db.QueryRow("SELECT count(*) FROM command_invocations WHERE command='task-start' AND outcome='failed'").Scan(&failed); err != nil || failed != 1 {
+		t.Fatal(failed, err)
+	}
 	now = time.UnixMicro(stepEpoch + 1)
 	check("plan.reject", rejectOne, `"approval":"rejected"`)
 	check("plan.approve", decisionOne, `"approval":"approved"`)

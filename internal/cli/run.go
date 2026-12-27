@@ -14,11 +14,14 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
+	Commands    bool
 	Stdin       bool
+	Report      *rpc.Handoff
 	Reason      string
 	Actor       string
 	PlanFile    string
 	Revision    *int64
+	IfVersion   *int64
 	StepID      int64
 	Outcome     string
 	Name        string
@@ -86,7 +89,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 			if strings.HasPrefix(args[i], "-test.") {
 				return fmt.Errorf("unknown flag %q", args[i])
 			}
-			if step || strings.HasPrefix(cmd.Name(), "password-") || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || cmd.Name() == "task-start" || strings.HasPrefix(cmd.Name(), "plan-") {
+			if step || strings.HasPrefix(cmd.Name(), "password-") || cmd.Name() == "session-history" || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || strings.HasPrefix(cmd.Name(), "task-") || strings.HasPrefix(cmd.Name(), "plan-") {
 				name, _, _ := strings.Cut(args[i], "=")
 				if strings.HasPrefix(cmd.Name(), "password-") && strings.HasPrefix(name, "-hh") {
 					return fmt.Errorf("specify each flag only once")
@@ -218,22 +221,76 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		}
 		return nil
 	}
-	claim := &Operation{}
-	startTask := command("task-start", "task.start", "Claim a task and open an implementation step", claim)
-	startTask.Use = "task-start <task_id>"
-	startTask.Flags().StringVar(&claim.SessionID, "session-id", "", "Session UUID")
-	startTask.Flags().StringVar(&claim.Actor, "actor", "", "Actor name (default agent)")
-	startTask.Args = oneArgument
-	startTask.PreRunE = func(cmd *cobra.Command, args []string) error {
-		id, err := positiveID(args[0])
+	taskWrite := func(name, method, description string, op *Operation) *cobra.Command {
+		cmd := command(name, method, description, op)
+		cmd.Use = name + " <task_id>"
+		cmd.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
+		if name != "task-handoff" {
+			cmd.Flags().StringVar(&op.Actor, "actor", "", "Actor name (default agent)")
+		}
+		cmd.Flags().String("if-version", "", "Require this task version")
+		cmd.Args = oneArgument
+		cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+			id, err := positiveID(args[0])
+			if err != nil {
+				return fmt.Errorf("task ID must be a positive decimal integer")
+			}
+			if cmd.Flags().Changed("actor") && !rpc.ValidActor(op.Actor) {
+				return fmt.Errorf("--actor must be a nonblank name without controls")
+			}
+			if cmd.Flags().Changed("if-version") {
+				version, _ := cmd.Flags().GetString("if-version")
+				v, err := positiveID(version)
+				if err != nil {
+					return fmt.Errorf("--if-version must be a positive decimal integer")
+				}
+				op.IfVersion = &v
+			}
+			op.TaskID = &id
+			return validateSessionID(op.SessionID)
+		}
+		return cmd
+	}
+	taskWrite("task-start", "task.start", "Claim a task and open an implementation step", &Operation{})
+	block := &Operation{}
+	blockCmd := taskWrite("task-block", "task.block", "Block a task", block)
+	blockCmd.Flags().StringVar(&block.Reason, "reason", "", "Reason to block the task")
+	validateBlock := blockCmd.PreRunE
+	blockCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if err := validateBlock(cmd, args); err != nil {
+			return err
+		}
+		return rpc.ValidateReason(block.Reason)
+	}
+	taskWrite("task-unblock", "task.unblock", "Clear a manual task block", &Operation{})
+	handoff := &Operation{}
+	handoffCmd := taskWrite("task-handoff", "task.handoff", "Save a task handoff", handoff)
+	handoffCmd.Use = "task-handoff <task_id> <report>"
+	handoffCmd.Args = func(cmd *cobra.Command, args []string) error {
+		if err := validateFlags(cmd); err != nil {
+			return err
+		}
+		help, _ := cmd.Flags().GetBool("help")
+		if len(args) > 2 || len(args) != 2 && !help && cmd != target {
+			return fmt.Errorf("expected a task ID and report")
+		}
+		return nil
+	}
+	validateHandoff := handoffCmd.PreRunE
+	handoffCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if err := validateHandoff(cmd, args); err != nil {
+			return err
+		}
+		if args[1] == "-" {
+			handoff.Stdin = true
+			return nil
+		}
+		report, err := rpc.ParseHandoff([]byte(args[1]))
 		if err != nil {
-			return fmt.Errorf("task ID must be a positive decimal integer")
+			return fmt.Errorf("invalid handoff report")
 		}
-		if cmd.Flags().Changed("actor") && !rpc.ValidActor(claim.Actor) {
-			return fmt.Errorf("--actor must be a nonblank name without controls")
-		}
-		claim.TaskID = &id
-		return validateSessionID(claim.SessionID)
+		handoff.Report = report
+		return nil
 	}
 	open.Args = oneArgument
 	open.PreRunE = func(cmd *cobra.Command, args []string) error {
@@ -351,6 +408,27 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		}
 		detail.TaskID = &id
 		return validateSessionID(detail.SessionID)
+	}
+	history := &Operation{}
+	historyCmd := command("session-history", "session.history", "Show workflow history", history)
+	historyCmd.Use = "session-history [task_id]"
+	historyCmd.Flags().BoolVar(&history.Commands, "commands", false, "Show recorded calls and totals")
+	historyCmd.Flags().StringVar(&history.SessionID, "session-id", "", "Session UUID")
+	historyCmd.Args = func(cmd *cobra.Command, args []string) error {
+		if err := validateFlags(cmd); err != nil {
+			return err
+		}
+		return cobra.MaximumNArgs(1)(cmd, args)
+	}
+	historyCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if len(args) == 1 {
+			id, err := positiveID(args[0])
+			if err != nil {
+				return fmt.Errorf("task ID must be a positive decimal integer")
+			}
+			history.TaskID = &id
+		}
+		return validateSessionID(history.SessionID)
 	}
 	next := &Operation{}
 	nextCmd := command("session-next", "session.next", "Show the next action", next)

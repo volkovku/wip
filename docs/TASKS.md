@@ -39,7 +39,7 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
 
 ## 3. Finish work with evidence
 
-- [ ] [WIP-10 — Claim, hand off and resume tasks](tasks/WIP-10-task-handoff.md)
+- [x] [WIP-10 — Claim, hand off and resume tasks](tasks/WIP-10-task-handoff.md)
   - Extend `task-start` from WIP-07 and add `task-block`, `task-unblock`, `task-handoff`, `session-history`
 - [ ] [WIP-20 — Pause and resume a session](tasks/WIP-20-session-pause.md)
   - `session-pause`, `session-resume`

@@ -6,17 +6,17 @@ This document defines the first release behavior for the [implementation tasks](
 
 ## Current CLI
 
-The [Linux build](../README.md#linux-build-and-smoke-test) supports local help and validation for `server-start`, `server-state`, `server-stop`, `project-list`, `session-list`, `session-start`, `session-status`, `session-next`, `task-list`, `task-show`, `step-start`, `step-finish`, `plan-import`, `plan-export`, `plan-preview`, `plan-approve`, `plan-reject`, `task-start`, `password-set`, `password-status` and `password-clear`. Use `wip --help` or add `--help` to a command for its flags. Help exits with code 0.
+The [Linux build](../README.md#linux-build-and-smoke-test) supports local help and validation for `server-start`, `server-state`, `server-stop`, `project-list`, `session-list`, `session-start`, `session-status`, `session-next`, `task-list`, `task-show`, `step-start`, `step-finish`, `plan-import`, `plan-export`, `plan-preview`, `plan-approve`, `plan-reject`, `task-start`, `task-block`, `task-unblock`, `task-handoff`, `session-history`, `password-set`, `password-status` and `password-clear`. Use `wip --help` or add `--help` to a command for its flags. Help exits with code 0.
 
 - `session-list` accepts an optional `--project-id` filter. Omit it for all projects.
 - `session-start` requires `--project-id`, `--issue`, `--branch` and `--working-tree`. The CLI preserves the supplied text and labels.
-- `session-status`, `session-next`, `task-list` and `task-show` require a UUID in `--session-id`. Only `task-show` also takes a positive decimal task ID through 9223372036854775807. The CLI checks syntax and rejects repeated flags locally.
+- `session-status`, `session-next`, `task-list` and `task-show` require a UUID in `--session-id`. `task-show` and all four task writes take a positive decimal task ID through 9223372036854775807. `session-history` accepts an optional task ID and requires `--session-id`. The CLI checks syntax and rejects repeated flags locally.
 - `step-start` requires a name and `--session-id`. Use `--task-id` for an existing open task.
 - `step-finish` requires a step ID, `--session-id` and `--outcome`.
 
-Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All 21 commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
+Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All 25 commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
 
-The three server commands, the three password commands, session creation, all four agent queries, all five plan commands, `task-start` and both step commands work now. Discovery commands `project-list` and `session-list` are pending. When a command needs an absent server, the CLI suggests `wip server-start`. Runtime failures, including an unknown session or an unreadable issue file, exit with code 1. The remaining sections also describe commands planned for the first release.
+The three server commands, the three password commands, session creation, all four agent queries, all five plan commands, all four task writes, history and both step commands work now. Discovery commands `project-list` and `session-list` are pending. When a command needs an absent server, the CLI suggests `wip server-start`. Runtime failures, including an unknown session or an unreadable issue file, exit with code 1. The remaining sections also describe commands planned for the first release.
 
 ## Command names
 
@@ -102,7 +102,7 @@ wip session-status --session-id "$session_id" --json
 
 The `--issue` flag also accepts a URL such as `https://example.org/issues/42` or an explicit file such as `./issue.md`. A URL stays a reference. A file path starts with `./`, `../` or `/`. The CLI sends the file contents to the server. Each issue must contain nonblank UTF-8 text of at most 1 MiB. See [session identity](ARCHITECTURE.md#session-identity) for details.
 
-The text report shows the first nonblank line of the issue, trimmed and abbreviated after 120 Unicode characters, followed by the state, workflow stage, progress, blocked count, reason, project, branch, worktree and UTC timestamps. Activity starts at session creation and advances on successful plan imports, decisions, task claims and step transitions. Reads, rejected commands and restarts leave it unchanged. The JSON result includes the full original issue and both identifiers. Keep the UUID to retrieve the same data after a restart.
+The text report shows the first nonblank line of the issue, trimmed and abbreviated after 120 Unicode characters, followed by the state, workflow stage, progress, blocked count, reason, project, branch, worktree and UTC timestamps. Activity starts at session creation and advances on successful plan imports, decisions, task writes and step transitions. Reads, rejected commands and restarts leave it unchanged. The JSON result includes the full original issue and both identifiers. Keep the UUID to retrieve the same data after a restart.
 
 Import a plan and save a standalone preview for review.
 
@@ -111,7 +111,7 @@ wip plan-import --session-id "$session_id" currentwork.md
 wip plan-preview --session-id "$session_id" > review.html
 ```
 
-The owner approves the exact revision with `wip plan-approve --session-id "$session_id" --revision 1` for a first import. The five explicit tasks below start at 0/5. For the 2/5 example, import a checklist with the first two items checked, then import the explicit plan with the same IDs and the title Link navigation. Approve revision 2.
+The owner approves the exact revision with `wip plan-approve --session-id "$session_id" --revision 1` for a first import. The five explicit tasks below start at 0/5. For the 2/5 example, import a checklist with the first two items checked, then import the explicit plan with the same IDs and the title Link navigation. Approve revision 2. On a fresh database these four events give task 3 version 4. Event IDs depend on earlier activity across sessions.
 
 ```text
 $ wip session-next --session-id "$session_id"
@@ -122,6 +122,7 @@ Details available via wip task-show 3 --session-id 51a935b3-1f24-4832-92e4-712ce
 $ wip task-show 3 --session-id "$session_id"
 #3 Preserve link selection across resize
 Status open
+Version 4
 Select the second of two links with the same target.
 Resize the terminal. If the occurrence stays visible, recompute its position.
 Otherwise close the preview and clear the selection.
@@ -144,13 +145,13 @@ All four queries return the canonical `session_id` and unchanged `project_id`. W
 - `session-status` includes the full issue and a `workflow` object with `revision`, `approval`, `stage`, `completed`, `total`, `blocked`, `reason` and `latest_reports`. Reports are currently an empty array.
 - `session-next` uses the plan title or the issue goal, gives the revision, approval and progress, and returns `action`, `actor`, `reason`, `task_id` and `summary`. The last two fields are null for actions without a task.
 - `task-list` returns the revision, approval and ordered `tasks` with `task_id`, `status` and `summary`. Closed tasks take precedence over blocks, then active claims and open work.
-- `task-show` includes the selected task, `details`, `shared_requirements`, `requirements`, `examples`, `criteria`, `session_checks`, `checks`, `claim`, `block_reason`, `unmet_prerequisites` and the latest `handoff`. Requirements and criteria carry `id` and `text`. A claim includes `actor` and `step_id`, even under a block. Missing optional values are null and empty collections are arrays.
+- `task-show` includes the selected task, `version`, `details`, `shared_requirements`, `requirements`, `examples`, `criteria`, `session_checks`, `checks`, `claim`, `block_reason`, `unmet_prerequisites` and the latest `handoff`. Requirements and criteria carry `id` and `text`. A claim includes `actor` and `step_id`, even under a block. Missing optional values are null and empty collections are arrays.
 
-Pause, block, dependency and handoff records influence these reads. Their editing commands and enforcement on writes are planned.
+Pause, block, dependency and handoff records influence these reads. Pause and dependency editing are planned.
 
 ## Session commands
 
-The current build supports the four agent queries, plan revisions and decisions, task claims and both step commands. The tables also describe commands planned for the first release.
+The current build supports the four agent queries, plan revisions and decisions, task claims, blocks, unblocks, handoffs, both step commands and both history views. The tables also describe commands planned for the first release.
 
 Every command below requires `--session-id <session_id>`. The CLI passes this value as `params.session_id` on every call. Task numbers are local to that session. Examples use task 3. Use `--json` for machine-readable output with both `project_id` and `session_id`. Reject missing or unknown session IDs even if only one session is open.
 
@@ -282,6 +283,12 @@ Requirement and criterion IDs are stable within the session. A change to task de
 
 Use `wip task-start 3 --session-id "$session_id" --actor worker` to claim an open task in the approved current revision. The actor defaults to `agent`. Only one worker can hold the claim at a time. The command prints the new implementation step ID and supports the same JSON fields as `step-start`.
 
+Use `--if-version N` with `task-start`, `task-block`, `task-unblock` or `task-handoff` to require the version displayed by `task-show`. The server compares the latest event ID for this task or a plan import or decision in this session. A change to another task or a read leaves the version stable. On conflict, reload the task with the suggested command before deciding whether to retry.
+
+A manual block holds open or active work. A block or an unmet prerequisite prevents starting or completing the task. Unblocking clears the manual reason and preserves any prerequisites and live claim. Use `--actor` to attribute either operation, defaulting to `agent`. The reason follows the same text rules as plan rejection. A pause prevents claims. During a pause or pending approval, workers can still block, unblock and hand off current open tasks.
+
+A handoff preserves approval, claims, steps and blocks. The reporter identifies themselves in the report. The holder finishes the step explicitly. The next worker reads the latest report with `task-show` and claims the task with `task-start`. The three new writes return `project_id`, `session_id`, `task_id`, `revision` and the resulting `version` with `--json`.
+
 Finish that step with any valid outcome to release the claim. The task stays open. A retry creates a new step and checks approval again. A new decision, a restart or an import retaining the task preserves the claim. An ordinary named step can start without approval and has its own lifetime, even if named `implementation`.
 
 ### Steps and notes
@@ -316,6 +323,14 @@ For `<report>`, pass one JSON object as a quoted argument or use `-` to read it 
 | `task-handoff` | `reporter` and arrays of strings for `done`, `remaining`, `decisions`, `uncertainties` |
 | `session-review` | `reporter`, `revision`, `decision` (approved or changes_requested) and a `findings` array of strings |
 
+A handoff requires all five keys exactly once. Use a valid actor name for the reporter and empty arrays where appropriate. Preserve item text and order. The CLI accepts UTF-8 input up to 8 MiB from stdin. The encoded RPC request and task details must also fit their response limits.
+
+```sh
+wip task-handoff 3 --session-id "$session_id" - <<'REPORT'
+{"reporter":"Ada","done":["Recorded the selection"],"remaining":["Check resize"],"decisions":[],"uncertainties":[]}
+REPORT
+```
+
 ```sh
 wip session-review --session-id "$session_id" \
   '{"reporter":"reviewer","revision":2,"decision":"changes_requested","findings":["Cover the resize case."]}'
@@ -345,16 +360,18 @@ Only an agent can report an external source change. An edit outside `wip` alone 
 
 ## Retrospective analysis
 
-The current build records successful session creation, plan imports, decisions, task claims and step transitions. The four agent queries also record reads, rejections and failures for known sessions. [WIP-22](tasks/WIP-22-command-tracking.md) will extend tracking to other commands.
+The current build records successful session creation, plan imports, decisions and step transitions. It records all attributable attempts on task claims, blocks, unblocks, handoffs, history and the four agent queries. [WIP-22](tasks/WIP-22-command-tracking.md) covers other commands, client rejections and interruption recovery.
 
-Track every command within a session automatically, starting with the successful `session-start`. Include reads, rejected attempts, errors, retries and commands issued while paused or after completion. Keep the [invocation log](ARCHITECTURE.md#command-tracking) available across restarts. Recording a call never advances work, changes approval or influences `session-next`.
+Use `wip session-history --session-id "$session_id"` for the workflow timeline. Add a task ID to select events for that task. Event IDs keep the order stable when times tie. The timeline includes earlier handoffs and block reasons after unblocking, task retirement or restart. Both views work without a plan and after session finish. A numeric filter with no matching records returns an empty collection.
+
+The first release will track every command within a session automatically, starting with the successful `session-start`. Include reads, rejected attempts, errors, retries and commands issued while paused or after completion. Keep the [invocation log](ARCHITECTURE.md#command-tracking) available across restarts. Recording a call never advances work, changes approval or influences `session-next`.
 
 ```sh
 wip session-history --session-id "$session_id" --commands
 wip session-history 3 --session-id "$session_id" --commands --json
 ```
 
-With `--commands` (`params.commands=true`), return the ordered calls and a summary for the selected session or task. Show counts by command and outcome, total server processing time and response bytes. Keep client validation times separate and omit unknown values from sums. Use the timeline to see how many queries preceded a task start, where completion failed and how often agents requested the full plan via `plan-preview` or `plan-export`.
+With `--commands` (`params.commands=true`), return the ordered calls and a summary for the selected session or task. Show counts by command and outcome, total server processing time and response bytes. Keep client validation times separate and omit unknown values from sums. Use the log to see how many queries preceded a claim and where attempts failed. The JSON result contains `commands.rows`, `commands.work` and `commands.other`. Plain history returns `events`. Both include the project and session IDs and any selected task ID.
 
 Return only calls with an invocation ID earlier than the current query. Keep earlier retrospective queries and activity after session completion visible in the log but separate from work totals.
 

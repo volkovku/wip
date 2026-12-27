@@ -28,4 +28,9 @@ const (
 	CodeStaleRevision      = -32015
 	CodeApprovalRequired   = -32016
 	CodeTaskClaimed        = -32017
+	CodeStaleTask          = -32018
+	CodeTaskBlocked        = -32019
+	CodeAlreadyBlocked     = -32020
+	CodeNotBlocked         = -32021
+	CodeTaskTooLarge       = -32022
 )

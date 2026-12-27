@@ -10,6 +10,7 @@ import (
 type TaskDetail struct {
 	QueryIdentity
 	TaskSummary
+	Version            int64    `json:"version"`
 	Details            string   `json:"details"`
 	SharedRequirements []Rule   `json:"shared_requirements"`
 	Requirements       []Rule   `json:"requirements"`
@@ -52,7 +53,7 @@ func GetTaskShow(ctx context.Context, endpoint, credential, selector string, tas
 	}
 	var result TaskDetail
 	fields := object(raw)
-	if len(fields) != 18 || !requiredValues(fields, "details") || jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil {
+	if len(fields) != 19 || !requiredValues(fields, "details") || jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil {
 		return TaskDetail{}, ErrProtocol
 	}
 	for _, key := range []string{"examples", "session_checks", "checks", "claim", "block_reason", "handoff"} {
@@ -60,7 +61,15 @@ func GetTaskShow(ctx context.Context, endpoint, credential, selector string, tas
 			return TaskDetail{}, ErrProtocol
 		}
 	}
-	if !result.QueryIdentity.valid(id.String()) || result.Revision == nil || !result.TaskSummary.valid() || result.TaskID != task || !result.validDetail() {
+	if result.Handoff != nil {
+		if _, err := ParseHandoff(fields["handoff"]); err != nil {
+			return TaskDetail{}, ErrProtocol
+		}
+	}
+	if result.BlockReason != nil && ValidateReason(*result.BlockReason) != nil {
+		return TaskDetail{}, ErrProtocol
+	}
+	if !result.QueryIdentity.valid(id.String()) || result.Version <= 0 || result.Revision == nil || !result.TaskSummary.valid() || result.TaskID != task || !result.validDetail() {
 		return TaskDetail{}, ErrProtocol
 	}
 	return result, nil
@@ -78,12 +87,7 @@ func (result TaskDetail) validDetail() bool {
 	if result.Status == "active" && result.Claim == nil || result.Status == "open" && result.Claim != nil {
 		return false
 	}
-	if result.Handoff != nil {
-		h := result.Handoff
-		if !ValidActor(h.Reporter) || h.Done == nil || h.Remaining == nil || h.Decisions == nil || h.Uncertainties == nil {
-			return false
-		}
-	}
+
 	for _, rules := range [][]Rule{result.SharedRequirements, result.Requirements, result.Criteria} {
 		for _, rule := range rules {
 			if rule.ID <= 0 || rule.Text == "" {

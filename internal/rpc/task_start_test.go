@@ -1,6 +1,7 @@
 package rpc_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -73,7 +74,10 @@ func TestTaskClaims(t *testing.T) {
 		t.Fatal(events, err)
 	}
 	var count int
-	if err := db.QueryRow("SELECT count(*) FROM command_invocations WHERE command='task-start'").Scan(&count); err != nil || count != 1 {
+	if err := db.QueryRow("SELECT count(*) FROM command_invocations WHERE command='task-start' AND outcome='succeeded'").Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM command_invocations WHERE command='task-start' AND outcome='rejected'").Scan(&count); err != nil || count != 7 {
 		t.Fatal(count, err)
 	}
 	finish(1, "succeeded")
@@ -110,4 +114,74 @@ func TestTaskClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	refuse("task.start", claimThree, rpc.CodeScopeClosed)
+}
+
+func TestGuardedClaims(t *testing.T) {
+	server, db := stepServer(t, time.Now)
+	check := func(method, params, part string) string {
+		t.Helper()
+		got := sendStep(server, method, params).Body.String()
+		if !strings.Contains(got, part) {
+			t.Fatal(got)
+		}
+		return got
+	}
+	check("plan.import", planThree, `"revision":1`)
+	check("plan.approve", decisionOne, `"approval":"approved"`)
+	version := func() int64 {
+		t.Helper()
+		var reply struct{ Result rpc.TaskDetail }
+		got := check("task.show", claimThree, `"version":`)
+		if err := json.Unmarshal([]byte(got), &reply); err != nil || reply.Result.Version <= 0 {
+			t.Fatal(got, err)
+		}
+		return reply.Result.Version
+	}
+	first := version()
+	check("step.start", strings.Replace(openThree, ":3", ":4", 1), `"step_id":1`)
+	if version() != first {
+		t.Fatal("unrelated step changed task version")
+	}
+	guarded := fmt.Sprintf(`{"session_id":"%s","task_id":3,"if_version":%d}`, strings.ToUpper(stepSession), first)
+	results := make(chan string, 2)
+	for range 2 {
+		go func() { results <- sendStep(server, "task.start", guarded).Body.String() }()
+	}
+	a, b := <-results, <-results
+	if hasErrorCode(a, rpc.CodeStaleTask) {
+		a, b = b, a
+	}
+	if !strings.Contains(a, `"step_id":2`) || !hasErrorCode(b, rpc.CodeStaleTask) || !strings.Contains(b, "wip task-show 3 --session-id "+stepSession) {
+		t.Fatal(a, b)
+	}
+	check("step.finish", `{"session_id":"`+stepSession+`","step_id":2,"outcome":"failed"}`, `"outcome":"failed"`)
+	if got := sendStep(server, "task.start", guarded).Body.String(); !hasErrorCode(got, rpc.CodeStaleTask) {
+		t.Fatal(got)
+	}
+	released := version()
+	check("plan.import", planThree, `"revision":2`)
+	if version() <= released {
+		t.Fatal("plan import did not update version")
+	}
+	check("plan.approve", strings.Replace(decisionOne, "revision\":1", "revision\":2", 1), `"approval":"approved"`)
+	if got := sendStep(server, "task.start", fmt.Sprintf(`{"session_id":"%s","task_id":3,"if_version":%d}`, stepSession, released)).Body.String(); !hasErrorCode(got, rpc.CodeStaleTask) {
+		t.Fatal(got)
+	}
+	for _, fixture := range []string{"INSERT INTO task_blocks VALUES (?,3,'hold')", "INSERT INTO task_dependencies VALUES (?,2,3,4)", "INSERT INTO session_pauses VALUES (?,NULL)"} {
+		if _, err := db.Exec(fixture, stepSession); err != nil {
+			t.Fatal(err)
+		}
+		if got := sendStep(server, "task.start", claimThree).Body.String(); !hasErrorCode(got, rpc.CodeTaskBlocked) {
+			t.Fatal(got)
+		}
+		if _, err := db.Exec("DELETE FROM task_blocks; DELETE FROM task_dependencies; DELETE FROM session_pauses"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("task.start", claimThree, `"step_id":3`)
+	for _, v := range []string{"0", "-1", "null", "1.5", "9223372036854775808"} {
+		if got := sendStep(server, "task.start", strings.TrimSuffix(claimThree, "}")+`,"if_version":`+v+"}").Body.String(); !hasErrorCode(got, rpc.CodeInvalidParams) {
+			t.Fatal(got)
+		}
+	}
 }
