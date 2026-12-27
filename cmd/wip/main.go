@@ -73,8 +73,16 @@ func execute(op cli.Operation) error {
 		return taskMove(ctx, op)
 	case "task-delete":
 		return taskDelete(ctx, op)
+	case "check-edit":
+		return checkEdit(ctx, op)
+	case "check-delete":
+		return checkDelete(ctx, op)
+	case "check-add":
+		return checkAdd(ctx, op)
 	case "dependency-add":
 		return dependencyAdd(ctx, op)
+	case "check-list":
+		return checkList(ctx, op)
 	case "dependency-list":
 		return dependencyList(ctx, op)
 	case "dependency-remove":

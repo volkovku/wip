@@ -161,7 +161,7 @@ WHERE item.type='object' AND (?=0 OR json_extract(item.value,'$.ID')=? OR ?) ORD
 		w.reviewCurrent = w.review != nil && !excluded[event] && event > w.sourceBoundary && matchesSource(w.review, w.source)
 	}
 	if selected != 0 && len(w.tasks) > 0 {
-		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? AND (revision IS NULL OR revision<=?) OR revision=? AND kind IN ('plan-imported','plan-approved','plan-rejected','task-added','task-edited','task-moved','task-deleted','dependency-added','dependency-removed','requirement-added','requirement-edited','requirement-deleted','criterion-added','criterion-edited','criterion-deleted'))`, id, selected, view.Revision, view.Revision).Scan(&w.tasks[0].version)
+		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? AND (revision IS NULL OR revision<=?) OR revision=? AND kind IN ('plan-imported','plan-approved','plan-rejected','task-added','task-edited','task-moved','task-deleted','dependency-added','dependency-removed','check-added','check-edited','check-deleted','requirement-added','requirement-edited','requirement-deleted','criterion-added','criterion-edited','criterion-deleted'))`, id, selected, view.Revision, view.Revision).Scan(&w.tasks[0].version)
 	}
 	return w, err
 }

@@ -8,7 +8,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 Use `wip --help` for the command list and `wip <command> --help` for flags. The [installation guide](INSTALL.md) includes a complete example. Use the [discovery commands](#finding-a-session) to find a UUID, then pass it as `--session-id` to every [session command](#session-commands). Only `session-start` creates a session. It requires `--project-id`, `--issue`, `--branch` and `--working-tree`.
 
-All 58 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
+All 62 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
 
 ## Command names
 
@@ -335,6 +335,31 @@ Requirement and criterion IDs are stable within the session. New IDs exceed prev
 Each successful edit creates one pending revision and one history event. The previous revision and its reports remain available. Review the new plan with `plan-preview` or `plan-export` and approve it before implementing the proposed changes. The editor accepts up to 1 MiB per text field and rejects changes that would alter the structure of the exported Markdown or exceed the 8 MiB limit for previews or exports. The server checks affected task details before the changes take effect.
 
 Creation prints the new ID. Other edits print the revision and `pending`. With `--json`, edits and lists return `session_id`, `project_id`, `revision` and `approval`. Edits include the affected `task_id`, `requirement_id` or `criterion_id` and the prerequisite ID as `requires` for dependency changes. RPC parameters use the same names as the CLI flags with underscores in place of hyphens. Positional IDs use the corresponding ID field and positional text uses `text`.
+
+### Required checks
+
+| CLI command | JSON-RPC method | Result |
+| --- | --- | --- |
+| `check-add <name> [--task-id 3]` | `check.add` | Append a required check |
+| `check-edit <name> --new-name <new-name> [--task-id 3]` | `check.edit` | Rename a check in place |
+| `check-delete <name> [--task-id 3]` | `check.delete` | Remove a check |
+| `check-list [--task-id 3]` | `check.list` | List the required checks for one scope |
+
+Use `--session-id` on each command. By default the commands use the session's `## Checks` list. With `--task-id 3` they use task 3's `### Checks` list alone. The same name can appear in both scopes. Names are case-sensitive. Leading and trailing whitespace is ignored and internal whitespace collapses to a single space. Renaming or deleting a repeated imported name applies to every occurrence. Deleting the last check removes its section.
+
+For a plan with task 3 at revision 1, add a final suite and a focused check before approval.
+
+```sh
+wip check-add 'go test ./...' --session-id "$session_id"
+wip check-add 'go test ./reader' --task-id 3 --session-id "$session_id"
+wip check-list --task-id 3 --session-id "$session_id" --json
+wip plan-preview --session-id "$session_id" > review.html
+wip plan-approve --revision 3 --session-id "$session_id"
+```
+
+Each change prints the pending revision. The list shows the latest proposal, including a rejected draft. JSON contains `session_id`, `project_id`, `revision`, `approval`, `scope` (`session` or `task`), `task_id` for a task and `checks` in first appearance order. The list is empty when there are no checks in that scope. Draft results include `active_revision`. The active checks and reports remain visible through `task-show` until approval.
+
+The names are inert text. Defining a check creates no result. Use `task-check` for a task and `session-verify` for the suite. See [report input](#report-input) and [reopening tasks](#reopening-tasks).
 
 ### Task progress
 

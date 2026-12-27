@@ -11,6 +11,8 @@ import (
 )
 
 type PlanEdit struct {
+	NewName       *string `json:"new_name,omitempty"`
+	Name          *string `json:"name,omitempty"`
 	CriterionID   int64   `json:"criterion_id,omitempty"`
 	RequirementID int64   `json:"requirement_id,omitempty"`
 	Text          *string `json:"text,omitempty"`
@@ -38,6 +40,30 @@ func (p PlanEdit) Validate(method string) error {
 	}
 	if p.TaskID < 0 || p.Position < 0 || p.Requires < 0 || p.RequirementID < 0 || p.CriterionID < 0 {
 		return errors.New("IDs and positions must be positive")
+	}
+	if strings.HasPrefix(method, "check.") {
+		if p.Text != nil || p.CriterionID != 0 || p.RequirementID != 0 || p.Position != 0 || p.Requires != 0 || p.Summary != nil || p.Details != nil {
+			return errors.New("unexpected check fields")
+		}
+		if method == "check.list" && p.Name == nil && p.NewName == nil {
+			return nil
+		}
+		if p.Name == nil || (method == "check.edit") != (p.NewName != nil) {
+			return errors.New("invalid check parameters")
+		}
+		if err := ValidateMarkdown(*p.Name); err != nil {
+			return err
+		}
+		switch method {
+		case "check.edit":
+			return ValidateMarkdown(*p.NewName)
+		case "check.add", "check.delete":
+			return nil
+		}
+		return errors.New("invalid check parameters")
+	}
+	if p.Name != nil || p.NewName != nil {
+		return errors.New("unexpected check name")
 	}
 	if p.Text != nil || p.RequirementID != 0 || p.CriterionID != 0 || method == "criterion.list" || method == "requirement.list" {
 		if p.Position != 0 || p.Requires != 0 || p.Summary != nil || p.Details != nil {
@@ -134,6 +160,14 @@ func planEdit(ctx context.Context, method string, fields map[string]json.RawMess
 			if jsonv2.Unmarshal(raw, &params.RequirementID) != nil || params.RequirementID <= 0 {
 				return nil, invalid
 			}
+		case "new_name":
+			if jsonv2.Unmarshal(raw, &params.NewName) != nil || params.NewName == nil {
+				return nil, invalid
+			}
+		case "name":
+			if jsonv2.Unmarshal(raw, &params.Name) != nil || params.Name == nil {
+				return nil, invalid
+			}
 		case "text":
 			if jsonv2.Unmarshal(raw, &params.Text) != nil || params.Text == nil {
 				return nil, invalid
@@ -176,6 +210,10 @@ func planEdit(ctx context.Context, method string, fields map[string]json.RawMess
 		return stepResult(nil, err)
 	case ErrInvalidDependency:
 		return nil, &Error{CodeInvalidDependency, err.Error()}
+	case ErrCheckNotFound:
+		return nil, &Error{CodeCheckNotFound, err.Error()}
+	case ErrDuplicateCheck:
+		return nil, &Error{CodeDuplicateCheck, err.Error()}
 	case ErrDuplicateDependency:
 		return nil, &Error{CodeDuplicateDependency, err.Error()}
 	case ErrDependencyCycle:
@@ -194,6 +232,8 @@ func planEdit(ctx context.Context, method string, fields map[string]json.RawMess
 	return planResult(result, err)
 }
 
+var ErrCheckNotFound = errors.New("check not found")
+var ErrDuplicateCheck = errors.New("check already exists")
 var ErrInvalidPosition = errors.New("invalid position in plan")
 var ErrInvalidDependency = errors.New("task cannot require itself")
 var ErrDuplicateDependency = errors.New("dependency already exists")
@@ -236,6 +276,9 @@ func (r EditResult) matches(method string, p PlanEdit) bool {
 	}
 	if strings.HasPrefix(method, "requirement.") {
 		return r.RequirementID > 0 && (p.RequirementID == 0 || p.RequirementID == r.RequirementID) && r.Requires == 0 && r.TaskID >= 0 && (method != "requirement.add" || p.TaskID == r.TaskID)
+	}
+	if strings.HasPrefix(method, "check.") {
+		return r.Requires == 0 && r.RequirementID == 0 && r.TaskID == p.TaskID
 	}
 	return r.Requires == p.Requires && r.RequirementID == 0 && r.TaskID > 0 && (p.TaskID == 0 || r.TaskID == p.TaskID)
 }

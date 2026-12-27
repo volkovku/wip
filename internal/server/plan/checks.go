@@ -81,6 +81,19 @@ func FirstPendingCheck(body string, reports []rpc.CheckSummary) (int, string, st
 }
 
 func checkNames(body string) ([]string, bool) {
+	entries, ok := checkEntries(body)
+	names := make([]string, len(entries))
+	for i, item := range entries {
+		names[i] = item.name
+	}
+	return names, ok
+}
+
+type checkEntry struct {
+	source, prefix, name string
+}
+
+func checkEntries(body string) ([]checkEntry, bool) {
 	items := &checkItems{BlockParser: parser.NewListItemParser()}
 	p := goldmark.DefaultParser()
 	p.AddOptions(parser.WithBlockParsers(util.Prioritized(items, 399)))
@@ -90,16 +103,16 @@ func checkNames(body string) ([]string, bool) {
 		return nil, false
 	}
 	items.starts = append(items.starts, len(body))
-	names := make([]string, 0, list.ChildCount())
+	entries := make([]checkEntry, 0, list.ChildCount())
 	for i, start := range items.starts[:len(items.starts)-1] {
-		line := strings.TrimSpace(body[start:items.starts[i+1]])
+		line := strings.TrimRight(body[start:items.starts[i+1]], "\n")
 		marker := strings.IndexByte(line, list.Marker)
 		if marker < 0 {
 			return nil, false
 		}
-		names = append(names, CheckName(line[marker+1:]))
+		entries = append(entries, checkEntry{source: line, prefix: line[:marker+1], name: CheckName(line[marker+1:])})
 	}
-	return names, true
+	return entries, true
 }
 
 // SameObligations compares the requirements, criteria and named checks for a retained task.

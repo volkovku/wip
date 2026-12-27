@@ -102,6 +102,10 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `task-edit` | `task.edit` | `session_id`, `task_id`, at least one of `summary` and `details` |
 | `task-delete` | `task.delete` | `session_id`, `task_id` |
 | `task-move` | `task.move` | `session_id`, `task_id`, one-based `position` |
+| `check-add` | `check.add` | `session_id`, `name`, optional integer `task_id` |
+| `check-edit` | `check.edit` | `session_id`, `name`, `new_name`, optional integer `task_id` |
+| `check-delete` | `check.delete` | `session_id`, `name`, optional integer `task_id` |
+| `check-list` | `check.list` | `session_id`, optional integer `task_id` |
 | `dependency-add` | `dependency.add` | `session_id`, `task_id`, `requires` |
 | `dependency-remove` | `dependency.remove` | `session_id`, `task_id`, `requires` |
 | `dependency-list` | `dependency.list` | `session_id`, `task_id` |
@@ -201,6 +205,8 @@ Each [individual edit](WORKFLOW.md#task-editing-and-dependencies) creates a pend
 
 An invalid position returns -32030. Dependency errors use -32031 for invalid endpoints, -32032 for a duplicate, -32033 for a cycle, -32034 for deleting a linked task and -32035 for a missing edge. Missing requirements and criteria return -32036 and -32037 respectively.
 
+[Required check edits](WORKFLOW.md#required-checks) write a pending revision and a `check-added`, `check-edited` or `check-deleted` event in the same transaction. A duplicate check returns -32038. A missing check returns -32039. The editor parses the resulting Markdown to verify the check names and their order. A session check affects the detail size of every task. A task check definition affects only that task. The read-only `check.list` returns the normalized names from the latest visible proposal.
+
 Imports, decisions and views include canonical `session_id`, unchanged `project_id`, numeric `revision` and `approval`. Imports return `pending`. Decisions and views report the selected revision's state. Export adds `markdown` and preview adds `html`. Both render the same stored definition. The template escapes supplied text and embeds styling. Before committing an import or decision the server checks both encoded views with a CLI UUID, envelope and newline against the 8 MiB limit.
 
 Decision writes check the latest visible revision of an open session in the same immediate transaction as the event and invocation. Each `plan-approved`, `plan-rejected` or `plan-discarded` event stores the revision, actor and UTC microsecond timestamp. Rejection stores its reason in the event. Views read the definition and latest decision in one query ordered by event ID. The preview includes current feedback as text. Export carries the state in its comment. Draft results include `active_revision`. A superseded revision returns -32015 and directs the caller to preview the latest revision.
@@ -229,7 +235,7 @@ An explicit `task.reopen` changes a completed task back to open under its existi
 
 The server conditionally closes the open task. For a live claim it finishes the paired step as `succeeded` with `finish_observed=false` and appends `step-finished` before `task-completed`. Both events use the completion actor, approved revision, invocation and timestamp. Only the step event and invocation link to the step. An unclaimed task records just `task-completed`. The completion event ID supplies the new task version in either case. The transaction commits the final invocation and activity together with those changes. The dispatcher sends one refresh after commit.
 
-The server checks the resulting task details against the encoded limit with a CLI UUID before committing claims, blocks, handoffs, task check reports or individual plan edits. A shared requirement edit checks every current task. A task-specific edit checks its affected task, and a deletion skips the removed task. It reserves space for the longest approval and a 19-digit event ID. Oversized details return -32022. A block creates a `task-blocked` event carrying its reason. Clearing it records `task-unblocked`. A `task-handoff` event identifies the exact report through its handoff ID. Each event supplies the resulting version.
+The server checks the resulting task details against the encoded limit with a CLI UUID before committing claims, blocks, handoffs, task check reports or individual plan edits. A shared requirement or session check edit checks every current task. A task-specific edit checks its affected task, and a deletion skips the removed task. It reserves space for the longest approval and a 19-digit event ID. Oversized details return -32022. A block creates a `task-blocked` event carrying its reason. Clearing it records `task-unblocked`. A `task-handoff` event identifies the exact report through its handoff ID. Each event supplies the resulting version.
 
 The server validates named parameters and resolves the canonical session UUID. A task step requires an existing open task in that session. The server derives task scope from the stored step on finish. A conditional update closes only an open step. Both operations reject finished sessions.
 
