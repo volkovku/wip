@@ -9,23 +9,32 @@ import (
 	"uuid"
 )
 
+type PlanValidationParams struct {
+	SessionID string  `json:"session_id"`
+	Markdown  *string `json:"markdown,omitempty"`
+}
+
 type PlanValidation struct {
 	StartResult
-	Status        string           `json:"status"`
-	Tasks         []ValidationTask `json:"tasks"`
-	SessionChecks []string         `json:"session_checks"`
-	Unmapped      string           `json:"unmapped,omitempty"`
-	Diagnostic    string           `json:"diagnostic,omitempty"`
+	Revision       int64            `json:"revision,omitempty"`
+	Approval       string           `json:"approval,omitempty"`
+	ActiveRevision int64            `json:"active_revision,omitempty"`
+	Status         string           `json:"status"`
+	Tasks          []ValidationTask `json:"tasks"`
+	SessionChecks  []string         `json:"session_checks"`
+	Unmapped       string           `json:"unmapped,omitempty"`
+	Diagnostic     string           `json:"diagnostic,omitempty"`
 }
 
 type ValidationTask struct {
+	Requires []int64  `json:"requires,omitempty"`
 	TaskID   int64    `json:"task_id"`
 	Summary  string   `json:"summary"`
 	Criteria []Rule   `json:"criteria"`
 	Checks   []string `json:"checks"`
 }
 
-type PlanValidator func(context.Context, PlanImportParams) (PlanValidation, error)
+type PlanValidator func(context.Context, PlanValidationParams) (PlanValidation, error)
 
 // PlanIssue identifies a failed import check without changing its RPC code.
 type PlanIssue struct {
@@ -36,9 +45,11 @@ type PlanIssue struct {
 func (i PlanIssue) Error() string { return i.Err.Error() }
 func (i PlanIssue) Unwrap() error { return i.Err }
 
-func ValidatePlan(ctx context.Context, endpoint, credential string, params PlanImportParams) (PlanValidation, error) {
-	if err := ValidateMarkdown(params.Markdown); err != nil {
-		return PlanValidation{}, err
+func ValidatePlan(ctx context.Context, endpoint, credential string, params PlanValidationParams) (PlanValidation, error) {
+	if params.Markdown != nil {
+		if err := ValidateMarkdown(*params.Markdown); err != nil {
+			return PlanValidation{}, err
+		}
 	}
 	id, err := uuid.Parse(params.SessionID)
 	if err != nil {
@@ -49,19 +60,42 @@ func ValidatePlan(ctx context.Context, endpoint, credential string, params PlanI
 		return PlanValidation{}, err
 	}
 	var result PlanValidation
-	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !result.valid(id.String()) {
+	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !result.valid(id.String(), params.Markdown == nil) {
 		return PlanValidation{}, ErrProtocol
 	}
 	return result, nil
 }
 
-func (r PlanValidation) valid(session string) bool {
+func (r PlanValidation) valid(session string, stored bool) bool {
 	if r.SessionID != session || !validProjectID(r.ProjectID) || r.Tasks == nil || r.SessionChecks == nil {
 		return false
+	}
+	if stored {
+		revision := PlanRevision{StartResult: r.StartResult, Revision: r.Revision, Approval: r.Approval, ActiveRevision: r.ActiveRevision}
+		if !revision.valid(session) || r.Approval == "discarded" || r.Approval == "approved" && (r.ActiveRevision != 0 || r.Status != "ready") {
+			return false
+		}
+	} else if r.Revision != 0 || r.Approval != "" || r.ActiveRevision != 0 {
+		return false
+	}
+	ids := make(map[int64]bool, len(r.Tasks))
+	for _, task := range r.Tasks {
+		if ids[task.TaskID] {
+			return false
+		}
+		ids[task.TaskID] = true
 	}
 	for _, task := range r.Tasks {
 		if task.TaskID <= 0 || task.Summary == "" || task.Criteria == nil || task.Checks == nil {
 			return false
+		}
+		if !stored && task.Requires != nil {
+			return false
+		}
+		for _, id := range task.Requires {
+			if !ids[id] || id == task.TaskID {
+				return false
+			}
 		}
 		for _, criterion := range task.Criteria {
 			if criterion.ID <= 0 || criterion.Text == "" {
@@ -74,9 +108,13 @@ func (r PlanValidation) valid(session string) bool {
 }
 
 func planValidate(ctx context.Context, fields map[string]json.RawMessage, validate PlanValidator) (json.RawMessage, *Error) {
-	params, rejection := planFileParams(fields)
-	if rejection != nil {
-		return nil, rejection
+	params := PlanValidationParams{SessionID: querySessionID(fields)}
+	if len(fields) != 1 || params.SessionID == "" {
+		file, rejection := planFileParams(fields)
+		if rejection != nil {
+			return nil, rejection
+		}
+		params.Markdown = &file.Markdown
 	}
 	if validate == nil {
 		return nil, &Error{CodeMethodNotFound, "Method not found"}
@@ -87,6 +125,9 @@ func planValidate(ctx context.Context, fields map[string]json.RawMessage, valida
 		var issue PlanIssue
 		errors.As(err, &issue)
 		switch rejection.Code {
+		case CodePlanNotFound:
+			rejection.Message = "No plan. Add a task or import a plan first."
+			return nil, rejection
 		case CodeInvalidPlan:
 			rejection.Message = "Check the heading and section format in docs/WORKFLOW.md."
 			if strings.HasSuffix(issue.Location, "Checks") {

@@ -72,7 +72,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `task-list` | `task.list` | `session_id` |
 | `task-show` | `task.show` | `session_id`, positive integer `task_id` |
 | `plan-import` | `plan.import` | `session_id`, `markdown` |
-| `plan-validate` | `plan.validate` | `session_id`, `markdown` |
+| `plan-validate` | `plan.validate` | `session_id`, `markdown` (optional) |
 | `plan-draft` | `plan.draft` | `session_id` |
 | `plan-discard` | `plan.discard` | `session_id`, integer `revision`, optional `actor` |
 | `plan-export` | `plan.export` | `session_id`, optional integer `revision` |
@@ -195,7 +195,9 @@ Schema 17 links each proposal to its approved base in `plan_drafts`. It keeps ex
 
 Approval applies the saved definition in one transaction. The server checks live steps again, reserves removed IDs, adds new tasks and compares obligations with the base. It reopens only closed tasks with changed requirements, criteria or named checks. Rejection preserves the draft and feedback. Neither rejection nor discard changes active task records. Competing approval and discard requests serialize under the writer lock.
 
-`plan.validate` runs the same import checks in a transaction that rolls back before the dispatcher completes the invocation. The result contains the session and project identifiers, status, task criteria and normalized check names. Unmapped criteria include a diagnostic. Invalid candidates use the corresponding import error code. A later import evaluates the candidate again against the current session.
+With `markdown` omitted, `plan.validate` reads the latest visible revision, its decision and dependencies in one transaction. Explicit null and blank values are invalid. The result adds `revision`, `approval`, the draft base as `active_revision` when applicable and prerequisite IDs as `requires` on dependent tasks.
+
+With `markdown` supplied, `plan.validate` runs the same import checks in a transaction that rolls back before the dispatcher completes the invocation. The result contains the session and project identifiers, status, task criteria and normalized check names. Unmapped criteria include a diagnostic. Invalid candidates use the corresponding import error code. A later import evaluates the candidate again against the current session.
 
 Each [individual edit](WORKFLOW.md#task-editing-and-dependencies) creates a pending revision under the same writer lock. The server allocates IDs inside the session, preserves previous revisions and copies the dependency graph forward with any requested change. A Markdown round trip preserves prerequisite IDs across reordering. Validate the graph before accepting a new revision. A new task can initialize the plan from the session issue. Task order and stable IDs are independent.
 

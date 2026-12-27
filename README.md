@@ -79,6 +79,7 @@ session_id=$(wip session-start \
 
 wip plan-validate --session-id "$session_id" plan.md
 wip plan-import --session-id "$session_id" plan.md
+wip plan-validate --session-id "$session_id" --json
 wip plan-export --session-id "$session_id" > saved.md
 wip plan-preview --session-id "$session_id" --revision 1 > review.html
 

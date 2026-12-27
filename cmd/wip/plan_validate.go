@@ -12,9 +12,13 @@ import (
 )
 
 func planValidate(ctx context.Context, op cli.Operation) error {
-	params, err := planFileParams(op)
-	if err != nil {
-		return err
+	params := rpc.PlanValidationParams{SessionID: op.SessionID}
+	if op.PlanFile != "" {
+		file, err := planFileParams(op)
+		if err != nil {
+			return err
+		}
+		params.Markdown = &file.Markdown
 	}
 	result, err := bootstrap.ValidatePlan(ctx, params)
 	if err != nil {
@@ -29,8 +33,21 @@ func planValidate(ctx context.Context, op cli.Operation) error {
 
 func validationText(result rpc.PlanValidation) string {
 	var out strings.Builder
-	if result.Status == "ready" {
+	if result.Revision > 0 {
+		fmt.Fprintf(&out, "Revision %d (%s)\n", result.Revision, result.Approval)
+		if result.ActiveRevision > 0 {
+			fmt.Fprintf(&out, "Approved base: %d\n", result.ActiveRevision)
+		}
+		if len(result.Tasks) == 0 {
+			out.WriteString("Tasks: none\n")
+		}
+	}
+	if result.Status == "ready" && result.Approval == "approved" {
+		out.WriteString("Ready\n")
+	} else if result.Status == "ready" {
 		out.WriteString("Ready for approval\n")
+	} else if result.Revision > 0 {
+		out.WriteString("Unresolved criteria\n")
 	} else {
 		out.WriteString("Importable with unresolved criteria\n")
 	}
@@ -44,6 +61,16 @@ func validationText(result rpc.PlanValidation) string {
 	}
 	for _, task := range result.Tasks {
 		fmt.Fprintf(&out, "Task %d %s\n", task.TaskID, task.Summary)
+		if result.Revision > 0 {
+			out.WriteString("  Requires:")
+			if len(task.Requires) == 0 {
+				out.WriteString(" none")
+			}
+			for _, id := range task.Requires {
+				fmt.Fprintf(&out, " %d", id)
+			}
+			out.WriteByte('\n')
+		}
 		if len(task.Criteria) == 0 {
 			out.WriteString("  Criteria: none\n")
 		}

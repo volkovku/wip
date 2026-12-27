@@ -6,7 +6,7 @@ import (
 	"github.com/volkovku/wip/internal/rpc"
 )
 
-func ValidatePlan(ctx context.Context, params rpc.PlanImportParams) (rpc.PlanValidation, error) {
+func ValidatePlan(ctx context.Context, params rpc.PlanValidationParams) (rpc.PlanValidation, error) {
 	current, err := runningServer(ctx)
 	if err != nil {
 		return rpc.PlanValidation{}, err

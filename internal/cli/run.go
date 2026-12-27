@@ -440,21 +440,36 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 		cmd.Use = name + " <file>"
 		cmd.Flags().StringVar(&plan.SessionID, "session-id", "", "Session UUID")
 		cmd.Args = oneArgument
+		if method == "plan.validate" {
+			cmd.Args = func(cmd *cobra.Command, args []string) error {
+				if err := validateFlags(cmd); err != nil {
+					return err
+				}
+				return cobra.MaximumNArgs(1)(cmd, args)
+			}
+		}
 		cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(args[0]) == "" {
+			if len(args) == 1 && strings.TrimSpace(args[0]) == "" {
 				return fmt.Errorf("plan file is required")
 			}
-			plan.PlanFile = args[0]
+			if len(args) == 1 {
+				plan.PlanFile = args[0]
+			}
 			return validateSessionID(plan.SessionID)
 		}
 		return cmd
 	}
 	planFile("plan-import", "plan.import", "Import a Markdown plan")
-	validate := planFile("plan-validate", "plan.validate", "Check a Markdown plan without applying it")
-	validate.Long = `Check a Markdown plan against the current session without applying it.
+	validate := planFile("plan-validate", "plan.validate", "Inspect a stored plan or Markdown candidate")
+	validate.Use = "plan-validate [file]"
+	validate.Long = `Inspect the latest visible plan, including a pending or rejected draft.
+Supply a file to check a Markdown candidate against the current session.
 See the mapped criteria and required checks for each task and the session.
 
-Importable plans exit 0. The status is ready for approval or unresolved
+  wip plan-validate --session-id <id>
+  wip plan-validate <file> --session-id <id>
+
+Valid plans exit 0. The status is ready for approval or unresolved
 when criteria need task IDs. Invalid plans and runtime failures exit 1.`
 	closeStep := &Operation{}
 	finish := command("step-finish", "step.finish", "Finish an open step", closeStep)

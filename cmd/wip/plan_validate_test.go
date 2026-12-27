@@ -204,3 +204,127 @@ func TestPlanValidateTaskConflicts(t *testing.T) {
 	}
 	c.reject("retired task ID. Use a new ID", "plan-import", dir+"/input.md")
 }
+
+func TestPlanValidateStored(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Checks\n- full suite\n## Task 8 Resize\n### Requires\n- 2\n### Criterion 5\nKeep selection\n### Checks\n- focused\n## Task 2 Prepare")
+	defer output(t, c.cmd("server-stop"))
+	const want = `Revision 1 (pending)
+Ready for approval
+Session checks:
+  - full suite
+Task 8 Resize
+  Requires: 2
+  Criterion 5: Keep selection
+  Check: focused
+Task 2 Prepare
+  Requires: none
+  Criteria: none
+  Checks: none
+`
+	if got := c.run("plan-validate"); got != want {
+		t.Fatal(got)
+	}
+	const details = `"project_id":"editor","revision":1,"approval":"pending","status":"ready","tasks":[{"requires":[2],"task_id":8,"summary":"Resize","criteria":[{"id":5,"text":"Keep selection"}],"checks":["focused"]},{"task_id":2,"summary":"Prepare","criteria":[],"checks":[]}],"session_checks":["full suite"]}`
+	if got := c.run("plan-validate", "--json"); got != `{"session_id":"`+c.id+`",`+details+"\n" {
+		t.Fatal(got)
+	}
+}
+
+func TestPlanValidateStoredLifecycle(t *testing.T) {
+	c := newEditor(t, "")
+	defer output(t, c.cmd("server-stop"))
+	state := func() [3]string {
+		return [3]string{c.run("session-status", "--json"), c.run("task-list", "--json"), c.run("session-history", "--json")}
+	}
+	missingStatus, missingHistory := c.run("session-status", "--json"), c.run("session-history", "--json")
+	c.reject("No plan. Add a task or import a plan first", "plan-validate", "--json")
+	if c.run("session-status", "--json") != missingStatus || c.run("session-history", "--json") != missingHistory {
+		t.Fatal("missing plan changed session state")
+	}
+	c.run("task-add", "--summary", "Prepare")
+	c.run("task-add", "--summary", "Resize")
+	c.run("plan-approve", "--revision", "2")
+	c.run("task-done", "1")
+	active := c.run("plan-validate", "--json")
+	if !strings.Contains(active, `"revision":2,"approval":"approved","status":"ready"`) || strings.Contains(active, "requires") {
+		t.Fatal(active)
+	}
+	c.run("dependency-add", "2", "--requires", "1")
+	pending := c.run("plan-validate", "--json")
+	if !strings.Contains(pending, `"revision":3,"approval":"pending","active_revision":2,"status":"ready"`) ||
+		!strings.Contains(pending, `"requires":[1],"task_id":2`) {
+		t.Fatal(pending)
+	}
+	c.run("plan-reject", "--revision", "3", "--reason", "Clarify scope")
+	before := state()
+	text := c.run("plan-validate")
+	rejected := c.run("plan-validate", "--json")
+	if !strings.HasPrefix(text, "Revision 3 (rejected)\nApproved base: 2\n") || !strings.Contains(text, "Task 2 Resize\n  Requires: 1") ||
+		rejected != strings.Replace(pending, "pending", "rejected", 1) {
+		t.Fatal(text, rejected)
+	}
+	output(t, c.cmd("server-stop"))
+	output(t, c.cmd("server-start"))
+	if c.run("plan-validate") != text || c.run("plan-validate", "--json") != rejected || state() != before {
+		t.Fatal("restart or validation changed the proposal or workflow state")
+	}
+	c.run("plan-discard", "--revision", "3")
+	if c.run("plan-validate", "--json") != active {
+		t.Fatal("discard did not restore the approved plan")
+	}
+	c.run("task-edit", "2", "--summary", "Resize twice")
+	if got := c.run("plan-validate"); !strings.Contains(got, "Revision 4 (pending)") {
+		t.Fatal(got)
+	}
+	c.run("criterion-add", "2", "Keep selection")
+	c.reject("superseded", "plan-approve", "--revision", "4")
+	c.run("plan-approve", "--revision", "5")
+	if got := c.run("plan-validate", "--json"); !strings.Contains(got, `"revision":5,"approval":"approved","status":"ready"`) ||
+		!strings.Contains(got, `"summary":"Resize twice","criteria":[{"id":1,"text":"Keep selection"}]`) || strings.Contains(got, "active_revision") {
+		t.Fatal(got)
+	}
+
+	var log rpc.History
+	raw := c.run("session-history", "--commands", "--json")
+	if err := json.Unmarshal([]byte(raw), &log); err != nil || log.Commands == nil {
+		t.Fatal(raw, err)
+	}
+	var calls []rpc.CommandCall
+	for _, row := range log.Commands.Rows {
+		if row.Command == "plan-validate" {
+			calls = append(calls, row)
+		}
+	}
+	if len(calls) != 10 || calls[0].Outcome != "rejected" || calls[0].ErrorCode == "" {
+		t.Fatal(calls)
+	}
+	for i, row := range calls[1:] {
+		if row.ID <= calls[i].ID || row.Origin != "server" || row.Outcome != "succeeded" || row.ResponseBytes == nil || *row.ResponseBytes <= 0 {
+			t.Fatal(row)
+		}
+	}
+}
+
+func TestPlanValidateStoredEmptyAndLegacy(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Task 1 First")
+	defer output(t, c.cmd("server-stop"))
+	c.run("task-delete", "1")
+	if got := c.run("plan-validate", "--json"); !strings.Contains(got, `"status":"ready","tasks":[],"session_checks":[]`) {
+		t.Fatal(got)
+	}
+	if got := c.run("plan-validate"); !strings.Contains(got, "Tasks: none") || !strings.Contains(got, "Session checks: none") {
+		t.Fatal(got)
+	}
+	c.run("plan-approve", "--revision", "2")
+
+	legacy := newEditor(t, "# Goal\n## Acceptance criteria\n- Task 1: Visible\n- Unknown owner\n## Implementation\n- [ ] Resize")
+	defer output(t, legacy.cmd("server-stop"))
+	if got := legacy.run("plan-validate", "--json"); !strings.Contains(got, `"approval":"pending","status":"unresolved"`) ||
+		!strings.Contains(got, `"criteria":[{"id":1,"text":"Visible"}]`) || !strings.Contains(got, `"unmapped":"- Unknown owner"`) {
+		t.Fatal(got)
+	}
+	if got := legacy.run("plan-validate"); !strings.Contains(got, "Unresolved criteria") || !strings.Contains(got, "Unmapped criteria:\n- Unknown owner") {
+		t.Fatal(got)
+	}
+	legacy.reject("unmapped criteria", "plan-approve", "--revision", "1")
+}
