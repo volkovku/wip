@@ -79,6 +79,11 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	if update, ok := payload.(*rpc.SessionUpdate); ok {
 		update.EventID = event
 	}
+	if checkpoint, ok := payload.(*rpc.CheckpointResult); ok {
+		if err := saveCheckpoint(ctx, tx, checkpoint, event); err != nil {
+			return nil, err
+		}
+	}
 	if review, ok := payload.(*rpc.ReviewResult); ok {
 		if err := saveReview(ctx, tx, review, step.review, event); err != nil {
 			return nil, err

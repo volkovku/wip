@@ -34,6 +34,9 @@ func RecordCheck(db *sql.DB, now func() time.Time) rpc.CheckWriter {
 			if view.Revision != report.Revision {
 				return nil, rpc.ErrStaleRevision
 			}
+			if err := requireBase(ctx, tx, params.SessionID, report.SourceRevision); err != nil {
+				return nil, err
+			}
 			if report.CriterionID != 0 {
 				if params.TaskID == nil {
 					return nil, rpc.ErrUnknownCriterion
@@ -101,28 +104,28 @@ VALUES (?,?,?,?,?,?)`, event, result.SessionID, result.Revision, result.TaskID, 
 
 func latestChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64) ([]rpc.CheckSummary, error) {
 	var reports []rpc.CheckSummary
-	err := readChecks(ctx, tx, session, revision, task, false, func(_ int64, summary rpc.CheckSummary) {
+	err := readChecks(ctx, tx, session, revision, task, false, func(_ int64, summary rpc.CheckSummary, _ rpc.Source) {
 		reports = append(reports, summary)
 	})
 	return reports, err
 }
 
 func (s *Session) readTaskChecks(ctx context.Context, tx *sql.Tx, taskIndex map[int64]int) error {
-	return readChecks(ctx, tx, s.Status.SessionID, *s.Status.Workflow.Revision, nil, true, func(task int64, summary rpc.CheckSummary) {
+	return readChecks(ctx, tx, s.Status.SessionID, *s.Status.Workflow.Revision, nil, true, func(task int64, summary rpc.CheckSummary, _ rpc.Source) {
 		if i, ok := taskIndex[task]; ok {
 			s.Tasks[i].Reports = append(s.Tasks[i].Reports, summary)
 		}
 	})
 }
 
-func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64, allTasks bool, accept func(int64, rpc.CheckSummary)) error {
+func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64, allTasks bool, accept func(int64, rpc.CheckSummary, rpc.Source)) error {
 	scope := "task_id IS ?"
 	args := []any{session, revision, task}
 	if allTasks {
 		scope = "task_id IS NOT NULL"
 		args = args[:2]
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT coalesce(task_id,0),coalesce(json_extract(report,'$.criterion_id'),0),json_extract(report,'$.name'),json_extract(report,'$.outcome'),json_extract(report,'$.reporter'),json_extract(report,'$.finished_at')
+	rows, err := tx.QueryContext(ctx, `SELECT coalesce(task_id,0),coalesce(json_extract(report,'$.criterion_id'),0),json_extract(report,'$.name'),json_extract(report,'$.outcome'),json_extract(report,'$.reporter'),json_extract(report,'$.finished_at'),coalesce(json_extract(report,'$.source_revision'),''),coalesce(json_extract(report,'$.source_digest'),'')
 FROM check_reports WHERE event_id IN (
 SELECT max(event_id) FROM check_reports WHERE session_id=? AND revision=? AND `+scope+` GROUP BY task_id,json_extract(report,'$.criterion_id'),CASE WHEN json_extract(report,'$.criterion_id') IS NULL THEN name_key END)
 ORDER BY event_id DESC`, args...)
@@ -133,10 +136,11 @@ ORDER BY event_id DESC`, args...)
 	for rows.Next() {
 		var taskID int64
 		var summary rpc.CheckSummary
-		if err := rows.Scan(&taskID, &summary.CriterionID, &summary.Name, &summary.Outcome, &summary.Reporter, &summary.FinishedAt); err != nil {
+		var source rpc.Source
+		if err := rows.Scan(&taskID, &summary.CriterionID, &summary.Name, &summary.Outcome, &summary.Reporter, &summary.FinishedAt, &source.Revision, &source.Digest); err != nil {
 			return err
 		}
-		accept(taskID, summary)
+		accept(taskID, summary, source)
 	}
 	return rows.Err()
 }

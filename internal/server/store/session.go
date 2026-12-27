@@ -11,19 +11,21 @@ import (
 )
 
 type Session struct {
-	Review       *rpc.ReviewReport
-	Reports      []rpc.CheckSummary
-	Commands     *InvocationLog
-	Revisions    []int64
-	TaskIDs      []int64
-	Filter       *int64
-	SelectedTask int64
-	Events       []Event
-	Status       rpc.SessionStatus
-	Next         rpc.SessionNext
-	Shared       []plan.Section
-	Tasks        []SessionTask
-	Steps        []Step
+	ReviewSuperseded bool
+	Checkpoint       *rpc.CheckpointResult
+	Review           *rpc.ReviewReport
+	Reports          []rpc.CheckSummary
+	Commands         *InvocationLog
+	Revisions        []int64
+	TaskIDs          []int64
+	Filter           *int64
+	SelectedTask     int64
+	Events           []Event
+	Status           rpc.SessionStatus
+	Next             rpc.SessionNext
+	Shared           []plan.Section
+	Tasks            []SessionTask
+	Steps            []Step
 }
 
 type SessionTask struct {
@@ -56,7 +58,14 @@ func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, comman
 	if err != nil {
 		return Session{}, err
 	}
-	result := Session{Status: status, Next: next, Filter: task, Reports: w.reports, Review: w.review}
+	result := Session{ReviewSuperseded: w.review != nil && !w.reviewCurrent, Status: status, Next: next, Filter: task, Reports: w.reports, Review: w.review}
+	if status.Workflow.CheckpointEventID > 0 {
+		checkpoint, err := latestCheckpoint(ctx, tx, id)
+		if err != nil {
+			return Session{}, err
+		}
+		result.Checkpoint = &checkpoint
+	}
 	if task != nil {
 		result.SelectedTask = *task
 	}

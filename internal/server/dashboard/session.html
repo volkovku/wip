@@ -36,6 +36,7 @@
         <dt>Branch</dt><dd>{{.Status.Branch}}</dd>
         <dt>Worktree</dt><dd>{{.Status.WorkingTree}}</dd>
         <dt>Started</dt><dd>{{template "time" .Status.StartedAt}}</dd>
+        {{with .Checkpoint}}<dt>Checkpoint #{{.EventID}}</dt><dd>{{template "checkpoint" .Report}}</dd>{{end}}
         <dt>Activity</dt><dd>{{template "time" .Status.LastActivityAt}}</dd>
         {{with .Status.FinishedAt}}<dt>Finished</dt><dd>{{template "time" .}}</dd>{{end}}
       </dl>
@@ -68,6 +69,7 @@
       <aside>
         <h2>Session agent reports</h2>
         {{range .Reports}}{{template "check" .}}{{else}}<p>No {{if .Status.Workflow.Revision}}session {{end}}check reports</p>{{end}}
+        {{if .ReviewSuperseded}}<p>Superseded review</p>{{end}}
         {{with .Review}}{{template "review" .}}{{else}}<p>No review recorded</p>{{end}}
         {{if .Steps}}
         <h2>Steps</h2>
@@ -99,6 +101,7 @@
         {{with .Text}}<p>{{.}}</p>{{end}}
         {{with .Reason}}<p>{{.}}</p>{{end}}
         {{with .Review}}{{template "review" .}}{{end}}
+        {{with .Checkpoint}}{{template "checkpoint" .}}{{end}}
         {{with .CheckReport}}
         <h3>Agent report</h3>
         {{template "check" .CheckSummary}}
@@ -118,6 +121,17 @@
 </html>
 {{define "time"}}<time datetime="{{.}}" title="{{.}}">{{.}}</time>{{end}}
 {{define "section"}}<h3>{{.Title}}</h3><p>{{.Body}}</p>{{end}}
+{{define "checkpoint"}}
+<p>Agent report · {{.Reporter}} · Revision {{.Revision}}</p>
+<p>Base commit · {{.BaseCommit}}</p>
+<p>Initial snapshot · {{.InitialSnapshot}}</p>
+{{with .VerifiedSnapshot}}<p>Verified snapshot · {{.}}</p><p>Verified digest · {{$.VerifiedDigest}}</p>{{end}}
+{{with .TaskID}}<p>Unfinished task #{{.}} · Starting snapshot · {{$.TaskSnapshot}}</p>{{end}}
+{{range .CheckRefs}}<p>Check · {{.}}</p>{{end}}
+{{range $key,$value := .Environment}}<p>{{$key}}={{$value}}</p>{{end}}
+{{with .NextAction}}<p>Next action · {{.}}</p>{{end}}
+{{with .Blocker}}<p>Blocker · {{.}}</p>{{end}}
+{{end}}
 {{define "check"}}<p>{{with .CriterionID}}Criterion #{{.}} · {{end}}{{.Name}} · {{.Outcome}} · {{.Reporter}} · {{template "time" .FinishedAt}}</p>{{end}}
 {{define "step"}}
 <article>
@@ -149,5 +163,7 @@
 {{end}}
 {{define "review"}}
 <h3>Review · {{.Reporter}} · {{.Decision}}</h3>
+{{with .SourceRevision}}<p>Source revision · {{.}}</p>{{end}}
+{{with .SourceDigest}}<p>Source digest · {{.}}</p>{{end}}
 {{range .Findings}}<p>{{.}}</p>{{end}}
 {{end}}

@@ -9,6 +9,9 @@ import (
 )
 
 func TestSessionFinish(t *testing.T) {
+	bind := func(report string) string {
+		return strings.TrimSuffix(report, "}") + `,"source_revision":"example-42","source_digest":"agent-supplied"}`
+	}
 	cmd, _ := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
 	id := strings.TrimSpace(run("session-start", "--project-id", "a", "--issue", "goal", "--branch", "main", "--working-tree", "/missing"))
@@ -18,7 +21,7 @@ func TestSessionFinish(t *testing.T) {
 	}
 	reject := func(reason string) {
 		t.Helper()
-		failure(t, cmd("session-review", approvalReport, "--session-id", id), reason)
+		failure(t, cmd("session-review", bind(approvalReport), "--session-id", id), reason)
 		failure(t, cmd("session-finish", "--session-id", id), reason)
 	}
 	run("plan-import", path, "--session-id", id)
@@ -30,9 +33,9 @@ func TestSessionFinish(t *testing.T) {
 	pass := strings.Replace(failedCheck, "failed", "passed", 1)
 	run("session-verify", pass, "--session-id", id)
 	failure(t, cmd("session-finish", "--session-id", id), "Review")
-	run("session-review", changesReport, "--session-id", id)
+	run("session-review", bind(changesReport), "--session-id", id)
 	failure(t, cmd("session-finish", "--session-id", id), "Correct")
-	run("session-review", approvalReport, "--session-id", id)
+	run("session-review", bind(approvalReport), "--session-id", id)
 	run("session-pause", "--session-id", id)
 	reject("paused")
 	run("session-resume", "--session-id", id)
@@ -76,7 +79,7 @@ func TestSessionFinish(t *testing.T) {
 		t.Fatal(finished)
 	}
 	failure(t, cmd("session-resume", "--session-id", id), "closed")
-	failure(t, cmd("session-review", approvalReport, "--session-id", id), "closed")
+	failure(t, cmd("session-review", bind(approvalReport), "--session-id", id), "closed")
 	history := run("session-history", "--session-id", id, "--json")
 	if strings.Count(history, "session-finished") != 1 || strings.Count(history, `"kind":"session-review"`) != 2 || !strings.Contains(history, finished) {
 		t.Fatal(history)

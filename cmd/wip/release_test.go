@@ -102,6 +102,8 @@ func TestReleaseWorkflow(t *testing.T) {
 		c.Stdin = strings.NewReader(payload)
 		output(t, c)
 	}
+	call("checkpoint-set", `{"reporter":"Ada","revision":13,"if_event_id":0,"base_commit":"base","initial_snapshot":"/missing/start","check_refs":[],"environment":{},"next_action":"Run checks"}`)
+	call("checkpoint-show")
 	reports(`{"reporter":"Ada","done":["fixture"],"remaining":[],"decisions":[],"uncertainties":[]}`, "task-handoff", "1")
 	const check = `{"reporter":"Ada","revision":13,"name":"Build","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:01:00Z","evidence":["/absent/log"]}`
 	reports(check, "task-check", "1")

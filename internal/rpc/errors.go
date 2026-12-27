@@ -45,4 +45,8 @@ const (
 	CodeDependencyNotFound  = -32035
 	CodeRequirementNotFound = -32036
 	CodeCriterionNotFound   = -32037
+	CodeCheckpointNotFound  = -32040
+	CodeStaleCheckpoint     = -32041
+	CodeSourceConflict      = -32042
+	CodeStaleSource         = -32043
 )

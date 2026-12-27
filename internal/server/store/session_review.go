@@ -23,8 +23,19 @@ func RecordReview(db *sql.DB, now func() time.Time) rpc.ReviewWriter {
 			if view.Revision != params.Report.Revision {
 				return nil, rpc.ErrStaleRevision
 			}
+			if w.source == nil && params.Report.SourceRevision != nil {
+				// A review can introduce the first source only when no required checks
+				// depend on earlier, unbound passes.
+				w.applicable = nil
+			}
 			if err := w.requireReady(ctx, tx, true); err != nil {
 				return nil, err
+			}
+			if err := requireBase(ctx, tx, params.SessionID, params.Report.SourceRevision); err != nil {
+				return nil, err
+			}
+			if w.source != nil && !matchesSource(params.Report, w.source) {
+				return nil, rpc.ErrStaleSource
 			}
 			scope.invocation = params.InvocationID
 			scope.actor = &params.Report.Reporter
@@ -45,14 +56,23 @@ func saveReview(ctx context.Context, tx *sql.Tx, result *rpc.ReviewResult, repor
 	return err
 }
 
-func latestReview(ctx context.Context, tx *sql.Tx, id string, revision int64) (*rpc.ReviewReport, error) {
+func matchesSource(report *rpc.ReviewReport, source *rpc.Source) bool {
+	if source == nil {
+		return report.SourceRevision == nil
+	}
+	return report.SourceRevision != nil && report.SourceDigest != nil && *report.SourceRevision == source.Revision && *report.SourceDigest == source.Digest
+}
+
+func latestReview(ctx context.Context, tx *sql.Tx, id string, revision int64) (*rpc.ReviewReport, int64, error) {
+	var event int64
 	var raw []byte
-	err := tx.QueryRowContext(ctx, "SELECT report FROM session_reviews WHERE session_id=? AND revision=? ORDER BY event_id DESC LIMIT 1", id, revision).Scan(&raw)
+	err := tx.QueryRowContext(ctx, "SELECT event_id,report FROM session_reviews WHERE session_id=? AND revision=? ORDER BY event_id DESC LIMIT 1", id, revision).Scan(&event, &raw)
 	if err == sql.ErrNoRows {
-		return nil, nil
+		return nil, 0, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return rpc.ParseReview(raw)
+	report, err := rpc.ParseReview(raw)
+	return report, event, err
 }

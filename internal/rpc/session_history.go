@@ -62,21 +62,22 @@ func (history History) MarshalJSON() ([]byte, error) {
 }
 
 type Event struct {
-	Text         string        `json:"text,omitempty"`
-	Review       *ReviewReport `json:"review,omitempty"`
-	ID           int64         `json:"event_id"`
-	InvocationID int64         `json:"invocation_id"`
-	TaskID       *int64        `json:"task_id,omitempty"`
-	StepID       *int64        `json:"step_id,omitempty"`
-	Revision     *int64        `json:"revision,omitempty"`
-	Actor        string        `json:"actor,omitempty"`
-	Reason       string        `json:"reason,omitempty"`
-	Kind         string        `json:"kind"`
-	Time         string        `json:"recorded_at"`
-	Outcome      string        `json:"outcome,omitempty"`
-	Observed     bool          `json:"finish_observed"`
-	Report       *Handoff      `json:"report,omitempty"`
-	CheckReport  *CheckReport  `json:"check_report,omitempty"`
+	Checkpoint   *CheckpointReport `json:"checkpoint,omitempty"`
+	Text         string            `json:"text,omitempty"`
+	Review       *ReviewReport     `json:"review,omitempty"`
+	ID           int64             `json:"event_id"`
+	InvocationID int64             `json:"invocation_id"`
+	TaskID       *int64            `json:"task_id,omitempty"`
+	StepID       *int64            `json:"step_id,omitempty"`
+	Revision     *int64            `json:"revision,omitempty"`
+	Actor        string            `json:"actor,omitempty"`
+	Reason       string            `json:"reason,omitempty"`
+	Kind         string            `json:"kind"`
+	Time         string            `json:"recorded_at"`
+	Outcome      string            `json:"outcome,omitempty"`
+	Observed     bool              `json:"finish_observed"`
+	Report       *Handoff          `json:"report,omitempty"`
+	CheckReport  *CheckReport      `json:"check_report,omitempty"`
 }
 type HistoryReader func(context.Context, HistoryParams) (History, error)
 
@@ -142,6 +143,9 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 	if event.Kind != "comment-added" && event.Kind != "decision-added" && fields["text"] != nil {
 		return false
 	}
+	if event.Kind != "checkpoint-set" && fields["checkpoint"] != nil {
+		return false
+	}
 	if event.Kind != "session-review" && fields["review"] != nil {
 		return false
 	}
@@ -158,6 +162,9 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 	case "task-check", "session-verify":
 		report, err := ParseCheck(fields["check_report"])
 		return err == nil && (report.CriterionID == 0 || event.TaskID != nil) && (event.TaskID != nil) == (event.Kind == "task-check") && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter && event.CheckReport.StartedAt == report.StartedAt && event.CheckReport.FinishedAt == report.FinishedAt && (event.StepID == nil) == (report.Outcome == "invalidated")
+	case "checkpoint-set":
+		report, err := ParseCheckpoint(fields["checkpoint"])
+		return err == nil && event.StepID == nil && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter && event.ID > report.IfEventID && (event.TaskID == nil && report.TaskID == 0 || event.TaskID != nil && *event.TaskID == report.TaskID)
 	case "session-review":
 		report, err := ParseReview(fields["review"])
 		return err == nil && event.TaskID == nil && event.StepID == nil && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter

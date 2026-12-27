@@ -21,6 +21,7 @@ type Operation struct {
 	Report      *rpc.Handoff
 	Check       rpc.CheckReport
 	Review      *rpc.ReviewReport
+	Checkpoint  *rpc.CheckpointReport
 	Reason      string
 	Actor       string
 	PlanFile    string
@@ -486,6 +487,7 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 		}
 		return validateSessionID(history.SessionID)
 	}
+	checkpointCommands(command, oneArgument)
 	next := &Operation{}
 	nextCmd := command("session-next", "session.next", "Show the next action", next)
 	nextCmd.Flags().StringVar(&next.SessionID, "session-id", "", "Session UUID")

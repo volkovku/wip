@@ -9,6 +9,14 @@ func stepResult(result json.RawMessage, err error) (json.RawMessage, *Error) {
 	switch {
 	case err == nil:
 		return result, nil
+	case errors.Is(err, ErrCheckpointNotFound):
+		return nil, &Error{CodeCheckpointNotFound, err.Error()}
+	case errors.Is(err, ErrStaleCheckpoint):
+		return nil, &Error{CodeStaleCheckpoint, err.Error()}
+	case errors.Is(err, ErrStaleSource):
+		return nil, &Error{CodeStaleSource, err.Error()}
+	case errors.Is(err, ErrSourceConflict):
+		return nil, &Error{CodeSourceConflict, err.Error()}
 	case errors.Is(err, ErrSessionNotFound):
 		return nil, &Error{CodeSessionNotFound, "session not found"}
 	case errors.Is(err, ErrTaskNotFound):

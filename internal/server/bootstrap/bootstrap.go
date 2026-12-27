@@ -196,6 +196,8 @@ func Serve() error {
 		Projects:        store.ProjectList(db),
 		Sessions:        store.SessionList(db),
 		FinishSession:   store.FinishSession(db, time.Now),
+		SetCheckpoint:   store.SetCheckpoint(db, time.Now),
+		ShowCheckpoint:  store.ShowCheckpoint(db),
 		RecordReview:    store.RecordReview(db, time.Now),
 		PauseSession:    store.PauseSession(db, time.Now),
 		ResumeSession:   store.ResumeSession(db, time.Now),

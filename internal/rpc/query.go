@@ -48,8 +48,11 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	if method == "session.pause" || method == "session.resume" || method == "session.finish" || method == "decision.add" || method == "comment.add" || method == "task.start" || method == "task.done" || method == "task.block" || method == "task.unblock" {
 		actor = taskActor(fields)
 	}
-	if method == "task.handoff" || method == "task.check" || method == "session.verify" || method == "session.review" {
+	if method == "checkpoint.set" || method == "task.handoff" || method == "task.check" || method == "session.verify" || method == "session.review" {
 		report := object(fields["report"])
+		if method == "checkpoint.set" {
+			task = queryTaskID(report)
+		}
 		if reporter := report["reporter"]; reporter != nil {
 			actor = taskActor(map[string]json.RawMessage{"actor": reporter})
 		}
@@ -66,7 +69,7 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 
 func queryResult(value any, err error) (json.RawMessage, *Error) {
 	if err != nil {
-		if !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, ErrPlanNotFound) && !errors.Is(err, ErrTaskNotFound) {
+		if !errors.Is(err, ErrCheckpointNotFound) && !errors.Is(err, ErrSessionNotFound) && !errors.Is(err, ErrPlanNotFound) && !errors.Is(err, ErrTaskNotFound) {
 			return nil, &Error{CodeInternalError, "Could not read query"}
 		}
 		return stepResult(nil, err)

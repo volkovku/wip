@@ -387,6 +387,49 @@ Agents run checks outside `wip`. The `task-check` and `session-verify` commands 
 
 Only an agent can report an external source change. An edit outside `wip` alone never changes a session's status.
 
+### Session checkpoints
+
+Use `checkpoint-set <report>` (`checkpoint.set`) to save recovery details for the current plan revision. Use `checkpoint-show` (`checkpoint.show`) to read them after an interruption. Both require `--session-id`. The latest event ID appears in `session-status` and the dashboard. Earlier reports remain in `session-history`. Saving a checkpoint leaves approval, task progress, checks and review decisions untouched.
+
+For the first checkpoint use `if_event_id` zero. Include the reporter, current revision, fixed base commit, initial snapshot, check references, explicit environment overrides and a next action or blocker. Before the first passing check, omit both verified fields. Use empty arrays or objects for absent references or overrides.
+
+```sh
+wip checkpoint-set --session-id "$session_id" - <<'REPORT'
+{"reporter":"Ada","revision":1,"if_event_id":0,"base_commit":"base","initial_snapshot":"/missing/start","task_id":1,"task_snapshot":"/missing/start","check_refs":[],"environment":{},"next_action":"Run tests"}
+REPORT
+wip checkpoint-show --session-id "$session_id" --json
+```
+
+Each update replaces the full report. Copy the last checkpoint event ID into `if_event_id`. If another worker saves first, read the new checkpoint and reconcile the reports before retrying. Keep the same base commit. For an unfinished task, include both its ID in the current plan and the snapshot from before editing that task. The verified pair identifies the last passing source. In this example the first checkpoint was event 4 and task 2 is unfinished.
+
+```sh
+wip checkpoint-set --session-id "$session_id" - <<'REPORT'
+{"reporter":"Ada","revision":1,"if_event_id":4,"base_commit":"base","initial_snapshot":"/missing/start","verified_snapshot":"/missing/passing","verified_digest":"digest-A","task_id":2,"task_snapshot":"https://example.invalid/before","check_refs":["go test ./..."],"environment":{"TMPDIR":"/var/tmp"},"blocker":"Interrupted"}
+REPORT
+wip checkpoint-show --session-id "$session_id"
+```
+
+Snapshot references and check references are inert text. The server stores only supplied values. Reports accept up to 1 MiB of JSON. Supply only non-sensitive overrides using `TMPDIR`, `GOTMPDIR`, `GOCACHE`, `GOMODCACHE`, `CGO_ENABLED`, `GOOS`, `GOARCH`, `GOTOOLCHAIN`, `GOPATH`, `GOROOT`, `GOMAXPROCS`, `LANG`, `LC_ALL`, `TZ`, `TERM`, `COLORTERM`, `COLUMNS` or `LINES`.
+
+### Source for final checks and review
+
+Report both `source_revision` and `source_digest` on each final check and review. Use the checkpoint base commit and verified digest when available. The latest complete pair in the current plan revision from a verified checkpoint, session check or final review identifies the current source. A check with a conflicting base is rejected when a checkpoint exists. A check without both identifiers cannot replace a known pair or satisfy a required check for it.
+
+In this example the plan requires `go test ./...` and all tasks are complete. Supply the actual source identifiers and check times.
+
+```sh
+wip session-verify --session-id "$session_id" - <<'REPORT'
+{"reporter":"Ada","revision":1,"name":"go test ./...","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:01:00Z","source_revision":"base","source_digest":"digest-A"}
+REPORT
+wip session-review --session-id "$session_id" - <<'REPORT'
+{"reporter":"Lin","revision":1,"decision":"approved","findings":[],"source_revision":"base","source_digest":"digest-A"}
+REPORT
+```
+
+After invalidation, submit a fresh pass for each pending check. Mixed digests keep the session at `verify` until all required checks pass on the same pair. A different pair supersedes earlier reviews even if the previous source returns later. The session then requires another review. The dashboard, checkpoint and history retain the reported review source. Plans without required session checks can establish the first pair in the review.
+
+Earlier sessions remain readable. A session with no reported pair can continue using source-free reports. To bind active work, submit a verified checkpoint or rerun the required checks and report both identifiers on every pass. Then submit a review with the same pair.
+
 ## Retrospective analysis
 
 The invocation log records each authenticated call targeting a known session. Local validation and file errors with a valid session selector appear as client rejections when the server is running. Interrupted calls retain their start time and the observed recovery time. Their duration and response size remain unknown.

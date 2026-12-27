@@ -103,6 +103,10 @@ func execute(op cli.Operation) error {
 		return sessionPause(ctx, op)
 	case "session-resume":
 		return sessionResume(ctx, op)
+	case "checkpoint-set":
+		return checkpointSet(ctx, op)
+	case "checkpoint-show":
+		return checkpointShow(ctx, op)
 	case "session-review":
 		return sessionReview(ctx, op)
 	case "session-finish":
