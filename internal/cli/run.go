@@ -260,16 +260,20 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 	}
 	taskWrite("task-start", "task.start", "Claim a task and open an implementation step", &Operation{})
 	taskWrite("task-done", "task.done", "Complete a task", &Operation{})
-	block := &Operation{}
-	blockCmd := taskWrite("task-block", "task.block", "Block a task", block)
-	blockCmd.Flags().StringVar(&block.Reason, "reason", "", "Reason to block the task")
-	validateBlock := blockCmd.PreRunE
-	blockCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
-		if err := validateBlock(cmd, args); err != nil {
-			return err
+	taskWithReason := func(name, method, description string) {
+		op := &Operation{}
+		cmd := taskWrite(name, method, description, op)
+		cmd.Flags().StringVar(&op.Reason, "reason", "", "Reason for this change")
+		validate := cmd.PreRunE
+		cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+			if err := validate(cmd, args); err != nil {
+				return err
+			}
+			return rpc.ValidateReason(op.Reason)
 		}
-		return rpc.ValidateReason(block.Reason)
 	}
+	taskWithReason("task-block", "task.block", "Block a task")
+	taskWithReason("task-reopen", "task.reopen", "Reopen a completed task")
 	taskWrite("task-unblock", "task.unblock", "Clear a manual task block", &Operation{})
 	handoff := &Operation{}
 	handoffCmd := taskWrite("task-handoff", "task.handoff", "Save a task handoff", handoff)

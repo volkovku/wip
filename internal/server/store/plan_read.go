@@ -62,6 +62,9 @@ func ReadPlan(db *sql.DB) rpc.PlanReader {
 		if err := json.Unmarshal([]byte(view.definition), &def); err != nil {
 			return view.PlanRevision, "", "", err
 		}
+		if err := loadDependencies(ctx, db, view.SessionID, view.Revision, &def); err != nil {
+			return view.PlanRevision, "", "", err
+		}
 		markdown, html, err := def.Render(view.PlanRevision, view.reason)
 		return view.PlanRevision, markdown, html, err
 	}

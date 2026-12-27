@@ -31,6 +31,10 @@ func (def Definition) Render(revision rpc.PlanRevision, reason string) (string, 
 		}
 	}
 	body(def.Context)
+	if def.Unmapped != "" {
+		md.WriteString("\n## Unmapped criteria\n")
+		body(def.Unmapped)
+	}
 	for _, section := range def.Shared {
 		fmt.Fprintf(&md, "\n## %s\n", section.Title)
 		body(section.Body)
@@ -41,6 +45,12 @@ func (def Definition) Render(revision rpc.PlanRevision, reason string) (string, 
 			fmt.Fprintf(&md, "<!-- %s -->\n", closure)
 		}
 		body(task.Details)
+		if len(task.Requires) > 0 {
+			md.WriteString("\n### Requires\n")
+			for _, id := range task.Requires {
+				fmt.Fprintf(&md, "- %d\n", id)
+			}
+		}
 		for _, section := range task.Sections {
 			fmt.Fprintf(&md, "\n### %s\n", section.Title)
 			body(section.Body)
@@ -71,11 +81,13 @@ h3 { color: #245c55; }
 <body>
 <header><h1>{{.Goal}}</h1><p>Revision {{.Revision}} · Approval {{.Approval}}</p>{{with .Reason}}<h2>Requested changes</h2><pre>{{.}}</pre>{{end}}</header>
 {{with .Context}}<pre>{{.}}</pre>{{end}}
+{{with .Unmapped}}<h2>Unmapped criteria</h2><p>Ask for explicit task IDs, then edit the export and reimport before approval.</p><pre>{{.}}</pre>{{end}}
 {{range .Shared}}<h2>{{.Title}}</h2><pre>{{.Body}}</pre>{{end}}
 {{range .Tasks}}<section>
 <h2>Task {{.ID}} {{.Summary}}</h2>
  {{if .ImportedClosed}}<p>Closed by import from a legacy checkbox without check reports.</p>{{end}}
 {{with .Details}}<pre>{{.}}</pre>{{end}}
+{{with .Requires}}<h3>Requires</h3><ul>{{range .}}<li>Task {{.}}</li>{{end}}</ul>{{end}}
 {{range .Sections}}<h3>{{.Title}}</h3><pre>{{.Body}}</pre>{{end}}
 </section>{{end}}
 </body>

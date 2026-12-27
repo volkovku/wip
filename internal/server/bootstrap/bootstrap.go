@@ -213,6 +213,7 @@ func Serve() error {
 		AddDecision:     store.AddDecision(db, time.Now),
 		StartTask:       store.StartTask(db, time.Now),
 		BlockTask:       store.BlockTask(db, time.Now),
+		ReopenTask:      store.ReopenTask(db, time.Now),
 		CompleteTask:    store.CompleteTask(db, time.Now),
 		HandoffTask:     store.HandoffTask(db, time.Now),
 		RecordCheck:     store.RecordCheck(db, time.Now),

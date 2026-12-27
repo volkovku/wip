@@ -16,7 +16,7 @@ func TestPlanLegacy(t *testing.T) {
 		}
 	}
 	const context = "## Goal\nKeep this.\n\n## Constraints\nNo network.\n\n## Examples\n```\n## Implementation\n- [x] Fake\n```\n\n## Acceptance\nWorks."
-	const items = "\n- [x] First\n  - Explain\n  - [ ] Nested\n- [ ] Second\n  - Continue\n\n## Checkpoint\nDiscard this.\n"
+	const items = "\n- [x] First\n  - Explain\n  - [ ] Nested\n- [ ] Second\n  - Continue\n\n## Checkpoint\nKeep this checkpoint.\n"
 	const note = "Closed by import from a legacy checkbox without check reports."
 	for _, heading := range []string{"Implementation", "Ordered implementation"} {
 		id := strings.TrimSpace(run("session-start", "--project-id", "ader", "--issue", "goal", "--branch", "main", "--working-tree", "/missing"))
@@ -28,12 +28,12 @@ func TestPlanLegacy(t *testing.T) {
 		run("server-stop")
 		run("server-start")
 		doc := run("plan-export", "--session-id", id)
-		want := "<!-- wip: revision 1, approval pending -->\n\n# Title\n````text\n" + context + "\n````\n\n## Task 1 First\n<!-- " + note + " -->\n````text\n  - Explain\n  - [ ] Nested\n````\n\n## Task 2 Second\n````text\n  - Continue\n````\n"
+		want := "<!-- wip: revision 1, approval pending -->\n\n# Title\n````text\n" + strings.Replace(context, "## Constraints\nNo network.\n\n", "", 1) + "\n\n## Checkpoint\nKeep this checkpoint.\n````\n\n## Requirement 1\nNo network.\n\n## Task 1 First\n<!-- " + note + " -->\n````text\n  - Explain\n  - [ ] Nested\n````\n\n## Task 2 Second\n````text\n  - Continue\n````\n"
 		if doc != want {
 			t.Fatalf("export %q, want %q", doc, want)
 		}
 		preview := run("plan-preview", "--session-id", id)
-		if !strings.Contains(preview, note) || strings.Contains(preview, "Discard this") || strings.Contains(preview, "Task 3") {
+		if !strings.Contains(preview, note) || !strings.Contains(preview, "Keep this checkpoint.") || strings.Contains(preview, "Task 3") {
 			t.Fatal(preview)
 		}
 		failure(t, cmd("step-start", "Test", "--session-id", id, "--task-id", "1"), "closed")

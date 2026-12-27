@@ -51,6 +51,8 @@ func TestTaskOrder(t *testing.T) {
 	next(`"action":"review"`)
 	check("plan.import", strings.Replace(planFour, "## Task", `## Checks\n- go test ./...\n## Task`, 1), `"revision":3`)
 	check("plan.approve", strings.Replace(decisionOne, ":1", ":3", 1), `"approval":"approved"`)
+	next(`"action":"start"`)
+	check("task.done", strings.Replace(claimThree, ":3", ":4", 1), `"revision":3`)
 	next(`"action":"verify"`)
 	if _, err := db.Exec("UPDATE sessions SET finished_at=last_activity_at"); err != nil {
 		t.Fatal(err)

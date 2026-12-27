@@ -66,7 +66,11 @@ func matchesSource(report *rpc.ReviewReport, source *rpc.Source) bool {
 func latestReview(ctx context.Context, tx *sql.Tx, id string, revision int64) (*rpc.ReviewReport, int64, error) {
 	var event int64
 	var raw []byte
-	err := tx.QueryRowContext(ctx, "SELECT event_id,report FROM session_reviews WHERE session_id=? AND revision=? ORDER BY event_id DESC LIMIT 1", id, revision).Scan(&event, &raw)
+	after, err := latestReopen(ctx, tx, id, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	err = tx.QueryRowContext(ctx, "SELECT event_id, report FROM session_reviews WHERE session_id=? AND revision=? AND event_id>? ORDER BY event_id DESC LIMIT 1", id, revision, after).Scan(&event, &raw)
 	if err == sql.ErrNoRows {
 		return nil, 0, nil
 	}

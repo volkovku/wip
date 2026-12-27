@@ -76,7 +76,7 @@ func taskWriteResult(params TaskStartParams, result json.RawMessage, err error) 
 	result, rejection := stepResult(result, err)
 	if rejection != nil {
 		switch rejection.Code {
-		case CodeTaskEvidencePending, CodeTaskClaimed, CodeStaleTask, CodeTaskBlocked, CodeAlreadyBlocked, CodeNotBlocked:
+		case CodeTaskEvidencePending, CodeTaskClaimed, CodeStaleTask, CodeTaskBlocked, CodeAlreadyBlocked, CodeNotBlocked, CodeTaskOpen:
 			rejection.Message += fmt.Sprintf(". Run wip task-show %d --session-id %s", params.TaskID, params.SessionID)
 		}
 	}
@@ -84,6 +84,7 @@ func taskWriteResult(params TaskStartParams, result json.RawMessage, err error) 
 }
 
 var ErrApprovalRequired = errors.New("current plan needs approval. Run wip plan-preview")
+var ErrTaskOpen = errors.New("task already open")
 var ErrTaskClaimed = errors.New("task already claimed")
 var ErrStaleTask = errors.New("task version changed")
 var ErrTaskBlocked = errors.New("task blocked")
@@ -97,6 +98,8 @@ func taskError(err error) *Error {
 	switch {
 	case errors.Is(err, ErrApprovalRequired):
 		return &Error{CodeApprovalRequired, ErrApprovalRequired.Error()}
+	case errors.Is(err, ErrTaskOpen):
+		return &Error{CodeTaskOpen, ErrTaskOpen.Error()}
 	case errors.Is(err, ErrTaskClaimed):
 		return &Error{CodeTaskClaimed, ErrTaskClaimed.Error()}
 	case errors.Is(err, ErrStaleTask):

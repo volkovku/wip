@@ -214,7 +214,7 @@ Use one `#` goal and at least one `## Task <id> <summary>`. A goal or task can h
 
 Each import creates a revision starting at 1, even when the file is unchanged. Edit an export and import it to reorder tasks or change their definitions. Keep IDs to preserve state and step references. New tasks start open. Omitting a task reserves its ID and removes it from the current plan. Finish its open steps first. Earlier revisions remain readable after restart and session completion. Imports require an open session. Metadata in the file cannot choose a revision, grant approval or change a task's state.
 
-For a first import, a titled legacy plan can use `## Implementation` or `## Ordered implementation` with top-level `- [ ]` and `- [x]` items. IDs start at 1 in file order. Nested instructions become task details in fenced text blocks. Shared sections become fenced plan context. The `## Checkpoint` section is excluded. Checked tasks start closed with an imported closure note and no check reports. If a generated ID already belongs to a task, import a plan with explicit IDs instead. Use the explicit IDs in an export for later edits.
+For a first import, see [migrating a checklist](#migrating-a-checklist).
 
 Every revision starts pending. The owner can record a decision against the latest revision of an open session. Use the revision shown in the preview. If a newer import supersedes it, preview the latest revision before deciding again.
 
@@ -228,6 +228,46 @@ wip plan-approve --session-id "$session_id" --revision 1
 Each decision prints the revision and state, such as `1 rejected` or `1 approved`. With `--json`, both commands return `session_id`, `project_id`, `revision` and `approval`. The last decision wins, including repeated decisions on one revision. Preview shows the current rejection reason as escaped text. Export includes the state in its status comment. Approval clears feedback from the preview and preserves the rejection in history.
 
 The actor defaults to `owner`. Actor names identify the caller's reported attribution. Use nonblank UTF-8 without unsafe controls. Rejection requires a reason and allows tabs and LF or CRLF line breaks. Both fields preserve surrounding spaces. Use `--reason=<text>` or `--actor=<name>` for values starting with two dashes.
+
+### Migrating a checklist
+
+Use a titled checklist with top-level `- [ ]` and `- [x]` items under `## Implementation` or `## Ordered implementation`. The first import assigns IDs starting at 1 in file order. A checked item starts closed with an imported closure note and no check results. If a generated ID already belongs to a task, use explicit IDs.
+
+```markdown
+# Preserve link selection
+
+## Shared constraints
+- Keep navigation local.
+
+## Acceptance criteria
+- Task 2: The second link remains selected.
+
+## Required checks
+- go test ./...
+
+## Implementation
+- [x] Prepare two identical links
+- [ ] Resize the reader
+  - Record the selected occurrence.
+  - Check: Resize with the second link selected
+
+## Checkpoint
+The previous worker reported that the fixture is ready.
+```
+
+`Constraints`, `Shared constraints`, `Requirements` and `Shared requirements` become shared requirements. `Checks`, `Required checks` and `Session checks` contain session check lists. Use `- Task 2: ...` under `Acceptance criteria` or an indented `- Criterion: ...` under the task. An indented `- Check: ...` names a required task check. Use `task-show 2` to inspect the effective rules. The preview and export retain other prose, mockups, fenced examples and the checkpoint as reported text. Imported notes never grant approval, create a passing report or record a review.
+
+If ownership is unclear, the preview shows `Unmapped criteria` and approval fails. Ask for explicit task IDs. In a separate copy of the export, move each item under the appropriate task as a `### Criterion <id>` section with a unique ID and remove the resolved section. Reimport the copy and preview the new revision. For subsequent changes to a legacy file, reconcile its tasks against the exported IDs by identity. Retain the IDs of existing tasks, assign unused IDs to new tasks and preserve any prerequisite lists. The original file stays untouched.
+
+```sh
+wip plan-import currentwork.md --session-id "$session_id"
+wip plan-preview --session-id "$session_id" > preview.html
+wip plan-export --session-id "$session_id" > migrated.md
+# Edit migrated.md with the agreed mappings and stable IDs.
+wip plan-import migrated.md --session-id "$session_id"
+wip plan-preview --session-id "$session_id" > revised.html
+wip plan-approve --revision 2 --session-id "$session_id"
+```
 
 ### Task editing and dependencies
 
@@ -243,7 +283,7 @@ The actor defaults to `owner`. Actor names identify the caller's reported attrib
 
 Use `--session-id` on every command. With no existing plan, `task-add` takes the goal from the issue and creates revision 1. If the goal contains unsafe control characters, import a plan with a safe title first. The original issue stays intact. Later tasks append to the current plan. A summary is one nonblank line. Omit a field to preserve it or use `--details=` to clear details. Task positions start at 1. Removing the last task leaves an empty pending revision. Its export has a `<!-- wip: no tasks -->` marker for re-import into an existing plan. The next task gets a new ID above every previous task ID.
 
-Remove dependencies involving a task before deleting it. Reject cycles, self-dependencies, duplicates and references to missing tasks. A task becomes eligible only when all prerequisites are complete and any manual block has been cleared. Individual edits carry dependencies forward. Markdown imports replace the plan and start with no dependency edges. `dependency-list` shows direct prerequisites by ascending task ID and includes their current status. Its JSON result contains `prerequisites` with `task_id` and `status` for each entry.
+Remove dependencies involving a task before deleting it. Reject cycles, self-dependencies, duplicates and references to missing tasks. A task becomes eligible only when all prerequisites are complete and any manual block has been cleared. Individual edits carry dependencies forward. Exports include a `### Requires` list of prerequisite IDs under each dependent task. On import an explicit list replaces that task’s prerequisites. Omitting the list preserves the edges of a retained task, including when importing an older export. Use `dependency-remove` to remove the last edge. The server rejects a missing prerequisite even when the import omitted its task. `dependency-list` shows direct prerequisites by ascending task ID and includes their current status. Its JSON result contains `prerequisites` with `task_id` and `status` for each entry.
 
 ### Requirements and criteria
 
@@ -275,11 +315,12 @@ Creation prints the new ID. Other edits print the revision and `pending`. With `
 | `task-unblock 3` | `task.unblock` | Clear the manual block while preserving dependencies and the previous task state |
 | `task-check 3 <report>` | `task.check` | Store an agent's check result for task 3 |
 | `task-done 3 [--actor <name>]` | `task.done` | Check required reports in storage and close the task atomically |
+| `task-reopen 3 --reason <text>` | `task.reopen` | Reopen a closed task and start a fresh attempt |
 | `task-handoff 3 <report>` | `task.handoff` | Record progress, decisions, remaining work and uncertainties for the next worker |
 
 Use `wip task-start 3 --session-id "$session_id" --actor worker` to claim an open task in the approved current revision. The actor defaults to `agent`. Only one worker can hold the claim at a time. The command prints the new implementation step ID and supports the same JSON fields as `step-start`.
 
-Use `--if-version N` with `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check` or `task-done` to require the version displayed by `task-show`. The server compares the latest event ID for this task or a plan import, edit or decision in this session. Progress on another task and reads leave the version stable. A new plan revision affects every task. On conflict, reload the task with the suggested command before deciding whether to retry.
+Use `--if-version N` with `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check`, `task-done` or `task-reopen` to require the version displayed by `task-show`. The server compares the latest event ID for this task or a plan import, edit or decision in this session. Progress on another task and reads leave the version stable. A new plan revision affects every task. On conflict, reload the task with the suggested command before deciding whether to retry.
 
 A manual block holds open or active work. A block or an unmet prerequisite prevents starting or completing the task. Unblocking clears the manual reason and preserves any prerequisites and live claim. Use `--actor` to attribute either operation, defaulting to `agent`. The reason follows the same text rules as plan rejection. A pause prevents claims and completion. During a pause or pending approval, workers can still block, unblock and hand off current open tasks.
 
@@ -290,6 +331,19 @@ Use `step-finish` with any valid outcome to release the claim. The task stays op
 Use `wip task-done 3 --session-id "$session_id" --actor Ben` to complete an eligible task in the approved current revision. The session must be open and unpaused. Ben can close an unclaimed task or finish Ada's claim. In the latter case the server finishes her implementation step as `succeeded` and records both events under Ben's name. Other steps remain open. The actor defaults to `agent`.
 
 Each criterion and each distinct local check needs its own latest passing report. The first pending item in plan order appears in the error with its state and a command to reload the task. After supplying the missing report, refresh the version before using `--if-version`. A successful command prints `Task #3 completed · version N`, where N is the completion event ID.
+
+### Reopening tasks
+
+Use `task-show` to read the current version. For example, if task 3 is closed at version 12, reopen it with a reason and the expected version.
+
+```sh
+wip task-reopen 3 --session-id "$session_id" --reason "Repeat the resize check" \
+  --actor Ada --if-version 12
+```
+
+The server records `task-reopened` with the actor, reason and task ID. The actor defaults to `agent`. A stale version, an already open task or a finished session rejects the request. Reopening retains plan approval and earlier history. Dependent work must wait for the prerequisite to close again. Submit fresh task reports before `task-done` and repeat the required session checks and final review.
+
+An edit or import also reopens closed tasks whose effective requirements, criteria or named checks changed. Shared rules affect all tasks. Local rules affect only their task. Order changes and equivalent check lists preserve progress. The server records each automatic reopen with the revision change. Preview and approve the new revision before continuing.
 
 ### Steps and notes
 

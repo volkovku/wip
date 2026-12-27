@@ -242,6 +242,8 @@ func TestDashboardSession(t *testing.T) {
 	}
 	change("plan-import", file)
 	change("plan-approve", "--revision", "2")
+	dashboardPage(t, url, 200, "0 of 5 complete", "5 blocked", "Task reopened", "Requires #4")
+	seed("UPDATE tasks SET state='closed' WHERE session_id=?", id)
 	dashboardPage(t, url, 200, "Review the completed work", "No session check reports", "example-42")
 	seed("UPDATE sessions SET finished_at=last_activity_at WHERE session_id=?", id)
 	dashboardPage(t, url, 200, "Session finished", "Finished")

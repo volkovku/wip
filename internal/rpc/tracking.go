@@ -16,7 +16,7 @@ var sessionMethods = map[string]bool{
 	"step.start": true, "step.finish": true,
 	"session.history": false, "session.status": false, "session.next": false, "session.verify": true,
 	"task.list": false, "task.show": false, "task.start": true, "task.block": true, "task.done": true,
-	"task.unblock": true, "task.handoff": true, "task.check": true,
+	"task.reopen": true, "task.unblock": true, "task.handoff": true, "task.check": true,
 }
 
 type invocationKey struct{}

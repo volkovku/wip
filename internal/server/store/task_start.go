@@ -32,6 +32,14 @@ func StartTask(db *sql.DB, now func() time.Time) rpc.TaskStarter {
 }
 
 func currentTask(ctx context.Context, tx *sql.Tx, params rpc.TaskStartParams) (workflow, taskState, error) {
+	w, state, err := loadCurrentTask(ctx, tx, params)
+	if err == nil && state.Status == "closed" {
+		return w, state, rpc.ErrScopeClosed
+	}
+	return w, state, err
+}
+
+func loadCurrentTask(ctx context.Context, tx *sql.Tx, params rpc.TaskStartParams) (workflow, taskState, error) {
 	w, err := readWorkflow(ctx, tx, params.SessionID, params.TaskID)
 	if err != nil {
 		return w, taskState{}, err
@@ -43,9 +51,6 @@ func currentTask(ctx context.Context, tx *sql.Tx, params rpc.TaskStartParams) (w
 		return w, taskState{}, rpc.ErrTaskNotFound
 	}
 	state := w.tasks[0]
-	if state.Status == "closed" {
-		return w, state, rpc.ErrScopeClosed
-	}
 	if params.IfVersion != nil && *params.IfVersion != state.version {
 		return w, state, rpc.ErrStaleTask
 	}

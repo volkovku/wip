@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"maps"
 	"strings"
 
 	"github.com/volkovku/wip/internal/rpc"
@@ -44,30 +45,74 @@ func FirstPendingCheck(body string, reports []rpc.CheckSummary) (int, string, st
 			outcomes[CheckName(report.Name)] = report.Outcome
 		}
 	}
-	items := &checkItems{BlockParser: parser.NewListItemParser()}
-	p := goldmark.DefaultParser()
-	p.AddOptions(parser.WithBlockParsers(util.Prioritized(items, 399)))
-	doc := p.Parse(text.NewReader([]byte(body)))
-	list, ok := doc.FirstChild().(*ast.List)
-	if !ok || len(items.starts) != list.ChildCount() {
+	names, ok := checkNames(body)
+	if !ok {
 		return 1, "", "missing"
 	}
-	items.starts = append(items.starts, len(body))
-	for i, start := range items.starts[:len(items.starts)-1] {
-		line := strings.TrimSpace(body[start:items.starts[i+1]])
-		marker := strings.IndexByte(line, list.Marker)
-		if marker < 0 {
-			return i + 1, "", "missing"
-		}
-		name := CheckName(line[marker+1:])
-		if name == "" || outcomes[name] == "passed" {
+	for i, name := range names {
+		state := outcomes[name]
+		if name == "" || state == "passed" {
 			continue
 		}
-		state := outcomes[name]
 		if state == "" {
 			state = "missing"
 		}
 		return i + 1, name, state
 	}
 	return 0, "", ""
+}
+
+func checkNames(body string) ([]string, bool) {
+	items := &checkItems{BlockParser: parser.NewListItemParser()}
+	p := goldmark.DefaultParser()
+	p.AddOptions(parser.WithBlockParsers(util.Prioritized(items, 399)))
+	doc := p.Parse(text.NewReader([]byte(body)))
+	list, ok := doc.FirstChild().(*ast.List)
+	if !ok || len(items.starts) != list.ChildCount() {
+		return nil, false
+	}
+	items.starts = append(items.starts, len(body))
+	names := make([]string, 0, list.ChildCount())
+	for i, start := range items.starts[:len(items.starts)-1] {
+		line := strings.TrimSpace(body[start:items.starts[i+1]])
+		marker := strings.IndexByte(line, list.Marker)
+		if marker < 0 {
+			return nil, false
+		}
+		names = append(names, CheckName(line[marker+1:]))
+	}
+	return names, true
+}
+
+// SameObligations compares the requirements, criteria and named checks for a retained task.
+func SameObligations(before, after Task) bool {
+	return SameRules(before.Sections, after.Sections)
+}
+
+// SameRules compares scope-specific obligations independently of display order.
+func SameRules(before, after []Section) bool {
+	return maps.Equal(obligations(before), obligations(after))
+}
+
+func obligations(sections []Section) map[string]string {
+	rules := map[string]string{}
+	for _, s := range sections {
+		switch s.Title {
+		case "Examples":
+			continue
+		case "Checks":
+			names, ok := checkNames(s.Body)
+			if !ok {
+				rules[s.Title] = s.Body
+			}
+			for _, name := range names {
+				if name != "" {
+					rules["Check "+name] = ""
+				}
+			}
+		default:
+			rules[s.Title] = s.Body
+		}
+	}
+	return rules
 }

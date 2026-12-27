@@ -197,6 +197,8 @@ func TestWorkflowStages(t *testing.T) {
 	check("review", 2, 2, 0)
 	sendStep(writes, "plan.import", strings.Replace(planThree, "## Task", `## Checks\n- go test ./...\n## Task`, 1))
 	sendStep(writes, "plan.approve", strings.Replace(decisionOne, ":1", ":2", 1))
+	check("blocked", 0, 2, 2)
+	seed("UPDATE tasks SET state='closed'")
 	check("verify", 2, 2, 0)
 	seed("UPDATE sessions SET finished_at=last_activity_at")
 	check("finished", 2, 2, 0)

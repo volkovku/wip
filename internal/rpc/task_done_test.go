@@ -108,7 +108,7 @@ func TestTaskDoneEligibility(t *testing.T) {
 	expectDoneCall(t, server, "plan.import", doc, `"revision":2`)
 	rejectDone(t, server, claimThree, rpc.CodeApprovalRequired)
 	expectDoneCall(t, server, "plan.approve", strings.Replace(decisionOne, `"revision":1`, `"revision":2`, 1), `"approved"`)
-	expectDoneCall(t, server, "task.show", claimThree, `"unmet_prerequisites":[]`, `"claim":{"actor":"Ada","step_id":2}`)
+	expectDoneCall(t, server, "task.show", claimThree, `"unmet_prerequisites":[4]`, `"claim":{"actor":"Ada","step_id":2}`)
 	if got := rejectDone(t, server, strings.TrimSuffix(claimThree, "}")+`,"if_version":5}`, rpc.CodeStaleTask); !strings.Contains(got, "wip task-show 3 --session-id "+stepSession) {
 		t.Fatal(got)
 	}
@@ -117,7 +117,7 @@ func TestTaskDoneEligibility(t *testing.T) {
 	seed("DELETE FROM session_pauses")
 	expectDoneCall(t, server, "task.block", strings.TrimSuffix(claimThree, "}")+`,"reason":"wait"}`, `"version":`)
 	rejectDone(t, server, claimThree, rpc.CodeTaskBlocked)
-	seed("INSERT INTO task_dependencies VALUES (?,2,3,4),(?,2,3,5)", stepSession, stepSession)
+	seed("INSERT INTO task_dependencies VALUES (?,2,3,5)", stepSession)
 	rejectDone(t, server, claimThree, rpc.CodeTaskBlocked)
 	expectDoneCall(t, server, "task.unblock", claimThree, `"version":`)
 	rejectDone(t, server, claimThree, rpc.CodeTaskBlocked)

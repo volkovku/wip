@@ -49,4 +49,6 @@ const (
 	CodeStaleCheckpoint     = -32041
 	CodeSourceConflict      = -32042
 	CodeStaleSource         = -32043
+	CodeTaskOpen            = -32050
+	CodeUnmappedCriteria    = -32051
 )
