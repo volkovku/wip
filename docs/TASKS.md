@@ -58,3 +58,28 @@ See the [resume measurements](RESUME.md) and the [installation and recovery guid
 
 - [x] [WIP-14 — Measure a fresh agent's ability to resume](tasks/WIP-14-resume-benchmark.md)
 - [x] [WIP-15 — Document and test a clean installation](tasks/WIP-15-installation-guide.md)
+
+## 5. Support the feature, TDD and review workflow
+
+These proposals extend the [current workflow](WORKFLOW.md). Priorities indicate delivery order. Each task lists its prerequisites.
+
+### P0 Recovery and completion
+
+- [ ] [WIP-24 — Resume interrupted work from a session checkpoint](tasks/WIP-24-session-checkpoints.md)
+  - `checkpoint-set`, `checkpoint-show`
+- [ ] [WIP-25 — Bind final checks and review to the same source](tasks/WIP-25-review-source.md)
+  - Extend `session-verify`, `session-review`, `session-next` and `session-finish`.
+- [ ] [WIP-26 — Reopen completed tasks when their acceptance criteria change](tasks/WIP-26-task-reopening.md)
+  - `task-reopen` and automatic reopening when obligations change
+
+### P1 Review and corrections
+
+- [ ] [WIP-27 — Request and record an early review of one task](tasks/WIP-27-early-task-review.md)
+  - `task-review` for an optional review before the next task
+- [ ] [WIP-28 — Track review corrections within the approved scope](tasks/WIP-28-review-corrections.md)
+  - Link corrective work to findings and repeat verification and review.
+
+### P2 Plan migration
+
+- [ ] [WIP-29 — Migrate currentwork.md without losing checks or handoff context](tasks/WIP-29-checklist-migration.md)
+  - Extend `plan-import`, `plan-export` and `plan-preview`.
