@@ -429,7 +429,7 @@ wip session-review --session-id "$session_id" \
 
 ### Early reviews and corrections
 
-After closing a task, request an early review of its focused checks and reported source. The plan must be approved and the session unpaused. Include the risk to examine. The request returns an event ID and takes priority over ordinary implementation in `session-next`. Use `task-show` to see the request. When a source is already recorded, use its revision and digest. After a source change, record the new checkpoint and submit a fresh request, even if you returned to an earlier digest. A new risk or source can replace a pending request.
+After closing a task, request an early review of its focused checks and reported source. The plan must be approved and the session unpaused. Include the risk to examine. The request returns an event ID and takes priority over ordinary implementation in `session-next`. Use `task-show` to see the request. When a source is already recorded, use its revision and digest. Even a checkpoint without a verified digest fixes the base commit for the next request. After a source change, record the new checkpoint and submit a fresh request, even if you returned to an earlier digest. A new risk or source can replace a pending request.
 
 ```sh
 wip task-review 3 --session-id "$session_id" --json \
@@ -454,7 +454,11 @@ wip correction-check --session-id "$session_id" \
 
 Report each focused check with the expected name, source and times. A failure stays pending. A pass advances the batch. The dashboard and task details show the current work. History retains the original findings, all attempts and later decisions.
 
-After early corrections, request the same review on the corrected source and obtain a fresh decision before continuing. When `session-next` asks the agent for a new request, submit the risk again and give the reviewer the new event ID. Early approval leaves final checks and final review outstanding. After final corrections, submit fresh reports for every required session check on the corrected source and repeat `session-review` before closing the session. A late suite report for the previous source cannot satisfy this requirement. If the corrected files change again before review, save a new verified checkpoint and rerun the suite on that snapshot.
+After early corrections, request the same review on the corrected source and obtain a fresh decision before continuing. When `session-next` asks the agent for a new request, submit the risk again and give the reviewer the new event ID. Early approval leaves final checks and final review outstanding.
+
+After final corrections, submit fresh reports for every required session check on the corrected source and repeat `session-review` before closing the session.
+
+For both review types, use the source from the last successful correction check until the next decision. If the files change again, save a verified checkpoint and run the required checks on that snapshot. Saving a checkpoint for the same source keeps this rule in effect. Late suite reports for a different source remain in history and cannot authorize approval.
 
 ## Decisions and evidence
 
