@@ -96,6 +96,7 @@
       <article id="event-{{.ID}}">
         <strong>{{eventLabel .Kind}}</strong> · {{if .Observed}}Observed {{end}}{{template "time" .Time}}
         <p>{{with .Actor}}{{.}} · {{end}}{{with .Revision}}Revision {{.}} · {{end}}{{with .TaskID}}Task #{{.}} · {{end}}{{with .StepID}}Step #{{.}} · {{end}}{{with .Outcome}}{{.}} · {{end}}<a href="?view=commands&amp;task={{if $.Filter}}{{$.Filter}}{{end}}#call-{{.InvocationID}}">Call #{{.InvocationID}}</a></p>
+        {{with .Text}}<p>{{.}}</p>{{end}}
         {{with .Reason}}<p>{{.}}</p>{{end}}
         {{with .CheckReport}}
         <h3>Agent report</h3>

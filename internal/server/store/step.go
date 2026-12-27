@@ -36,6 +36,9 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	}
 	invocation := step.invocation
 	if invocation == 0 {
+		invocation = rpc.InvocationID(ctx)
+	}
+	if invocation == 0 {
 		err = tx.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,task_id,step_id,actor_id,command,started_at,origin,outcome)
  VALUES (?,?,?,?,?,?,'server','running') RETURNING invocation_id`, session, step.TaskID, step.stepID(), step.actor, command, started.UnixMicro()).Scan(&invocation)
 		if err != nil {
@@ -59,9 +62,12 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 		eventStep = nil
 	}
 	var event int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO events(session_id,task_id,step_id,actor_id,invocation_id,recorded_at,kind,revision,reason,handoff_id) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING event_id`, session, step.TaskID, eventStep, step.actor, invocation, at, kind, step.revision, step.reason, step.handoffID).Scan(&event)
+	err = tx.QueryRowContext(ctx, `INSERT INTO events(session_id,task_id,step_id,actor_id,invocation_id,recorded_at,kind,revision,reason,handoff_id,text) VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING event_id`, session, step.TaskID, eventStep, step.actor, invocation, at, kind, step.revision, step.reason, step.handoffID, step.text).Scan(&event)
 	if err != nil {
 		return nil, err
+	}
+	if note, ok := payload.(*rpc.NoteResult); ok {
+		note.EventID = event
 	}
 	if update, ok := payload.(*rpc.TaskUpdate); ok {
 		update.Version = event
@@ -85,7 +91,7 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	}
 	end := now()
 	var updated int64
-	err = tx.QueryRowContext(ctx, `UPDATE command_invocations SET step_id=?,finished_at=?,duration_ms=?,outcome='succeeded',response_bytes=? WHERE session_id=? AND invocation_id=? AND outcome='running' RETURNING invocation_id`, step.stepID(), max(end.UnixMicro(), started.UnixMicro()), max(0, end.Sub(started).Milliseconds()), len(result), session, invocation).Scan(&updated)
+	err = tx.QueryRowContext(ctx, `UPDATE command_invocations SET task_id=?,step_id=?,finished_at=?,duration_ms=?,outcome='succeeded',response_bytes=? WHERE session_id=? AND invocation_id=? AND outcome='running' RETURNING invocation_id`, step.TaskID, step.stepID(), max(end.UnixMicro(), started.UnixMicro()), max(0, end.Sub(started).Milliseconds()), len(result), session, invocation).Scan(&updated)
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +102,7 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 }
 
 type transitionScope struct {
+	text       *string
 	invocation int64
 	rpc.StepIdentity
 	reason    *string

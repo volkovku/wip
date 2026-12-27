@@ -15,27 +15,30 @@ import (
 
 type SessionMethods struct {
 	// Committed reports the session ID after a successful workflow write.
-	Committed    func(string)
-	History      HistoryReader
-	TaskShow     func(context.Context, string, int64) (TaskDetail, error)
-	TaskList     func(context.Context, string) (TaskList, error)
-	Next         func(context.Context, string) (SessionNext, error)
-	TrackQuery   QueryTracker
-	StartTask    TaskStarter
-	BlockTask    TaskWriter
-	CompleteTask TaskWriter
-	HandoffTask  TaskWriter
-	RecordCheck  CheckWriter
-	UnblockTask  TaskWriter
-	RejectPlan   PlanDecider
-	ApprovePlan  PlanDecider
-	ReadPlan     PlanReader
-	ImportPlan   PlanImporter
-	FinishStep   StepFinisher
-	StartStep    StepStarter
-	Now          func() time.Time
-	Start        SessionStarter
-	Status       func(context.Context, string) (SessionStatus, error)
+	Committed       func(string)
+	History         HistoryReader
+	TaskShow        func(context.Context, string, int64) (TaskDetail, error)
+	TaskList        func(context.Context, string) (TaskList, error)
+	Next            func(context.Context, string) (SessionNext, error)
+	TrackQuery      QueryTracker
+	ReportRejection RejectionWriter
+	AddComment      NoteWriter
+	AddDecision     NoteWriter
+	StartTask       TaskStarter
+	BlockTask       TaskWriter
+	CompleteTask    TaskWriter
+	HandoffTask     TaskWriter
+	RecordCheck     CheckWriter
+	UnblockTask     TaskWriter
+	RejectPlan      PlanDecider
+	ApprovePlan     PlanDecider
+	ReadPlan        PlanReader
+	ImportPlan      PlanImporter
+	FinishStep      StepFinisher
+	StartStep       StepStarter
+	Now             func() time.Time
+	Start           SessionStarter
+	Status          func(context.Context, string) (SessionStatus, error)
 }
 
 var ErrSessionNotFound = errors.New("session not found")

@@ -118,7 +118,7 @@ func TestStepInvalidParams(t *testing.T) {
 		t.Errorf("UTF-8 %s", got)
 	}
 	var rows int
-	if err := db.QueryRow("SELECT (SELECT count(*) FROM steps)+(SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations WHERE command!='task-start' OR outcome!='rejected')").Scan(&rows); err != nil || rows != 0 {
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM steps)+(SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations WHERE outcome!='rejected')").Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("rows %d: %v", rows, err)
 	}
 	if err := db.QueryRow("SELECT count(*) FROM command_invocations WHERE command='task-start' AND outcome='rejected'").Scan(&rows); err != nil || rows != 3 {
@@ -167,7 +167,7 @@ func TestStepRejections(t *testing.T) {
 	reject("step.finish", finish, rpc.CodeScopeClosed)
 	var n int
 	if err := db.QueryRow(`SELECT count(*) FROM steps WHERE step_id=1 AND outcome='succeeded' AND finish_observed=0 AND finished_at=1767225600000003
- AND (SELECT count(*) FROM steps)=1 AND (SELECT count(*) FROM events)=1 AND (SELECT count(*) FROM command_invocations)=1`).Scan(&n); err != nil || n != 1 {
+ AND (SELECT count(*) FROM steps)=1 AND (SELECT count(*) FROM events)=1 AND (SELECT count(*) FROM command_invocations)=6`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("rows %d: %v", n, err)
 	}
 }
@@ -188,7 +188,7 @@ func TestStepRollback(t *testing.T) {
 		var steps, events, invocations, closed int
 		var activity int64
 		if err := db.QueryRow(`SELECT (SELECT count(*) FROM steps),(SELECT count(*) FROM events),(SELECT count(*) FROM command_invocations),
- (SELECT count(*) FROM steps WHERE finished_at IS NOT NULL OR outcome IS NOT NULL OR finish_observed!=0),last_activity_at FROM sessions`).Scan(&steps, &events, &invocations, &closed, &activity); err != nil || steps != i || events != i || invocations != i || closed != 0 || activity != []int64{stepEpoch, stepEpoch + 3}[i] {
+ (SELECT count(*) FROM steps WHERE finished_at IS NOT NULL OR outcome IS NOT NULL OR finish_observed!=0),last_activity_at FROM sessions`).Scan(&steps, &events, &invocations, &closed, &activity); err != nil || steps != i || events != i || invocations != 2*i+1 || closed != 0 || activity != []int64{stepEpoch, stepEpoch + 3}[i] {
 			t.Fatalf("rollback %d %d %d %d %d: %v", steps, events, invocations, closed, activity, err)
 		}
 		if _, err := db.Exec("DROP TRIGGER fail_step"); err != nil {
@@ -227,7 +227,7 @@ func TestStepFinishRace(t *testing.T) {
 	err := db.QueryRow(`SELECT p.outcome,p.finished_at FROM steps p JOIN sessions s USING(session_id)
  JOIN events e USING(session_id,step_id) JOIN command_invocations i USING(session_id,step_id,invocation_id)
  WHERE e.kind='step-finished' AND p.finished_at=e.recorded_at AND p.finished_at=s.last_activity_at AND i.command='step-finish'
- AND (SELECT count(*) FROM events)=2 AND (SELECT count(*) FROM command_invocations)=2`).Scan(&outcome, &finish)
+ AND (SELECT count(*) FROM events)=2 AND (SELECT count(*) FROM command_invocations)=3`).Scan(&outcome, &finish)
 	if err != nil || !strings.Contains(first, `"outcome":"`+outcome+`"`) || !strings.Contains(first, time.UnixMicro(finish).UTC().Format(time.RFC3339Nano)) {
 		t.Fatalf("stored %s %d: %v", outcome, finish, err)
 	}
@@ -254,7 +254,7 @@ func TestStepReplyLimits(t *testing.T) {
 		var steps, invocations, events, finished int
 		var activity int64
 		if err := db.QueryRow(`SELECT (SELECT count(*) FROM steps),(SELECT count(*) FROM command_invocations),(SELECT count(*) FROM events),
- (SELECT count(*) FROM steps WHERE finished_at IS NOT NULL),last_activity_at FROM sessions`).Scan(&steps, &invocations, &events, &finished, &activity); err != nil || steps != i || events != i || invocations != i || finished != 0 || activity != []int64{stepEpoch, stepEpoch + 3}[i] {
+ (SELECT count(*) FROM steps WHERE finished_at IS NOT NULL),last_activity_at FROM sessions`).Scan(&steps, &invocations, &events, &finished, &activity); err != nil || steps != i || events != i || invocations != 2*i+1 || finished != 0 || activity != []int64{stepEpoch, stepEpoch + 3}[i] {
 			t.Fatalf("overflow rows: %d %d %d %d %d %v", steps, invocations, events, finished, activity, err)
 		}
 		if rec := send(0); rec.Code != 200 || rec.Body.Len() != limit || !strings.HasSuffix(rec.Body.String(), suffix) {

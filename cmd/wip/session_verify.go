@@ -9,7 +9,7 @@ import (
 func sessionVerify(ctx context.Context, op cli.Operation) error {
 	params, err := checkParams(op)
 	if err != nil {
-		return err
+		return localInputError{err}
 	}
 	result, err := bootstrap.VerifySession(ctx, params)
 	return writeCheck(op, result, err)

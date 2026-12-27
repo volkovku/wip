@@ -46,6 +46,9 @@ func sessionHistory(ctx context.Context, op cli.Operation) error {
 			fmt.Fprint(&text, " · observed")
 		}
 		fmt.Fprintln(&text)
+		if event.Text != "" {
+			fmt.Fprintln(&text, cli.TerminalText(event.Text))
+		}
 		if event.Reason != "" {
 			fmt.Fprintln(&text, cli.TerminalText(event.Reason))
 		}

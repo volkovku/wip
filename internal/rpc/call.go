@@ -49,6 +49,7 @@ type Error struct {
 func (e *Error) Error() string { return fmt.Sprintf("server rejected RPC request (%d)", e.Code) }
 
 var ErrProtocol = errors.New("invalid RPC response")
+var ErrRequestTooLarge = errors.New("RPC request exceeds 8 MiB")
 
 // Sign the exact request so a reused port never receives the runtime credential.
 func authorization(credential string, body []byte) string {
@@ -116,7 +117,7 @@ func call(ctx context.Context, endpoint, credential, method string, params any) 
 		return nil, err
 	}
 	if len(body) > maxBodyBytes {
-		return nil, errors.New("RPC request exceeds 8 MiB")
+		return nil, ErrRequestTooLarge
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {

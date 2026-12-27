@@ -6,7 +6,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 ## Current CLI
 
-The [Linux build](../README.md#linux-build-and-smoke-test) supports local help and validation for `server-start`, `server-state`, `server-stop`, `project-list`, `session-list`, `session-start`, `session-status`, `session-next`, `task-list`, `task-show`, `step-start`, `step-finish`, `plan-import`, `plan-export`, `plan-preview`, `plan-approve`, `plan-reject`, `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check`, `task-done`, `session-verify`, `session-history`, `password-set`, `password-status` and `password-clear`. Use `wip --help` or add `--help` to a command for its flags. Help exits with code 0.
+The [Linux build](../README.md#linux-build-and-smoke-test) supports local help and validation for `server-start`, `server-state`, `server-stop`, `project-list`, `session-list`, `session-start`, `session-status`, `session-next`, `task-list`, `task-show`, `step-start`, `step-finish`, `comment-add`, `decision-add`, `plan-import`, `plan-export`, `plan-preview`, `plan-approve`, `plan-reject`, `task-start`, `task-block`, `task-unblock`, `task-handoff`, `task-check`, `task-done`, `session-verify`, `session-history`, `password-set`, `password-status` and `password-clear`. Use `wip --help` or add `--help` to a command for its flags. Help exits with code 0.
 
 - `session-list` accepts an optional `--project-id` filter. Omit it for all projects.
 - `session-start` requires `--project-id`, `--issue`, `--branch` and `--working-tree`. The CLI preserves the supplied text and labels.
@@ -14,9 +14,9 @@ The [Linux build](../README.md#linux-build-and-smoke-test) supports local help a
 - `step-start` requires a name and `--session-id`. Use `--task-id` for an existing open task.
 - `step-finish` requires a step ID, `--session-id` and `--outcome`.
 
-Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All 28 commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
+Blank required values and explicitly blank filters are usage errors. Invalid arguments exit with code 2. All 30 commands accept `--json`. Errors go to stderr with empty stdout in either output mode.
 
-The three server commands, the three password commands, session creation, all four agent queries, all five plan commands, all six task writes, session verification, history and both step commands work now. Discovery commands `project-list` and `session-list` are pending. When a command needs an absent server, the CLI suggests `wip server-start`. Runtime failures, including an unknown session or an unreadable issue file, exit with code 1. The remaining sections also describe commands planned for the first release.
+The three server commands, the three password commands, session creation, all four agent queries, all five plan commands, all six task writes, session verification, history, both note commands and both step commands work now. Discovery commands `project-list` and `session-list` are pending. When a command needs an absent server, the CLI suggests `wip server-start`. Runtime failures, including an unknown session or an unreadable issue file, exit with code 1. The remaining sections also describe commands planned for the first release.
 
 ## Command names
 
@@ -102,7 +102,7 @@ wip session-status --session-id "$session_id" --json
 
 The `--issue` flag also accepts a URL such as `https://example.org/issues/42` or an explicit file such as `./issue.md`. A URL stays a reference. A file path starts with `./`, `../` or `/`. The CLI sends the file contents to the server. Each issue must contain nonblank UTF-8 text of at most 1 MiB. See [session identity](ARCHITECTURE.md#session-identity) for details.
 
-The text report shows the first nonblank line of the issue, trimmed and abbreviated after 120 Unicode characters, followed by the state, workflow stage, progress, blocked count, reason, project, branch, worktree and UTC timestamps. Activity starts at session creation and advances on successful plan imports, decisions, task writes, session check reports and step transitions. Reads, rejected commands and restarts leave it unchanged. The JSON result includes the full original issue and both identifiers. Keep the UUID to retrieve the same data after a restart.
+The text report shows the first nonblank line of the issue, trimmed and abbreviated after 120 Unicode characters, followed by the state, workflow stage, progress, blocked count, reason, project, branch, worktree and UTC timestamps. Activity starts at session creation and advances on successful plan imports, decisions, task writes, session check reports, notes and step transitions. Reads, rejected commands and restarts leave it unchanged. The JSON result includes the full original issue and both identifiers. Keep the UUID to retrieve the same data after a restart.
 
 Import a plan and save a standalone preview for review.
 
@@ -151,7 +151,7 @@ Pause, block, dependency and handoff records influence these reads. Pause and de
 
 ## Session commands
 
-The current build supports the four agent queries, plan revisions and decisions, task claims, completions, blocks, unblocks, handoffs, task and session check reports, both step commands and both history views. The tables also describe commands planned for the first release.
+The current build supports the four agent queries, plan revisions and decisions, task claims, completions, blocks, unblocks, handoffs, task and session check reports, both step commands, comments, decisions and both history views. The tables also describe commands planned for the first release.
 
 Every command below requires `--session-id <session_id>`. The CLI passes this value as `params.session_id` on every call. Task numbers are local to that session. Examples use task 3. Use `--json` for machine-readable output with both `project_id` and `session_id`. Reject missing or unknown session IDs even if only one session is open.
 
@@ -301,8 +301,8 @@ Each criterion and each distinct local check needs its own latest passing report
 | --- | --- | --- |
 | `step-start <name> [--task-id 3]` | `step.start` | Open a named step at session or task scope and return its `step_id` |
 | `step-finish <step_id> --outcome <value>` | `step.finish` | Record the finish time and outcome of that open step |
-| `comment-add <text> [--task-id 3]` | `comment.add` | Append a comment to the session or task timeline |
-| `decision-add <text> [--task-id 3] [--reason <text>]` | `decision.add` | Record a decision and optional rationale in history |
+| `comment-add <text> [--task-id 3] [--actor Ada]` | `comment.add` | Append a comment to the session or task timeline |
+| `decision-add <text> [--task-id 3] [--actor Ada] [--reason <text>]` | `decision.add` | Record a decision and optional rationale in history |
 
 A new session accepts named steps immediately. Each start creates a fresh ID, even when another step has the same name. The CLI preserves surrounding spaces and treats names as inert text. Use `--` before a name starting with a dash. IDs are positive decimal integers up to 9223372036854775807.
 
@@ -316,6 +316,16 @@ wip step-finish "$retry_id" --outcome succeeded --session-id "$session_id"
 Start prints the step ID. Finish prints the ID and outcome. Use `succeeded`, `failed`, `cancelled` or `interrupted`. Reporting a failed attempt is a successful command. The server timestamps both transitions and marks an interruption time as observed. Open steps survive restarts. Finish each step once in its original session.
 
 Use `wip step-start "Review" --session-id "$session_id" --task-id 3 --json` only when task 3 already exists and is open in that session. Import a plan to create tasks. Starting or finishing a step leaves the task unchanged. Both JSON results include `session_id`, `project_id`, `step_id` and nullable `task_id`. Start adds `started_at`. Finish adds `finished_at`, `outcome` and `finish_observed`. Comments and decisions preserve the current approval.
+
+Use `comment-add` and `decision-add` to append notes to an open session. Omit `--task-id` for a session note. The actor defaults to `agent`. Both commands print the event ID. With `--json`, they return `session_id`, `project_id`, `event_id`, `recorded_at` and the task ID when supplied. A task note advances the task version to its event ID.
+
+```sh
+wip comment-add "Resize cases need a second pass" --session-id "$session_id"
+wip decision-add "Keep the second link" --task-id 3 --actor Ada --reason "The URL alone is ambiguous" --session-id "$session_id"
+wip session-history 3 --session-id "$session_id"
+```
+
+The session timeline includes both notes. Task history shows only the decision. To correct a decision, append another entry. History and the dashboard preserve the earlier choice and show the full text and optional reason separately. Links and commands remain inert text.
 
 ### Report input
 
@@ -383,11 +393,11 @@ Only an agent can report an external source change. An edit outside `wip` alone 
 
 ## Retrospective analysis
 
-The current build records successful session creation, plan imports, decisions and step transitions. It records all attributable attempts on task claims, completions, blocks, unblocks, handoffs, task and session check reports, history and the four agent queries. [WIP-22](tasks/WIP-22-command-tracking.md) covers other commands, client rejections and interruption recovery.
+The invocation log records each authenticated call targeting a known session. Local validation and file errors with a valid session selector appear as client rejections when the server is running. Interrupted calls retain their start time and the observed recovery time. Their duration and response size remain unknown.
 
 Use `wip session-history --session-id "$session_id"` for the workflow timeline. Add a task ID to select events for that task. Event IDs keep the order stable when times tie. The timeline retains earlier handoffs, block reasons and every check report after task retirement or restart. Check events include `recorded_at` and the complete `check_report` with both supplied times and any evidence. The command log contains only invocation metadata. Both views work without a plan and after session finish. A numeric filter with no matching records returns an empty collection.
 
-The first release will track every command within a session automatically, starting with the successful `session-start`. Include reads, rejected attempts, errors, retries and commands issued while paused or after completion. Keep the [invocation log](ARCHITECTURE.md#command-tracking) available across restarts. Recording a call never advances work, changes approval or influences `session-next`.
+Tracking begins with successful session creation and includes reads, errors, retries and commands issued while paused or after completion. The [invocation log](ARCHITECTURE.md#command-tracking) persists across restarts. Recording a call never advances work, changes approval or influences `session-next`.
 
 ```sh
 wip session-history --session-id "$session_id" --commands
@@ -406,4 +416,4 @@ Open the [local dashboard](../README.md#follow-work-in-the-browser) and follow a
 
 Expand **Session details** for the issue, worktree and timestamps. Expand a task for its requirements, criteria, examples, checks, attempts and latest handoff. The page shows the current recommendation and distinguishes plan approval from review. The session panel and task details show current agent reports. The timeline includes each attempt and its evidence. Review findings await [WIP-13](tasks/WIP-13-session-review.md). Times use the browser's local zone with the exact UTC instant available on hover.
 
-Select **Full plan** to open the latest revision in a new tab. Pick a numbered revision to keep that selection when a new plan arrives. Use **Timeline** to follow events in recorded order. Select a task to filter events and switch to **Commands** to inspect recorded calls and totals for the same task. Refresh the browser to see newly logged reads. The [command log](#retrospective-analysis) currently covers a subset of commands. Browsing leaves session records and invocation counts unchanged.
+Select **Full plan** to open the latest revision in a new tab. Pick a numbered revision to keep that selection when a new plan arrives. Use **Timeline** to follow events in recorded order. Select a task to filter events and switch to **Commands** to inspect recorded calls and totals for the same task. Refresh the browser to see newly logged reads. Browsing leaves session records and invocation counts unchanged.

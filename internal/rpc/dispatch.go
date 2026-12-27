@@ -31,12 +31,18 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	reply.ID = id
 	params, valid := objectMembers(fields["params"])
 	var invocation Invocation
-	switch method {
-	case "session.history", "session.status", "session.next", "task.list", "task.show", "task.start", "task.block", "task.done", "task.unblock", "task.handoff", "task.check", "session.verify":
+	isWrite, tracked := sessionMethods[method]
+	if tracked {
+		if method == "step.finish" {
+			ctx = context.WithValue(ctx, stepKey{}, positiveID(params["step_id"]))
+		}
 		invocation, reply.Error = beginQuery(ctx, sessions.TrackQuery, method, params, started)
 		if reply.Error != nil {
 			return reply, false, http.StatusOK
 		}
+	}
+	if isWrite && invocation.ID != 0 {
+		ctx = context.WithValue(ctx, invocationKey{}, invocation.ID)
 	}
 	if !valid {
 		params = nil
@@ -58,6 +64,12 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 			return reply, true, http.StatusOK
 		}
 		reply.Result = serverState(endpoint)
+	case "decision.add":
+		reply.Result, reply.Error = decisionAdd(ctx, params, sessions.AddDecision, started, id)
+	case "comment.add":
+		reply.Result, reply.Error = commentAdd(ctx, params, sessions.AddComment, started, id)
+	case "invocation.report":
+		reply.Result, reply.Error = invocationReport(ctx, params, sessions.ReportRejection)
 	case "task.list":
 		reply.Result, reply.Error = taskList(ctx, params, sessions)
 	case "task.show":
@@ -102,17 +114,13 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	default:
 		reply.Error = &Error{CodeMethodNotFound, "Method not found"}
 	}
-	if reply.Result != nil && sessions.Committed != nil {
-		switch method {
-		case "session.start", "step.start", "step.finish", "task.start", "task.block", "task.done", "task.unblock", "task.handoff", "task.check", "session.verify", "plan.import", "plan.approve", "plan.reject":
-			// The committed result contains the canonical ID, including on creation.
-			var session StartResult
-			if json.Unmarshal(reply.Result, &session) == nil {
-				sessions.Committed(session.SessionID)
-			}
+	if reply.Result != nil && sessions.Committed != nil && (method == "session.start" || isWrite) {
+		var session StartResult
+		if json.Unmarshal(reply.Result, &session) == nil {
+			sessions.Committed(session.SessionID)
 		}
 	}
-	if invocation.Finish != nil && (reply.Result == nil || method != "task.start" && method != "task.done" && method != "task.block" && method != "task.unblock" && method != "task.handoff" && method != "task.check" && method != "session.verify") {
+	if invocation.Finish != nil && (reply.Result == nil || !isWrite) {
 		size := len(reply.Result)
 		rejection := reply.Error
 		if rejection == nil && reply.Result == nil {

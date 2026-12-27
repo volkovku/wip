@@ -14,6 +14,7 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
+	Text        string
 	Commands    bool
 	Stdin       bool
 	Report      *rpc.Handoff
@@ -50,6 +51,10 @@ Flags:
 
 // Run handles one invocation and returns its process exit code.
 func Run(args []string, out, diagnostics io.Writer, execute func(Operation) error) int {
+	return RunWithReporting(args, out, diagnostics, execute, nil)
+}
+
+func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Operation) error, report func(Operation)) int {
 	root := &cobra.Command{
 		Use:           "wip",
 		Short:         "Track agent work. Project and session discovery commands are pending in this build.",
@@ -90,7 +95,7 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 			if strings.HasPrefix(args[i], "-test.") {
 				return fmt.Errorf("unknown flag %q", args[i])
 			}
-			if step || strings.HasPrefix(cmd.Name(), "password-") || cmd.Name() == "session-history" || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "session-verify" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || strings.HasPrefix(cmd.Name(), "task-") || strings.HasPrefix(cmd.Name(), "plan-") {
+			if step || cmd.Name() == "decision-add" || cmd.Name() == "comment-add" || strings.HasPrefix(cmd.Name(), "password-") || cmd.Name() == "session-history" || cmd.Name() == "session-next" || cmd.Name() == "session-status" || cmd.Name() == "session-verify" || cmd.Name() == "task-list" || cmd.Name() == "task-show" || strings.HasPrefix(cmd.Name(), "task-") || strings.HasPrefix(cmd.Name(), "plan-") {
 				name, _, _ := strings.Cut(args[i], "=")
 				if strings.HasPrefix(cmd.Name(), "password-") && strings.HasPrefix(name, "-hh") {
 					return fmt.Errorf("specify each flag only once")
@@ -405,6 +410,44 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 		return nil
 	}
 
+	addNote := func(name, method, description string, op *Operation) *cobra.Command {
+		cmd := command(name, method, description, op)
+		cmd.Use = name + " <text>"
+		cmd.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
+		cmd.Flags().StringVar(&op.Actor, "actor", "", "Actor name (default agent)")
+		cmd.Flags().String("task-id", "", "Task ID")
+		cmd.Args = oneArgument
+		cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+			if err := validateSessionID(op.SessionID); err != nil {
+				return err
+			}
+			if cmd.Flags().Changed("actor") && !rpc.ValidActor(op.Actor) {
+				return fmt.Errorf("--actor must be a nonblank name without controls")
+			}
+			if cmd.Flags().Changed("task-id") {
+				id, err := positiveID(cmd.Flags().Lookup("task-id").Value.String())
+				if err != nil {
+					return fmt.Errorf("--task-id must be a positive decimal integer")
+				}
+				op.TaskID = &id
+			}
+			if rpc.ValidateReason(args[0]) != nil {
+				return fmt.Errorf("text must be nonblank UTF-8 without unsafe controls")
+			}
+			if cmd.Flags().Changed("reason") {
+				if err := rpc.ValidateReason(op.Reason); err != nil {
+					return err
+				}
+			}
+			op.Text = args[0]
+			return nil
+		}
+		return cmd
+	}
+	addNote("comment-add", "comment.add", "Append a comment to history", &Operation{})
+	decision := &Operation{}
+	addDecision := addNote("decision-add", "decision.add", "Append a decision to history", decision)
+	addDecision.Flags().StringVar(&decision.Reason, "reason", "", "Optional rationale")
 	listTasks := &Operation{}
 	tasks := command("task-list", "task.list", "List tasks in plan order", listTasks)
 	tasks.Flags().StringVar(&listTasks.SessionID, "session-id", "", "Session UUID")
@@ -521,6 +564,12 @@ func Run(args []string, out, diagnostics io.Writer, execute func(Operation) erro
 	}
 	if cmd == nil || cmd.Name() == "help" {
 		cmd = root
+	}
+	if code == 2 && report != nil && cmd != root {
+		op := rejectedOperation(cmd, args)
+		if op.SessionID != "" {
+			report(op)
+		}
 	}
 	if redact && code == 2 {
 		err = fmt.Errorf("invalid password command arguments")

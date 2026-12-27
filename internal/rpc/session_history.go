@@ -62,6 +62,7 @@ func (history History) MarshalJSON() ([]byte, error) {
 }
 
 type Event struct {
+	Text         string       `json:"text,omitempty"`
 	ID           int64        `json:"event_id"`
 	InvocationID int64        `json:"invocation_id"`
 	TaskID       *int64       `json:"task_id,omitempty"`
@@ -137,19 +138,24 @@ func validEvents(raw json.RawMessage, events []Event, task *int64) bool {
 }
 
 func (event Event) validFields(fields map[string]json.RawMessage) bool {
+	if event.Kind != "comment-added" && event.Kind != "decision-added" && fields["text"] != nil {
+		return false
+	}
 	if event.Kind != "step-finished" && (event.Outcome != "" || event.Observed) {
 		return false
 	}
 	if event.Kind != "task-handoff" && fields["report"] != nil || event.Kind != "task-check" && event.Kind != "session-verify" && fields["check_report"] != nil {
 		return false
 	}
-	if event.Kind != "task-blocked" && event.Kind != "plan-rejected" && event.Reason != "" {
+	if event.Kind != "task-blocked" && event.Kind != "plan-rejected" && event.Kind != "decision-added" && event.Reason != "" {
 		return false
 	}
 	switch event.Kind {
 	case "task-check", "session-verify":
 		report, err := ParseCheck(fields["check_report"])
 		return err == nil && (report.CriterionID == 0 || event.TaskID != nil) && (event.TaskID != nil) == (event.Kind == "task-check") && event.Revision != nil && *event.Revision == report.Revision && event.Actor == report.Reporter && event.CheckReport.StartedAt == report.StartedAt && event.CheckReport.FinishedAt == report.FinishedAt && (event.StepID == nil) == (report.Outcome == "invalidated")
+	case "comment-added", "decision-added":
+		return event.StepID == nil && event.Revision == nil && event.Actor != "" && ValidateReason(event.Text) == nil
 	case "session-started":
 		return event.TaskID == nil && event.StepID == nil && event.Revision == nil && event.Actor == ""
 	case "plan-imported", "plan-approved", "plan-rejected":

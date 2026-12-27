@@ -159,7 +159,7 @@ func TestPlanTransactions(t *testing.T) {
 		t.Fatal(got)
 	}
 	var count int
-	if err := db.QueryRow("SELECT (SELECT count(*) FROM plans)+(SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations)+(SELECT count(*) FROM tasks WHERE task_id=4)+(last_activity_at-?) FROM sessions", stepEpoch).Scan(&count); err != nil || count != 0 {
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM plans)+(SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations WHERE outcome!='failed')+(SELECT count(*) FROM tasks WHERE task_id=4)+(last_activity_at-?) FROM sessions", stepEpoch).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("rollback %d %v", count, err)
 	}
 	if _, err := db.Exec("DROP TRIGGER stop_import"); err != nil {
@@ -297,7 +297,7 @@ func TestPlanLegacyTaskConflict(t *testing.T) {
 		t.Fatal(got)
 	}
 	var count int
-	if err := db.QueryRow(`SELECT (SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations)+(SELECT count(*) FROM tasks WHERE task_id!=3 OR state!='open')+(last_activity_at-?) FROM sessions`, stepEpoch).Scan(&count); err != nil || count != 0 {
+	if err := db.QueryRow(`SELECT (SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations WHERE outcome!='rejected')+(SELECT count(*) FROM tasks WHERE task_id!=3 OR state!='open')+(last_activity_at-?) FROM sessions`, stepEpoch).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("state changed %d: %v", count, err)
 	}
 	if got := sendStep(handler, "plan.export", `{"session_id":"`+stepSession+`"}`).Body.String(); !hasErrorCode(got, rpc.CodePlanNotFound) {

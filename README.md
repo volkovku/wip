@@ -1,6 +1,6 @@
 # wip — Work in progress
 
-`wip` helps agents resume work without reading the whole plan or the previous conversation. The Linux build starts, inspects and stops a local HTTP JSON-RPC server. The server opens and migrates the [local SQLite store](docs/STACK.md#persistence). Agents can start a session, save the returned UUID, import and preview plan revisions, claim and complete approved tasks, record blockers, hand off work, record task and session checks, inspect history, record named steps and recover the next action and its task details after a server restart.
+`wip` helps agents resume work without reading the whole plan or the previous conversation. The Linux build starts, inspects and stops a local HTTP JSON-RPC server. The server opens and migrates the [local SQLite store](docs/STACK.md#persistence). Agents can start a session, save the returned UUID, import and preview plan revisions, claim and complete approved tasks, record blockers, hand off work, record task and session checks, inspect history, record named steps, append comments and decisions and recover the next action and its task details after a server restart.
 
 ## Planned service
 
@@ -8,7 +8,7 @@ Owners can approve or reject the current revision. The [read-only dashboard](#fo
 
 Agents provide the project ID, issue, branch, worktree, progress and check results. `wip` stores these records without contacting supplied URLs, accessing Git, inspecting source files or running checks.
 
-The [invocation log](docs/WORKFLOW.md#retrospective-analysis) records successful session creation, plan changes and step transitions. It also tracks task claims, completions, blocks, unblocks, handoffs, check reports, history and the four agent queries, including errors attributable to known sessions. Use the dashboard or `wip session-history --session-id "$session_id" --commands` to inspect calls. [WIP-22](docs/tasks/WIP-22-command-tracking.md) covers the remaining commands and client-side rejections.
+The [invocation log](docs/WORKFLOW.md#retrospective-analysis) records successful session creation and each attributable session command, including rejected attempts. Use the dashboard or `wip session-history --session-id "$session_id" --commands` to inspect calls.
 
 ## Linux build and smoke test
 
@@ -26,7 +26,7 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip password-clear --help
 ```
 
-All eight help commands exit with code 0 and print usage to stdout. Root help lists 28 commands. Help and argument validation work offline without a server or a database.
+All eight help commands exit with code 0 and print usage to stdout. Root help lists 30 commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status

@@ -35,10 +35,17 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	}
 	var task *int64
 	var actor *string
-	if strings.HasPrefix(method, "task.") || method == "session.history" {
+	if strings.HasPrefix(method, "task.") || method == "session.history" || method == "step.start" || method == "comment.add" || method == "decision.add" {
 		task = queryTaskID(fields)
 	}
-	if method == "task.start" || method == "task.done" || method == "task.block" || method == "task.unblock" {
+	if method == "plan.approve" || method == "plan.reject" {
+		actor = taskActor(fields)
+		if _, ok := fields["actor"]; !ok {
+			owner := "owner"
+			actor = &owner
+		}
+	}
+	if method == "decision.add" || method == "comment.add" || method == "task.start" || method == "task.done" || method == "task.block" || method == "task.unblock" {
 		actor = taskActor(fields)
 	}
 	if method == "task.handoff" || method == "task.check" || method == "session.verify" {

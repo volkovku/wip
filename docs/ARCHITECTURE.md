@@ -83,6 +83,8 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `session-history` | `session.history` | `session_id`, optional integer `task_id` and boolean `commands` |
 | `step-start` | `step.start` | `session_id`, `name`, optional integer `task_id` |
 | `step-finish` | `step.finish` | `session_id`, integer `step_id`, `outcome` |
+| `comment-add` | `comment.add` | `session_id`, `text`, optional integer `task_id` and `actor` |
+| `decision-add` | `decision.add` | `session_id`, `text`, optional integer `task_id`, `actor` and `reason` |
 | Every other session operation | See the [command table](WORKFLOW.md#session-commands) | `session_id` plus operation-specific parameters |
 
 For example, the CLI sends this request for a new session.
@@ -204,7 +206,7 @@ Status and next evaluate all applicable session results before shortening the st
 
 ## Command tracking
 
-The current build stores successful `session-start`, `plan-import`, `plan-approve`, `plan-reject`, `step-start` and `step-finish` invocations with their linked events. The authenticated dispatcher tracks every attributable attempt on `task-start`, `task-done`, `task-block`, `task-unblock`, `task-handoff`, `task-check`, `session-verify`, `session-history`, `session-status`, `session-next`, `task-list` and `task-show`. It records the running row before execution and finalizes successful writes in the workflow transaction. Oversized replies, including errors whose echoed ID pushes the envelope over the limit, count as failures with no response byte measurement. [WIP-22](tasks/WIP-22-command-tracking.md) covers the remaining rules below.
+The authenticated dispatcher records each attributable attempt, including rejected parameters for a known session. Oversized replies, including errors whose echoed ID pushes the envelope over the limit, count as failures with no response byte measurement.
 
 The dashboard and `session.history` share the event and invocation queries. Plain history reads workflow events in event ID order. With `commands=true`, the invocation query filters both rows and totals to IDs strictly below the lookup's own invocation ID. The lookup is retrospective and appears in later logs. Calls after finish and retrospective calls count once in the separate totals.
 
@@ -224,6 +226,6 @@ For an existing session, persist the start before executing the command. Link re
 
 Recover unfinished invocations as interrupted on startup. Use the recovery time as the observed end and leave the unknown duration null. A retry gets a new ID.
 
-If local validation or file reading fails for a recognized command with a valid session selector, the CLI reports the rejection to the running server via an authenticated internal `invocation.report` call. Send only `session_id`, canonical command, known task or step ID, timing and a stable error code. Validate the session and record one client rejection with null `response_bytes`. Never dispatch the failed operation or count the report itself. A client that cannot reach the server reports the failure locally and never writes to SQLite.
+If local validation or file reading fails for a recognized command with a valid session selector, the CLI reports the rejection to the running server via an authenticated internal `invocation.report` call. Send only `session_id`, canonical command, known task or step ID, UTC start time, elapsed milliseconds, the retrospective flag when applicable and the invalid parameters code. Validate the session and record one client rejection with null `response_bytes`. Never dispatch the failed operation or count the report itself. A client that cannot reach the server reports the failure locally and never writes to SQLite.
 
 Keep the log local. Store only the metadata above. Omit raw arguments, prompts, file contents, credentials, request and response bodies, and free-form errors.

@@ -118,8 +118,12 @@ func taskShow(ctx context.Context, fields map[string]json.RawMessage, methods Se
 	return queryResult(methods.TaskShow(ctx, id, *task))
 }
 func queryTaskID(fields map[string]json.RawMessage) *int64 {
+	return positiveID(fields["task_id"])
+}
+
+func positiveID(raw json.RawMessage) *int64 {
 	var task int64
-	if jsonv2.Unmarshal(fields["task_id"], &task) != nil || task <= 0 {
+	if jsonv2.Unmarshal(raw, &task) != nil || task <= 0 {
 		return nil
 	}
 	return &task

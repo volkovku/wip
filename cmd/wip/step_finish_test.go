@@ -104,7 +104,7 @@ func TestStepErrors(t *testing.T) {
 	failure(t, cmd("step-finish", "1", "--session-id", id, "--outcome", "failed", "--json"), "already finished")
 	output(t, cmd("server-stop"))
 	var rows int
-	if err := db.QueryRow("SELECT (SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations)").Scan(&rows); err != nil || rows != 8 {
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM events)+(SELECT count(*) FROM command_invocations)").Scan(&rows); err != nil || rows != 10 {
 		t.Fatalf("history %d: %v", rows, err)
 	}
 }

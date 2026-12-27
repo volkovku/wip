@@ -94,7 +94,7 @@ func TestTaskStep(t *testing.T) {
 		}
 	}
 	run("server-stop")
-	for query, want := range map[string]int{"SELECT count(*) FROM tasks": 4, "SELECT count(*) FROM tasks WHERE state='open'": 3, "SELECT count(*) FROM steps WHERE finished_at IS NULL": 3, "SELECT count(*) FROM events": 5, "SELECT count(*) FROM command_invocations": 5} {
+	for query, want := range map[string]int{"SELECT count(*) FROM tasks": 4, "SELECT count(*) FROM tasks WHERE state='open'": 3, "SELECT count(*) FROM steps WHERE finished_at IS NULL": 3, "SELECT count(*) FROM events": 5, "SELECT count(*) FROM command_invocations": 8} {
 		var n int
 		if err := db.QueryRow(query).Scan(&n); err != nil || n != want {
 			t.Errorf("%s: %d, %v", query, n, err)

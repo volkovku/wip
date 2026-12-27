@@ -20,7 +20,17 @@ func main() {
 		}
 		return
 	}
-	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr, execute))
+	started := time.Now()
+	report := func(op cli.Operation) { reportRejection(op, started) }
+	run := func(op cli.Operation) error {
+		err := execute(op)
+		var input localInputError
+		if errors.As(err, &input) || errors.Is(err, rpc.ErrRequestTooLarge) {
+			report(op)
+		}
+		return err
+	}
+	os.Exit(cli.RunWithReporting(os.Args[1:], os.Stdout, os.Stderr, run, report))
 }
 
 func execute(op cli.Operation) error {
@@ -37,6 +47,10 @@ func execute(op cli.Operation) error {
 	defer cancel()
 	var state rpc.State
 	switch op.Command {
+	case "decision-add":
+		return decisionAdd(ctx, op)
+	case "comment-add":
+		return commentAdd(ctx, op)
 	case "plan-reject":
 		return planReject(ctx, op)
 	case "plan-approve":
