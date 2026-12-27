@@ -45,7 +45,9 @@ func taskShow(ctx context.Context, op cli.Operation) error {
 	}
 	rules("Shared requirement", task.SharedRequirements)
 	rules("Requirement", task.Requirements)
-	section("Examples", task.Examples)
+	if task.Examples != nil {
+		fmt.Fprintf(&text, "Examples\n%s\n", exampleText(*task.Examples))
+	}
 	rules("Criterion", task.Criteria)
 	section("Session checks", task.SessionChecks)
 	section("Task checks", task.Checks)
@@ -81,4 +83,13 @@ func bodyText(value string) string {
 		lines[i] = cli.TerminalText(line)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Keep layout tabs literal while escaping other controls as in task details.
+func exampleText(value string) string {
+	parts := strings.Split(value, "\t")
+	for i, part := range parts {
+		parts[i] = bodyText(part)
+	}
+	return strings.Join(parts, "\t")
 }

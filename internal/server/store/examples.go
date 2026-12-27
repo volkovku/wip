@@ -94,9 +94,7 @@ func restoreExamples(ctx context.Context, tx *sql.Tx, session string, def plan.D
 					return err
 				}
 			}
-			section.Examples = []rpc.Rule{{ID: legacy[task.ID], Text: section.Body}}
-			section.Body = ""
-			section.Freeform = true
+			section.RestoreExample(legacy[task.ID])
 		}
 	}
 	return nil
