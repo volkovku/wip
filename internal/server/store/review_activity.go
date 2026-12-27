@@ -15,15 +15,15 @@ func saveActivity(ctx context.Context, tx *sql.Tx, result *rpc.ReviewActivityRes
 	return err
 }
 
-func (w *workflow) readTaskReviews(ctx context.Context, tx *sql.Tx) error {
+func (view planView) taskReviews(ctx context.Context, tx *sql.Tx) (map[int64]*rpc.TaskReviewState, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT a.task_id,a.event_id,a.report FROM review_activity a
 JOIN events e USING(event_id)
 WHERE a.session_id=? AND a.revision=? AND e.kind='task-review'
 AND a.event_id=(SELECT max(b.event_id) FROM review_activity b JOIN events t USING(event_id)
 WHERE b.session_id=a.session_id AND b.revision=a.revision AND b.task_id=a.task_id AND t.kind='task-review')
-AND a.event_id>(SELECT coalesce(max(event_id),0) FROM events WHERE session_id=a.session_id AND task_id=a.task_id AND kind IN ('task-completed','task-reopened'))`, w.view.SessionID, w.view.Revision)
+AND a.event_id>(SELECT coalesce(max(event_id),0) FROM events WHERE session_id=a.session_id AND task_id=a.task_id AND kind IN ('task-completed','task-reopened'))`, view.SessionID, view.Revision)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
 	reviews := map[int64]*rpc.TaskReviewState{}
@@ -32,17 +32,20 @@ AND a.event_id>(SELECT coalesce(max(event_id),0) FROM events WHERE session_id=a.
 		var raw []byte
 		state := &rpc.TaskReviewState{}
 		if err := rows.Scan(&taskID, &state.EventID, &raw); err != nil {
-			return err
+			return nil, err
 		}
 		state.Report, err = rpc.ParseTaskReview(raw)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		reviews[taskID] = state
 	}
+	return reviews, rows.Err()
+}
+
+func (w *workflow) readTaskCorrections(ctx context.Context, tx *sql.Tx) error {
 	for i := range w.tasks {
 		task := &w.tasks[i]
-		task.review = reviews[task.TaskID]
 		if task.review != nil && task.review.Report.Decision == "changes_requested" {
 			state := findingState{reviewID: task.review.EventID, taskID: &task.TaskID, findings: *task.review.Report.Findings}
 			if err := state.load(ctx, tx, w.view); err != nil {
@@ -60,7 +63,7 @@ AND a.event_id>(SELECT coalesce(max(event_id),0) FROM events WHERE session_id=a.
 			task.corrections = state
 		}
 	}
-	return rows.Err()
+	return nil
 }
 
 type findingState struct {

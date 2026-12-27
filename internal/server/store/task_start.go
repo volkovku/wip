@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/volkovku/wip/internal/rpc"
@@ -66,6 +67,9 @@ func (w workflow) checkEligibility(state taskState) error {
 	}
 	if !state.eligible() {
 		return rpc.ErrTaskBlocked
+	}
+	if task := w.earlierReview; task != nil {
+		return fmt.Errorf("%w. Pending review #%d for task #%d", rpc.ErrTaskBlocked, task.review.EventID, task.TaskID)
 	}
 	return nil
 }

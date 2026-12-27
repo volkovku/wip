@@ -431,6 +431,8 @@ wip session-review --session-id "$session_id" \
 
 After closing a task, request an early review of its focused checks and reported source. The plan must be approved and the session unpaused. Include the risk to examine. The request returns an event ID and takes priority over ordinary implementation in `session-next`. Use `task-show` to see the request. When a source is already recorded, use its revision and digest. Even a checkpoint without a verified digest fixes the base commit for the next request. After a source change, record the new checkpoint and submit a fresh request, even if you returned to an earlier digest. A new risk or source can replace a pending request.
 
+While the review is pending, `task-start` and `task-done` reject every later task in the current plan order, even without a dependency. A worker who already holds a claim keeps it. The error identifies the review event and task. After changes are requested, the restriction continues through the last passing correction check until the reviewer approves the fresh request for the corrected source.
+
 ```sh
 wip task-review 3 --session-id "$session_id" --json \
   '{"reporter":"Ada","revision":1,"source_revision":"base","source_digest":"A","risk":"Check selection after resize"}'

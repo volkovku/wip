@@ -90,9 +90,13 @@ func matchesRequest(request *rpc.TaskReviewState, source *rpc.Source, boundary i
 	return request.EventID > boundary && (source == nil || request.Report.SourceRevision == source.Revision && request.Report.SourceDigest == source.Digest)
 }
 
+func (task taskState) pendingReview() bool {
+	return task.review != nil && task.review.Report.Decision != "approved"
+}
+
 func (w workflow) recommendTaskReview(next *rpc.SessionNext) bool {
 	for _, task := range w.tasks {
-		if task.review == nil || task.review.Report.Decision == "approved" {
+		if !task.pendingReview() {
 			continue
 		}
 		if task.corrections.recommend(next) {

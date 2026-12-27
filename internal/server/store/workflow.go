@@ -41,6 +41,7 @@ type workflow struct {
 	view           planView
 	identity       rpc.QueryIdentity
 	tasks          []taskState
+	earlierReview  *taskState
 	completed      int
 	blocked        int
 }
@@ -56,6 +57,10 @@ func readWorkflow(ctx context.Context, tx *sql.Tx, id string, selected int64) (w
 	}
 	w.identity.Revision = &view.Revision
 	w.identity.Approval = &view.Approval
+	reviews, err := view.taskReviews(ctx, tx)
+	if err != nil {
+		return w, err
+	}
 	// The current definition supplies membership and order. The step paired with
 	// a task-started event identifies the claim across revisions.
 	rows, err := tx.QueryContext(ctx, `WITH claims AS (
@@ -70,7 +75,7 @@ FROM json_each(?,'$.Tasks') item
 JOIN tasks t ON t.session_id=? AND t.task_id=json_extract(item.value,'$.ID')
 LEFT JOIN claims c ON c.task_id=t.task_id
 LEFT JOIN task_blocks b ON b.session_id=t.session_id AND b.task_id=t.task_id
-WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition, id, selected, selected)
+WHERE ?=0 OR t.task_id=? OR ? ORDER BY item.key`, id, view.Revision, view.definition, id, selected, selected, len(reviews) > 0)
 	if err != nil {
 		return w, err
 	}
@@ -80,6 +85,14 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 		var unmet string
 		if err := rows.Scan(&task.TaskID, &task.Summary, &task.Status, &task.holder, &task.stepID, &task.handoff, &task.blockReason, &unmet); err != nil {
 			return w, err
+		}
+		task.review = reviews[task.TaskID]
+		if selected != 0 && task.TaskID != selected {
+			// Only reviews before the selected task can block its progress.
+			if w.earlierReview == nil && task.pendingReview() {
+				w.earlierReview = &task
+			}
+			continue
 		}
 		if err := json.Unmarshal([]byte(unmet), &task.unmet); err != nil {
 			return w, err
@@ -93,11 +106,14 @@ WHERE ?=0 OR t.task_id=? ORDER BY item.key`, id, view.Revision, view.definition,
 			task.Status = "active"
 		}
 		w.tasks = append(w.tasks, task)
+		if selected != 0 {
+			break
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return w, err
 	}
-	if err := w.readTaskReviews(ctx, tx); err != nil {
+	if err := w.readTaskCorrections(ctx, tx); err != nil {
 		return w, err
 	}
 	if err := w.readFinalCorrections(ctx, tx); err != nil {
