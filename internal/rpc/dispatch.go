@@ -54,8 +54,16 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = taskMove(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "task.delete":
 		reply.Result, reply.Error = taskDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "check.edit":
+		reply.Result, reply.Error = checkEdit(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "check.delete":
+		reply.Result, reply.Error = checkDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "check.add":
+		reply.Result, reply.Error = checkAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "dependency.add":
 		reply.Result, reply.Error = dependencyAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "check.list":
+		reply.Result, reply.Error = checkList(ctx, params, sessions.ListPlan)
 	case "dependency.list":
 		reply.Result, reply.Error = dependencyList(ctx, params, sessions.ListPlan)
 	case "dependency.remove":

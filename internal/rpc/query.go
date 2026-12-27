@@ -35,7 +35,7 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	}
 	var task *int64
 	var actor *string
-	if strings.HasPrefix(method, "dependency.") || strings.HasPrefix(method, "requirement.") || strings.HasPrefix(method, "criterion.") || strings.HasPrefix(method, "task.") || method == "session.history" || method == "step.start" || method == "comment.add" || method == "decision.add" {
+	if strings.HasPrefix(method, "check.") || strings.HasPrefix(method, "dependency.") || strings.HasPrefix(method, "requirement.") || strings.HasPrefix(method, "criterion.") || strings.HasPrefix(method, "task.") || method == "session.history" || method == "step.start" || method == "comment.add" || method == "decision.add" {
 		task = queryTaskID(fields)
 	}
 	if method == "plan.approve" || method == "plan.reject" || method == "plan.discard" {

@@ -27,6 +27,18 @@ func ListPlan(db *sql.DB) rpc.PlanLister {
 		if p.TaskID != 0 && !hasTask(def, p.TaskID) {
 			return rpc.PlanList{}, rpc.ErrTaskNotFound
 		}
+		if method == "check.list" {
+			sections, err := checkScope(&def, p.TaskID)
+			if err != nil {
+				return rpc.PlanList{}, err
+			}
+			names := plan.RequiredChecks(*sections)
+			scope := "session"
+			if p.TaskID != 0 {
+				scope = "task"
+			}
+			return rpc.PlanList{PlanRevision: view.PlanRevision, Scope: scope, TaskID: p.TaskID, Checks: &names}, nil
+		}
 		if method == "criterion.list" || method == "requirement.list" {
 			if method == "criterion.list" {
 				rules := listRules(def, p.TaskID, "Criterion")

@@ -32,6 +32,13 @@ func registerEditor(command func(string, string, string, *Operation) *cobra.Comm
 			}
 			p := &op.Edit
 			p.SessionID = op.SessionID
+			if usage == "<name>" {
+				p.Name = &args[0]
+			}
+			if cmd.Flags().Changed("new-name") {
+				value, _ := cmd.Flags().GetString("new-name")
+				p.NewName = &value
+			}
 			if strings.HasSuffix(usage, "<text>") {
 				p.Text = &args[len(args)-1]
 			}
@@ -109,6 +116,12 @@ func registerEditor(command func(string, string, string, *Operation) *cobra.Comm
 	register("requirement-list", "List requirements", "").Flags().String("task-id", "", "Include shared and task requirements")
 	register("requirement-edit", "Replace a requirement", "<id> <text>")
 	register("requirement-delete", "Delete a requirement", "<id>")
+	register("check-delete", "Remove a required check", "<name>").Flags().String("task-id", "", "Select a task instead of the session")
+	editCheck := register("check-edit", "Rename a required check", "<name>")
+	editCheck.Flags().String("task-id", "", "Select a task instead of the session")
+	editCheck.Flags().String("new-name", "", "New check name")
+	register("check-list", "List required checks", "").Flags().String("task-id", "", "Select a task instead of the session")
+	register("check-add", "Require a check", "<name>").Flags().String("task-id", "", "Select a task instead of the session")
 	register("dependency-list", "List direct prerequisites", "<task_id>")
 	register("dependency-add", "Add a prerequisite", "<task_id>").Flags().String("requires", "", "Prerequisite task ID")
 	register("dependency-remove", "Remove a prerequisite", "<task_id>").Flags().String("requires", "", "Prerequisite task ID")

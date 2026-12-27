@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"strings"
 	"uuid"
 )
 
 type PlanList struct {
+	Scope        string        `json:"scope,omitempty"`
+	Checks       *[]string     `json:"checks,omitempty"`
 	Criteria     *[]ScopedRule `json:"criteria,omitempty"`
 	Requirements *[]ScopedRule `json:"requirements,omitempty"`
 	PlanRevision
@@ -39,6 +42,25 @@ func ListPlan(ctx context.Context, endpoint, credential, method string, params P
 }
 
 func (result PlanList) matches(method string) bool {
+	if method == "check.list" {
+		if result.Checks == nil || result.Criteria != nil || result.Requirements != nil || result.Prerequisites != nil {
+			return false
+		}
+		if result.TaskID == 0 && result.Scope != "session" || result.TaskID > 0 && result.Scope != "task" {
+			return false
+		}
+		seen := map[string]bool{}
+		for _, name := range *result.Checks {
+			if !safePlanText(name) || name == "" || name != strings.Join(strings.Fields(name), " ") || seen[name] {
+				return false
+			}
+			seen[name] = true
+		}
+		return true
+	}
+	if result.Scope != "" || result.Checks != nil {
+		return false
+	}
 	if method == "criterion.list" || method == "requirement.list" {
 		rules := result.Requirements
 		if method == "criterion.list" {

@@ -51,6 +51,8 @@ func TestRPCErrorCodes(t *testing.T) {
 		{"CodeDependencyNotFound", rpc.CodeDependencyNotFound, -32035},
 		{"CodeRequirementNotFound", rpc.CodeRequirementNotFound, -32036},
 		{"CodeCriterionNotFound", rpc.CodeCriterionNotFound, -32037},
+		{"CodeDuplicateCheck", rpc.CodeDuplicateCheck, -32038},
+		{"CodeCheckNotFound", rpc.CodeCheckNotFound, -32039},
 		{"CodeCheckpointNotFound", rpc.CodeCheckpointNotFound, -32040},
 		{"CodeStaleCheckpoint", rpc.CodeStaleCheckpoint, -32041},
 		{"CodeSourceConflict", rpc.CodeSourceConflict, -32042},

@@ -8,7 +8,7 @@ Start with the [installation and recovery guide](docs/INSTALL.md) for a complete
 
 The Linux executable starts one local server. Only the server accesses SQLite. The CLI uses authenticated HTTP JSON-RPC. An agent supplies the project ID, issue, branch and working tree. URLs, commands and paths stay inert. The application never inspects the working tree, contacts an issue tracker or runs a reported check.
 
-Use `project-list` and `session-list` to recover an ID. Within a session, import a Markdown plan or add individual tasks. Changes to order, dependencies, requirements or criteria create a revision for approval. Hand off a claim, pause work or record a decision without losing that revision. After task completion, `session-next` points to outstanding verification, review or closure.
+Use `project-list` and `session-list` to recover an ID. Within a session, import a Markdown plan or add individual tasks. Changes to order, dependencies, requirements, criteria or required checks create a revision for approval. Hand off a claim, pause work or record a decision without losing that revision. After task completion, `session-next` points to outstanding verification, review or closure.
 
 Use `checkpoint-set` to record where work stopped. A new worker can use `checkpoint-show` to distinguish the last verified snapshot from unfinished changes. Match required task reports to that snapshot before closing each task. A [checkpoint blocker](docs/WORKFLOW.md#session-checkpoints) holds the entire session until a worker replaces the report. For [a complete example](docs/INSTALL.md#hand-off-work-and-report-results), follow one task from handoff through verification and review of the same source.
 
@@ -33,7 +33,7 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip password-clear --help
 ```
 
-All nine help commands exit with code 0 and print usage to stdout. Root help lists 59 commands. Help and argument validation work offline without a server or a database.
+All nine help commands exit with code 0 and print usage to stdout. Root help lists 63 commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status

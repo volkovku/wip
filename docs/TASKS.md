@@ -112,7 +112,7 @@ Use the existing [plan revisions](WORKFLOW.md#plan-revisions) and [command namin
 
 - [x] [WIP-36 — Edit the plan goal and description](tasks/WIP-36-plan-edit.md)
   - Add `plan-edit` to set the goal and description independently of the original issue.
-- [ ] [WIP-37 — Manage required checks for sessions and tasks](tasks/WIP-37-required-checks.md)
+- [x] [WIP-37 — Manage required checks for sessions and tasks](tasks/WIP-37-required-checks.md)
   - Add `check-add`, `check-edit`, `check-delete` and `check-list`.
 
 ### P1 Examples and validation

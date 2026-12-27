@@ -47,6 +47,15 @@ func EditPlan(db *sql.DB, now func() time.Time) rpc.PlanEditor {
 				if err != nil {
 					return nil, err
 				}
+			case "check.add", "check.edit", "check.delete":
+				sections, err := checkScope(&def, params.TaskID)
+				if err != nil {
+					return nil, err
+				}
+				if err := plan.ChangeCheck(sections, method, *params.Name, params.NewName); err != nil {
+					return nil, err
+				}
+				result.TaskID = params.TaskID
 			case "dependency.remove", "dependency.add":
 				if !hasTask(def, params.TaskID) || !hasTask(def, params.Requires) {
 					return nil, rpc.ErrTaskNotFound
@@ -111,7 +120,7 @@ func EditPlan(db *sql.DB, now func() time.Time) rpc.PlanEditor {
 				if method != "task.delete" {
 					scope.editedTasks = []int64{result.TaskID}
 				}
-			} else if result.RequirementID != 0 {
+			} else if result.RequirementID != 0 || strings.HasPrefix(method, "check.") {
 				for _, task := range def.Tasks {
 					scope.editedTasks = append(scope.editedTasks, task.ID)
 				}
@@ -214,7 +223,7 @@ func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, defin
 	return result, definition.CheckSize(largest, "")
 }
 
-var editEvents = map[string]string{"plan.edit": "plan-edited", "criterion.add": "criterion-added", "criterion.edit": "criterion-edited", "criterion.delete": "criterion-deleted", "requirement.add": "requirement-added", "requirement.edit": "requirement-edited", "requirement.delete": "requirement-deleted", "dependency.remove": "dependency-removed", "dependency.add": "dependency-added", "task.delete": "task-deleted", "task.add": "task-added", "task.edit": "task-edited", "task.move": "task-moved"}
+var editEvents = map[string]string{"plan.edit": "plan-edited", "check.add": "check-added", "check.edit": "check-edited", "check.delete": "check-deleted", "criterion.add": "criterion-added", "criterion.edit": "criterion-edited", "criterion.delete": "criterion-deleted", "requirement.add": "requirement-added", "requirement.edit": "requirement-edited", "requirement.delete": "requirement-deleted", "dependency.remove": "dependency-removed", "dependency.add": "dependency-added", "task.delete": "task-deleted", "task.add": "task-added", "task.edit": "task-edited", "task.move": "task-moved"}
 
 // A supplied body may contain headings or an unfinished fence. Compare the
 // complete export with the intended plan so content cannot silently move.
