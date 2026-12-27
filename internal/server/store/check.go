@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/volkovku/wip/internal/rpc"
@@ -57,22 +58,7 @@ func RecordCheck(db *sql.DB, now func() time.Time) rpc.CheckWriter {
 			scope.check = &report
 			result := &rpc.CheckResult{StartResult: view.StartResult, Revision: report.Revision, TaskID: params.TaskID, CheckSummary: report.CheckSummary}
 			if report.Outcome == "invalidated" {
-				var last string
-				after, err := latestReopen(ctx, tx, params.SessionID, params.TaskID)
-				if err != nil {
-					return nil, err
-				}
-				// After a verified checkpoint, scope invalidations to the reported digest.
-				// A delayed invalidation must leave the current result revocable.
-				err = tx.QueryRowContext(ctx, `SELECT json_extract(report,'$.outcome') FROM check_reports
-WHERE session_id=?1 AND revision=?2 AND task_id IS ?3 AND event_id>?4 AND coalesce(json_extract(report,'$.criterion_id'),0)=?5 AND (?5<>0 OR name_key=?6)
-AND (task_id IS NOT NULL OR ?8 IS NULL OR NOT `+hasVerifiedCheckpoint+`
- OR (json_extract(report,'$.source_digest')=?8 AND (?7 IS NULL OR json_extract(report,'$.source_revision')=?7)))
-ORDER BY event_id DESC LIMIT 1`, params.SessionID, report.Revision, params.TaskID, after, report.CriterionID, plan.CheckName(report.Name), report.SourceRevision, report.SourceDigest).Scan(&last)
-				if err == sql.ErrNoRows || last == "invalidated" {
-					return nil, rpc.ErrNoCheck
-				}
-				return result, err
+				return result, validateInvalidation(ctx, tx, params)
 			}
 			start, err := time.Parse(time.RFC3339Nano, report.StartedAt)
 			if err != nil {
@@ -108,6 +94,48 @@ func saveCheck(ctx context.Context, tx *sql.Tx, result *rpc.CheckResult, report 
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO check_reports(event_id,session_id,revision,task_id,name_key,report)
 VALUES (?,?,?,?,?,?)`, event, result.SessionID, result.Revision, result.TaskID, plan.CheckName(report.Name), string(raw))
+	return err
+}
+
+func validateInvalidation(ctx context.Context, tx *sql.Tx, params rpc.CheckParams) error {
+	id, report := params.SessionID, params.Report
+	name := plan.CheckName(report.Name)
+	var verified bool
+	if params.TaskID == nil {
+		if err := tx.QueryRowContext(ctx, "SELECT "+hasVerifiedCheckpoint, id, report.Revision).Scan(&verified); err != nil {
+			return err
+		}
+	}
+	var lateDigest *string
+	if verified {
+		w, err := readWorkflow(ctx, tx, id, 0)
+		if err != nil {
+			return err
+		}
+		// All forms of a current invalidation refer to the same visible result.
+		if report.SourceDigest == nil || strings.Trim(*report.SourceDigest, " ") == "" || *report.SourceDigest == w.source.Digest {
+			for _, current := range w.reports {
+				if plan.CheckName(current.Name) == name && current.Outcome != "invalidated" {
+					return nil
+				}
+			}
+			return rpc.ErrNoCheck
+		}
+		// A late invalidation can only refer to an attempt on its own digest.
+		lateDigest = report.SourceDigest
+	}
+	after, err := latestReopen(ctx, tx, id, params.TaskID)
+	if err != nil {
+		return err
+	}
+	var last string
+	err = tx.QueryRowContext(ctx, `SELECT json_extract(report,'$.outcome') FROM check_reports
+WHERE session_id=?1 AND revision=?2 AND task_id IS ?3 AND event_id>?4 AND coalesce(json_extract(report,'$.criterion_id'),0)=?5 AND (?5<>0 OR name_key=?6)
+AND (?7 IS NULL OR json_extract(report,'$.source_digest')=?7)
+ORDER BY event_id DESC LIMIT 1`, id, report.Revision, params.TaskID, after, report.CriterionID, name, lateDigest).Scan(&last)
+	if err == sql.ErrNoRows || last == "invalidated" {
+		return rpc.ErrNoCheck
+	}
 	return err
 }
 
