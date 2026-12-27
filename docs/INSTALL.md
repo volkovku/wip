@@ -57,7 +57,7 @@ Inspect the offline preview before approving revision 1. The Markdown heading le
 
 ## Hand off work and report results
 
-The reports below are synthetic. For a real session, run the checks yourself and substitute your observations, times and evidence. A successful command means that the agent's report was stored.
+The reports below are synthetic. For a real session, run the checks yourself and substitute your observations, times and evidence. A successful command means that the agent's report was stored. Keep the snapshots outside the checkout. The paths in these reports are references. Include only environment settings that are safe to share with dashboard readers.
 
 ```sh
 wip plan-approve --revision 1 --session-id "$session_id"
@@ -73,17 +73,23 @@ wip task-check 1 --session-id "$session_id" - <<'REPORT'
 {"reporter":"Ben","revision":1,"criterion_id":1,"name":"Selection","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:00:08Z","evidence":["/missing/resize.log"]}
 REPORT
 wip task-done 1 --actor Ben --session-id "$session_id"
+wip checkpoint-set --session-id "$session_id" - <<'REPORT'
+{"reporter":"Ben","revision":1,"if_event_id":0,"base_commit":"abc123","initial_snapshot":"/missing/start","verified_snapshot":"/missing/selection","verified_digest":"digest-A","check_refs":["Selection"],"environment":{},"next_action":"Run the final build"}
+REPORT
+wip checkpoint-show --session-id "$session_id"
 wip session-verify --session-id "$session_id" \
-  '{"reporter":"Ben","revision":1,"name":"Build","outcome":"passed","started_at":"2026-12-27T09:01:00Z","finished_at":"2026-12-27T09:02:00Z"}'
+  '{"reporter":"Ben","revision":1,"name":"Build","outcome":"passed","started_at":"2026-12-27T09:01:00Z","finished_at":"2026-12-27T09:02:00Z","source_revision":"abc123","source_digest":"digest-A"}'
 wip session-next --session-id "$session_id"
 wip session-review --session-id "$session_id" - <<'REPORT'
-{"reporter":"Cara","revision":1,"decision":"approved","findings":[]}
+{"reporter":"Cara","revision":1,"decision":"approved","findings":[],"source_revision":"abc123","source_digest":"digest-A"}
 REPORT
 wip session-finish --session-id "$session_id"
 wip session-status --session-id "$session_id"
 ```
 
-Expect a review request after the passing build report and a finished session with one completed task after approval and closure. Inspect the same session and its timeline in the dashboard. Each of the four [report commands](WORKFLOW.md#report-input) accepts a single JSON object inline or `-` with the object on stdin. Malformed or incomplete reports leave workflow history unchanged. A rejected call may still appear in the separate command log.
+Expect a review request after the passing build report and a finished session with one completed task after approval and closure. Inspect the same session and its timeline in the dashboard. The [report commands](WORKFLOW.md#report-input) accept a single JSON object inline or `-` with the object on stdin. Malformed or incomplete reports leave workflow history unchanged. A rejected call may still appear in the separate command log.
+
+If work resumes before closure, compare the actual source with the recorded base and digest. Use the event ID from `checkpoint-show --json` as `if_event_id` for a replacement checkpoint. When the source changes, supply fresh final checks and a review for the new snapshot.
 
 ## Recover a session and inspect calls
 
