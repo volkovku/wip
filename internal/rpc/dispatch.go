@@ -48,6 +48,10 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		params = nil
 	}
 	switch method {
+	case "project.list":
+		reply.Result, reply.Error = projectList(ctx, params, sessions)
+	case "session.list":
+		reply.Result, reply.Error = sessionList(ctx, params, sessions)
 	case "server.state", "server.stop":
 		if params == nil || len(params) != 0 {
 			reply.Error = &Error{CodeInvalidParams, "Invalid params"}
@@ -80,6 +84,14 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = sessionNext(ctx, params, sessions)
 	case "session.verify":
 		reply.Result, reply.Error = sessionVerify(ctx, params, sessions.RecordCheck, started, id, invocation.ID)
+	case "session.pause":
+		reply.Result, reply.Error = sessionPause(ctx, params, sessions.PauseSession, started, id, invocation.ID)
+	case "session.resume":
+		reply.Result, reply.Error = sessionResume(ctx, params, sessions.ResumeSession, started, id, invocation.ID)
+	case "session.review":
+		reply.Result, reply.Error = sessionReview(ctx, params, sessions.RecordReview, started, id, invocation.ID)
+	case "session.finish":
+		reply.Result, reply.Error = sessionFinish(ctx, params, sessions.FinishSession, started, id, invocation.ID)
 	case "session.status":
 		reply.status = true
 		reply.Result, reply.Error = sessionStatus(ctx, params, sessions)

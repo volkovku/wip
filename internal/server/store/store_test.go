@@ -371,7 +371,7 @@ func TestAtomicUpgrade(t *testing.T) {
 	exec(t, db, insertStep, session, nil, "review", start, nil, nil, false)
 	closeStore(t, db)
 	db = openStore(t)
-	scalar(t, db, "0,1,2,3,4,5,6,7,8,9,10,11,12,13", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
+	scalar(t, db, "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
 	scalar(t, db, session, "SELECT session_id FROM steps WHERE finished_at IS NULL")
 	scalar(t, db, 0, "SELECT count(*) FROM events")
 }
@@ -382,7 +382,7 @@ func TestInitializedStore(t *testing.T) {
 	scalar(t, db, 0, "SELECT version_id FROM goose_db_version")
 	closeStore(t, db)
 	db = openStore(t)
-	scalar(t, db, "0,1,2,3,4,5,6,7,8,9,10,11,12,13", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
+	scalar(t, db, "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
 }
 
 func TestIncompatibleStore(t *testing.T) {
@@ -502,7 +502,7 @@ func TestPlanUpgrade(t *testing.T) {
 	closeStore(t, db)
 	for range 2 {
 		db = openStore(t)
-		scalar(t, db, 13, "SELECT max(version_id) FROM goose_db_version")
+		scalar(t, db, 14, "SELECT max(version_id) FROM goose_db_version")
 		scalar(t, db, 1, "SELECT count(*) FROM tasks WHERE state='closed' AND task_id=3")
 		scalar(t, db, 2, "SELECT count(*) FROM steps WHERE task_id IN (3,4)")
 		scalar(t, db, 1, "SELECT count(*) FROM tasks")
@@ -523,7 +523,7 @@ func TestDecisionUpgrade(t *testing.T) {
 	closeStore(t, db)
 	for range 2 {
 		db = openStore(t)
-		scalar(t, db, 13, "SELECT max(version_id) FROM goose_db_version")
+		scalar(t, db, 14, "SELECT max(version_id) FROM goose_db_version")
 		scalar(t, db, 1, "SELECT count(*) FROM tasks WHERE state='closed' AND task_id=3")
 		scalar(t, db, 1, "SELECT count(*) FROM plans JOIN events USING(session_id,revision) WHERE kind='plan-imported' AND json_extract(definition,'$.Goal')='Goal'")
 		scalar(t, db, 2, "SELECT count(*) FROM steps WHERE task_id IN (3,4)")
@@ -567,7 +567,7 @@ func TestHandoffUpgrade(t *testing.T) {
 	exec(t, db, `INSERT INTO task_handoffs VALUES (1,?,3,'Ada','["old"]','[]','[]','[]')`, session)
 	closeStore(t, db)
 	db = openStore(t)
-	scalar(t, db, 13, "SELECT max(version_id) FROM goose_db_version")
+	scalar(t, db, 14, "SELECT max(version_id) FROM goose_db_version")
 	scalar(t, db, 1, `SELECT count(*) FROM task_handoffs WHERE reporter='Ada' AND done='["old"]'`)
 	scalar(t, db, 0, "SELECT count(*) FROM events")
 }
@@ -582,7 +582,7 @@ func TestCheckUpgrade(t *testing.T) {
 	closeStore(t, db)
 	for range 2 {
 		db = openStore(t)
-		scalar(t, db, 13, "SELECT max(version_id) FROM goose_db_version")
+		scalar(t, db, 14, "SELECT max(version_id) FROM goose_db_version")
 		scalar(t, db, 1, "SELECT count(*) FROM steps JOIN events USING(session_id,step_id,task_id) WHERE name='legacy' AND outcome='failed' AND kind='step-finished'")
 		closeStore(t, db)
 	}

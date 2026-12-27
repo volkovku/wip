@@ -19,7 +19,8 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	defer tx.Rollback()
 	step := transitionScope{StepIdentity: rpc.StepIdentity{SessionID: session}}
 	var finished sql.NullInt64
-	err = tx.QueryRowContext(ctx, "SELECT project_id,finished_at FROM sessions WHERE session_id=?", session).Scan(&step.ProjectID, &finished)
+	var activity int64
+	err = tx.QueryRowContext(ctx, "SELECT project_id,finished_at,last_activity_at FROM sessions WHERE session_id=?", session).Scan(&step.ProjectID, &finished, &activity)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, rpc.ErrSessionNotFound
 	}
@@ -30,6 +31,9 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 		return nil, rpc.ErrScopeClosed
 	}
 	at := now().UnixMicro()
+	if command == "session-finish" {
+		at = max(activity, at)
+	}
 	payload, err := change(tx, &step, at)
 	if err != nil {
 		return nil, err
@@ -72,6 +76,14 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	if update, ok := payload.(*rpc.TaskUpdate); ok {
 		update.Version = event
 	}
+	if update, ok := payload.(*rpc.SessionUpdate); ok {
+		update.EventID = event
+	}
+	if review, ok := payload.(*rpc.ReviewResult); ok {
+		if err := saveReview(ctx, tx, review, step.review, event); err != nil {
+			return nil, err
+		}
+	}
 	if check, ok := payload.(*rpc.CheckResult); ok {
 		if err := saveCheck(ctx, tx, check, step.check, event); err != nil {
 			return nil, err
@@ -110,6 +122,7 @@ type transitionScope struct {
 	revision  *int64
 	handoffID *int64
 	check     *rpc.CheckReport
+	review    *rpc.ReviewReport
 }
 
 func (s transitionScope) stepID() any {

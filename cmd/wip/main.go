@@ -65,6 +65,18 @@ func execute(op cli.Operation) error {
 		return taskList(ctx, op)
 	case "task-show":
 		return taskShow(ctx, op)
+	case "project-list":
+		return projectList(ctx, op)
+	case "session-list":
+		return sessionList(ctx, op)
+	case "session-pause":
+		return sessionPause(ctx, op)
+	case "session-resume":
+		return sessionResume(ctx, op)
+	case "session-review":
+		return sessionReview(ctx, op)
+	case "session-finish":
+		return sessionFinish(ctx, op)
 	case "session-history":
 		return sessionHistory(ctx, op)
 	case "session-next":

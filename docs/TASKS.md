@@ -13,7 +13,7 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
 - [x] [WIP-04 — Store a session with agent-supplied metadata](tasks/WIP-04-projects-and-sessions.md)
   - `session-start`, `session-status`
 - [ ] [WIP-22 — Track every session command for retrospective analysis](tasks/WIP-22-command-tracking.md)
-- [ ] [WIP-16 — Find projects and sessions](tasks/WIP-16-session-discovery.md)
+- [x] [WIP-16 — Find projects and sessions](tasks/WIP-16-session-discovery.md)
   - `project-list`, `session-list`
 
 ## 2. Give the agent a short answer and the user a full view
@@ -41,7 +41,7 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
 
 - [x] [WIP-10 — Claim, hand off and resume tasks](tasks/WIP-10-task-handoff.md)
   - Extend `task-start` from WIP-07 and add `task-block`, `task-unblock`, `task-handoff`, `session-history`
-- [ ] [WIP-20 — Pause and resume a session](tasks/WIP-20-session-pause.md)
+- [x] [WIP-20 — Pause and resume a session](tasks/WIP-20-session-pause.md)
   - `session-pause`, `session-resume`
 - [x] [WIP-21 — Record comments and decisions](tasks/WIP-21-comments-and-decisions.md)
   - `comment-add`, `decision-add`
@@ -49,7 +49,7 @@ Work in the order shown. Task IDs stay fixed when new work is inserted. Open a t
   - `task-check`, `session-verify`
 - [x] [WIP-12 — Complete a task atomically](tasks/WIP-12-task-completion.md)
   - `task-done`
-- [ ] [WIP-13 — Record final reports and close the session](tasks/WIP-13-session-review.md)
+- [x] [WIP-13 — Record final reports and close the session](tasks/WIP-13-session-review.md)
   - `session-review`, `session-finish`
 
 ## 4. Validate the first release

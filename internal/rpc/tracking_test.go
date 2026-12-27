@@ -189,7 +189,7 @@ func TestSessionCommandTracking(t *testing.T) {
 	now := func() time.Time { return time.UnixMicro(stepEpoch) }
 	_, db := stepServer(t, now)
 	server := rpc.Handler(endpoint, credential, func() {}, rpc.SessionMethods{History: store.History(db), TrackQuery: store.TrackQuery(db, now)})
-	methods := []string{"comment.add", "decision.add", "plan.import", "plan.preview", "plan.export", "plan.approve", "plan.reject", "step.start", "step.finish", "task.check", "task.start", "task.done", "task.block", "task.unblock", "task.handoff", "task.list", "task.show", "session.next", "session.status", "session.verify", "session.history"}
+	methods := []string{"session.pause", "session.resume", "session.finish", "session.review", "comment.add", "decision.add", "plan.import", "plan.preview", "plan.export", "plan.approve", "plan.reject", "step.start", "step.finish", "task.check", "task.start", "task.done", "task.block", "task.unblock", "task.handoff", "task.list", "task.show", "session.next", "session.status", "session.verify", "session.history"}
 	for _, method := range methods {
 		if got := sendStep(server, method, strings.TrimSuffix(querySession, "}")+`,"private":"credential"}`).Body.String(); !hasErrorCode(got, rpc.CodeInvalidParams) {
 			t.Fatal(method, got)

@@ -4,6 +4,7 @@ import "context"
 
 // Session methods with a true value finalize successful writes in their transaction.
 var sessionMethods = map[string]bool{
+	"session.pause": true, "session.resume": true, "session.review": true, "session.finish": true,
 	"comment.add":  true,
 	"decision.add": true,
 	"plan.preview": false, "plan.export": false, "plan.import": true, "plan.reject": true, "plan.approve": true,
