@@ -93,19 +93,24 @@ type checkEntry struct {
 	source, prefix, name string
 }
 
-func checkEntries(body string) ([]checkEntry, bool) {
+func listItems(body string) (ast.Node, []int) {
 	items := &checkItems{BlockParser: parser.NewListItemParser()}
 	p := goldmark.DefaultParser()
 	p.AddOptions(parser.WithBlockParsers(util.Prioritized(items, 399)))
 	doc := p.Parse(text.NewReader([]byte(body)))
+	return doc, items.starts
+}
+
+func checkEntries(body string) ([]checkEntry, bool) {
+	doc, starts := listItems(body)
 	list, ok := doc.FirstChild().(*ast.List)
-	if !ok || len(items.starts) != list.ChildCount() {
+	if !ok || len(starts) != list.ChildCount() {
 		return nil, false
 	}
-	items.starts = append(items.starts, len(body))
+	starts = append(starts, len(body))
 	entries := make([]checkEntry, 0, list.ChildCount())
-	for i, start := range items.starts[:len(items.starts)-1] {
-		line := strings.TrimRight(body[start:items.starts[i+1]], "\n")
+	for i, start := range starts[:len(starts)-1] {
+		line := strings.TrimRight(body[start:starts[i+1]], "\n")
 		marker := strings.IndexByte(line, list.Marker)
 		if marker < 0 {
 			return nil, false

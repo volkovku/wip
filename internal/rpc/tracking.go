@@ -8,7 +8,7 @@ var sessionMethods = map[string]bool{
 	"check.add": true, "check.edit": true, "check.delete": true, "check.list": false,
 	"dependency.add": true, "dependency.remove": true, "dependency.list": false,
 	"requirement.add": true, "requirement.edit": true, "requirement.delete": true, "requirement.list": false,
-	"criterion.add": true, "criterion.edit": true, "criterion.delete": true, "criterion.list": false,
+	"criterion.map": true, "criterion.add": true, "criterion.edit": true, "criterion.delete": true, "criterion.list": false,
 	"example.add": true, "example.edit": true, "example.delete": true, "example.list": false,
 	"checkpoint.set": true, "checkpoint.show": false,
 	"session.pause": true, "session.resume": true, "session.review": true, "session.finish": true,

@@ -76,6 +76,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = requirementDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "requirement.list":
 		reply.Result, reply.Error = requirementList(ctx, params, sessions.ListPlan)
+	case "criterion.map":
+		reply.Result, reply.Error = criterionMap(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "criterion.add":
 		reply.Result, reply.Error = criterionAdd(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "criterion.edit":

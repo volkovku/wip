@@ -32,6 +32,19 @@ func registerEditor(command func(string, string, string, *Operation) *cobra.Comm
 			}
 			p := &op.Edit
 			p.SessionID = op.SessionID
+			if usage == "<item>" {
+				item, err := positiveID(args[0])
+				if err != nil {
+					return fmt.Errorf("item must be a positive decimal integer")
+				}
+				p.Item = item
+				raw, _ := cmd.Flags().GetString("revision")
+				revision, err := positiveID(raw)
+				if err != nil {
+					return fmt.Errorf("--revision must be a positive decimal integer")
+				}
+				p.Revision = revision
+			}
 			if usage == "<name>" {
 				p.Name = &args[0]
 			}
@@ -109,11 +122,16 @@ func registerEditor(command func(string, string, string, *Operation) *cobra.Comm
 	goal := register("plan-edit", "Change the plan goal or description", "")
 	goal.Flags().String("goal", "", "Single-line plan goal")
 	goal.Flags().String("description", "", "Plan description (empty to clear)")
-	for _, cmd := range []*cobra.Command{register("task-add", "Append a task to the plan", ""), register("task-edit", "Change a task summary or details", "<task_id>")} {
+	addTask := register("task-add", "Append a task to the plan", "")
+	addTask.Flags().String("requires", "", "Prerequisite task ID in the current proposal")
+	for _, cmd := range []*cobra.Command{addTask, register("task-edit", "Change a task summary or details", "<task_id>")} {
 		cmd.Flags().String("summary", "", "Task summary")
 		cmd.Flags().String("details", "", "Task details")
 	}
 	register("criterion-add", "Add a task criterion", "<task_id> <text>")
+	mapping := register("criterion-map", "Assign an unresolved item from plan-validate to a task", "<item>")
+	mapping.Flags().String("task-id", "", "Destination task ID")
+	mapping.Flags().String("revision", "", "Revision reported by plan-validate")
 	register("criterion-list", "List task criteria", "<task_id>")
 	register("example-add", "Add a task example", "<task_id> <text>")
 	register("example-list", "List task examples", "<task_id>")

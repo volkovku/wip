@@ -86,7 +86,7 @@ h3 { color: #245c55; }
 <body>
 <header><h1>{{.Goal}}</h1><p>Revision {{.Revision}} · Approval {{.Approval}}{{with .ActiveRevision}} · Active revision {{.}}{{end}}</p>{{with .Reason}}<h2>Requested changes</h2><pre>{{.}}</pre>{{end}}</header>
 {{with .Context}}<pre>{{.}}</pre>{{end}}
-{{with .Unmapped}}<h2>Unmapped criteria</h2><p>Ask for explicit task IDs, then edit the export and reimport before approval.</p><pre>{{.}}</pre>{{end}}
+{{with .Unmapped}}<h2>Unmapped criteria</h2><p>Ask for explicit task IDs. Run plan-validate for numbered items, then use criterion-map with the reported revision before approval.</p><pre>{{.}}</pre>{{end}}
 {{range .Shared}}<h2>{{.Title}}</h2><pre>{{.Body}}</pre>{{end}}
 {{range .Tasks}}<section>
 <h2>Task {{.ID}} {{.Summary}}</h2>

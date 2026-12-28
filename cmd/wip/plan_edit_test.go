@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -443,6 +444,106 @@ func TestEditorMissingFlagValue(t *testing.T) {
 	}
 	c.run("task-edit", "1", "--summary=--literal")
 	if got := c.run("plan-export"); !strings.Contains(got, "## Task 1 --literal") {
+		t.Fatal(got)
+	}
+}
+
+func TestTaskAddRequiresChain(t *testing.T) {
+	c := newEditor(t, "")
+	defer output(t, c.cmd("server-stop"))
+	other := editorCLI{t, c.cmd, strings.TrimSpace(output(t, c.cmd("session-start", "--project-id", "editor", "--issue", "Issue goal", "--branch", "demo", "--working-tree", "/missing")))}
+	first := strings.TrimSpace(c.run("task-add", "--summary", "Prepare"))
+	raw := c.run("task-add", "--summary", "Check", "--requires", first, "--json")
+	var second rpc.EditResult
+	if err := json.Unmarshal([]byte(raw), &second); err != nil || second.TaskID != 2 || second.Requires != 1 || second.Revision != 2 || second.Approval != "pending" {
+		t.Fatal(raw, err)
+	}
+	secondID := strconv.FormatInt(second.TaskID, 10)
+	third := strings.TrimSpace(c.run("task-add", "--summary", "Review", "--details", "Compare results", "--requires", secondID))
+	if first != "1" || third != "3" {
+		t.Fatal(first, third)
+	}
+	if got := c.run("session-history", "--json"); strings.Count(got, "task-added") != 3 || strings.Contains(got, "dependency-added") {
+		t.Fatal(got)
+	}
+	other.run("task-add", "--summary", "Prepare")
+	other.run("task-add", "--summary", "Check")
+	other.run("dependency-add", "2", "--requires", "1")
+	other.run("task-add", "--summary", "Review", "--details", "Compare results")
+	other.run("dependency-add", "3", "--requires", "2")
+	for _, args := range [][]string{{"plan-validate"}, {"plan-preview"}, {"plan-export"}, {"dependency-list", "2"}, {"dependency-list", "3"}} {
+		got := c.run(args...)
+		want := other.run(args...)
+		if strings.Replace(got, "Revision 3", "Revision 5", 1) != want && strings.Replace(got, "revision 3", "revision 5", 1) != want {
+			t.Fatal(args, got, want)
+		}
+	}
+	c.run("plan-approve", "--revision", "3")
+	c.run("task-block", first, "--reason", "Wait for input")
+	c.expectNext("blocked")
+	for _, id := range []string{secondID, third} {
+		c.reject("blocked", "task-start", id)
+		c.reject("blocked", "task-done", id)
+	}
+	c.run("task-move", third, "--position", "1")
+	c.run("plan-approve", "--revision", "4")
+	output(t, c.cmd("server-stop"))
+	output(t, c.cmd("server-start"))
+	c.expectNext("blocked")
+	c.run("task-unblock", first)
+	for i, id := range []string{first, secondID, third} {
+		c.expectNext("start", `"task_id":`+id)
+		if i < 2 {
+			c.reject("blocked", "task-start", third)
+			c.reject("blocked", "task-done", third)
+		}
+		c.run("task-start", id)
+		c.run("task-done", id)
+	}
+	c.expectNext("review")
+}
+
+func TestTaskAddRequiresRollback(t *testing.T) {
+	c := newEditor(t, "")
+	defer output(t, c.cmd("server-stop"))
+	before := c.run("session-history", "--json")
+	for _, id := range []string{"1", "99"} {
+		c.reject("task", "task-add", "--summary", "Invalid", "--requires", id)
+	}
+	c.reject("No plan", "plan-validate")
+	if got := c.run("session-history", "--json"); got != before {
+		t.Fatal(got)
+	}
+	c.run("task-add", "--summary", "Keep")
+	c.run("task-add", "--summary", "Remove")
+	c.run("task-delete", "2")
+	c.run("plan-approve", "--revision", "3")
+	before = c.run("session-history", "--json")
+	for _, id := range []string{"2", "3", "99"} {
+		c.reject("task", "task-add", "--summary", "Invalid", "--requires", id)
+	}
+	for _, id := range []string{"", "0", "-1", "x", "9223372036854775808"} {
+		cmd := c.cmd("task-add", "--session-id", c.id, "--summary", "Invalid", "--requires="+id)
+		if out, err := cmd.Output(); err == nil || cmd.ProcessState.ExitCode() != 2 || len(out) != 0 {
+			t.Fatal(id, err)
+		}
+	}
+	if got := c.run("session-history", "--json"); got != before {
+		t.Fatal(got)
+	}
+	if got := c.run("task-add", "--summary", "Draft"); got != "3\n" {
+		t.Fatal(got)
+	}
+	if got := c.run("task-add", "--summary", "Dependent", "--requires", "3", "--json"); !strings.Contains(got, `"requires":3`) || !strings.Contains(got, `"active_revision":3,"revision":5,"approval":"pending","task_id":4`) {
+		t.Fatal(got)
+	}
+	if got := c.run("task-list"); got != "#1 open Keep\n" {
+		t.Fatal(got)
+	}
+	c.run("plan-discard", "--revision", "5")
+	c.expectNext("start", `"task_id":1`)
+	c.reject("task not found", "task-add", "--summary", "Discarded", "--requires", "3")
+	if got := c.run("plan-validate", "--json"); !strings.Contains(got, `"revision":3,"approval":"approved"`) || strings.Contains(got, "requires") {
 		t.Fatal(got)
 	}
 }

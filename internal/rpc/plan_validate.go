@@ -23,7 +23,13 @@ type PlanValidation struct {
 	Tasks          []ValidationTask `json:"tasks"`
 	SessionChecks  []string         `json:"session_checks"`
 	Unmapped       string           `json:"unmapped,omitempty"`
+	UnmappedItems  []UnmappedItem   `json:"unmapped_items,omitempty"`
 	Diagnostic     string           `json:"diagnostic,omitempty"`
+}
+
+type UnmappedItem struct {
+	Item int    `json:"item"`
+	Text string `json:"text"`
 }
 
 type ValidationTask struct {
@@ -103,8 +109,18 @@ func (r PlanValidation) valid(session string, stored bool) bool {
 			}
 		}
 	}
-	return r.Status == "ready" && r.Unmapped == "" && r.Diagnostic == "" ||
-		r.Status == "unresolved" && r.Unmapped != "" && r.Diagnostic != ""
+	if r.Status == "ready" {
+		return r.Unmapped == "" && r.Diagnostic == "" && r.UnmappedItems == nil
+	}
+	if r.Status != "unresolved" || r.Unmapped == "" || r.Diagnostic == "" {
+		return false
+	}
+	for i, entry := range r.UnmappedItems {
+		if entry.Item != i+1 || strings.TrimSpace(entry.Text) == "" {
+			return false
+		}
+	}
+	return stored && len(r.UnmappedItems) > 0 || !stored && r.UnmappedItems == nil
 }
 
 func planValidate(ctx context.Context, fields map[string]json.RawMessage, validate PlanValidator) (json.RawMessage, *Error) {

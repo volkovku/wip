@@ -80,6 +80,14 @@ func validationResult(def plan.Definition, revision rpc.PlanRevision) (rpc.PlanV
 		result.Status = "unresolved"
 		result.Unmapped = def.Unmapped
 		result.Diagnostic = "Ask for explicit task IDs, then edit the export and reimport before approval."
+		if revision.Revision != 0 {
+			items, err := def.UnmappedItems()
+			if err != nil {
+				return rpc.PlanValidation{}, err
+			}
+			result.UnmappedItems = items
+			result.Diagnostic = "Ask for explicit task IDs. Run criterion-map <item> --task-id <id> --revision <n> --session-id <id>, then validate the new revision."
+		}
 	}
 	for _, task := range def.Tasks {
 		detail := rpc.TaskDetail{Criteria: []rpc.Rule{}}

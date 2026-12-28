@@ -55,6 +55,19 @@ func EditPlan(db *sql.DB, now func() time.Time) rpc.PlanEditor {
 				if err != nil {
 					return nil, err
 				}
+			case "criterion.map":
+				if params.Revision != view.Revision {
+					return nil, rpc.ErrStaleRevision
+				}
+				text, err := def.TakeUnmappedItem(params.Item)
+				if err != nil {
+					return nil, err
+				}
+				params.Text = &text
+				result, err = changeRule(ctx, tx, "criterion.add", params, &def)
+				if err != nil {
+					return nil, err
+				}
 			case "criterion.add", "criterion.edit", "criterion.delete", "requirement.add", "requirement.edit", "requirement.delete":
 				result, err = changeRule(ctx, tx, method, params, &def)
 				if err != nil {
@@ -119,6 +132,16 @@ func EditPlan(db *sql.DB, now func() time.Time) rpc.PlanEditor {
 					return nil, rpc.ErrInvalidPlan
 				}
 				result.TaskID = last + 1
+				if params.Requires != 0 {
+					if params.Requires == result.TaskID {
+						return nil, rpc.ErrInvalidDependency
+					}
+					if !hasTask(def, params.Requires) {
+						return nil, rpc.ErrTaskNotFound
+					}
+					result.Requires = params.Requires
+					params.TaskID = result.TaskID
+				}
 				task := plan.Task{ID: result.TaskID, Summary: strings.TrimSpace(*params.Summary)}
 				if params.Details != nil {
 					task.Details = normalizeBody(*params.Details)
@@ -250,7 +273,7 @@ func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, defin
 	return result, definition.CheckSize(largest, "")
 }
 
-var editEvents = map[string]string{"plan.edit": "plan-edited", "check.add": "check-added", "check.edit": "check-edited", "check.delete": "check-deleted", "example.add": "example-added", "example.edit": "example-edited", "example.delete": "example-deleted", "criterion.add": "criterion-added", "criterion.edit": "criterion-edited", "criterion.delete": "criterion-deleted", "requirement.add": "requirement-added", "requirement.edit": "requirement-edited", "requirement.delete": "requirement-deleted", "dependency.remove": "dependency-removed", "dependency.add": "dependency-added", "task.delete": "task-deleted", "task.add": "task-added", "task.edit": "task-edited", "task.move": "task-moved"}
+var editEvents = map[string]string{"plan.edit": "plan-edited", "check.add": "check-added", "check.edit": "check-edited", "check.delete": "check-deleted", "example.add": "example-added", "example.edit": "example-edited", "example.delete": "example-deleted", "criterion.map": "criterion-mapped", "criterion.add": "criterion-added", "criterion.edit": "criterion-edited", "criterion.delete": "criterion-deleted", "requirement.add": "requirement-added", "requirement.edit": "requirement-edited", "requirement.delete": "requirement-deleted", "dependency.remove": "dependency-removed", "dependency.add": "dependency-added", "task.delete": "task-deleted", "task.add": "task-added", "task.edit": "task-edited", "task.move": "task-moved"}
 
 // A supplied body may contain headings or an unfinished fence. Compare the
 // complete export with the intended plan so content cannot silently move.
