@@ -206,6 +206,7 @@ func Serve() error {
 		PauseSession:     store.PauseSession(db, time.Now),
 		ResumeSession:    store.ResumeSession(db, time.Now),
 		Start:            store.StartSession(db),
+		Export:           store.ExportSession(db),
 		Status:           store.SessionStatus(db),
 		Next:             store.SessionNext(db),
 		TaskShow:         store.TaskShow(db),

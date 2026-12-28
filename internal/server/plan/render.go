@@ -19,7 +19,7 @@ func headingText(value string) string {
 	return value
 }
 
-func (def Definition) Render(revision rpc.PlanRevision, reason string) (string, string, error) {
+func (def Definition) Markdown(revision rpc.PlanRevision) string {
 	var md strings.Builder
 	if len(def.Tasks) == 0 {
 		md.WriteString(emptyExport)
@@ -60,13 +60,17 @@ func (def Definition) Render(revision rpc.PlanRevision, reason string) (string, 
 			body(section.Markdown())
 		}
 	}
+	return md.String()
+}
+
+func (def Definition) Render(revision rpc.PlanRevision, reason string) (string, string, error) {
 	var html strings.Builder
 	err := preview.Execute(&html, struct {
 		Definition
 		rpc.PlanRevision
 		Reason string
 	}{def, revision, reason})
-	return md.String(), html.String(), err
+	return def.Markdown(revision), html.String(), err
 }
 
 var preview = template.Must(template.New("plan").Parse(`<!doctype html>

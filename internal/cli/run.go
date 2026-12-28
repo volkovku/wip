@@ -638,6 +638,10 @@ when criteria need task IDs. Invalid plans and runtime failures exit 1.`
 	finishCmd := command("session-finish", "session.finish", "Finish an approved session", finishSession)
 	finishCmd.Flags().StringVar(&finishSession.SessionID, "session-id", "", "Session UUID")
 	finishCmd.PreRunE = func(cmd *cobra.Command, args []string) error { return validateSessionID(finishSession.SessionID) }
+	export := &Operation{}
+	exportCmd := command("session-export", "session.export", "Export session progress, plan and review evidence", export)
+	exportCmd.Flags().StringVar(&export.SessionID, "session-id", "", "Session UUID")
+	exportCmd.PreRunE = func(cmd *cobra.Command, args []string) error { return validateSessionID(export.SessionID) }
 	status := &Operation{}
 	show := command("session-status", "session.status", "Show session status", status)
 	show.Flags().StringVar(&status.SessionID, "session-id", "", "Session UUID")

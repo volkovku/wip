@@ -37,6 +37,8 @@ type workflow struct {
 	checkpointBlocker string
 	reviewCurrent     bool
 	applicable        []rpc.CheckSummary
+	applicableEvents  []int64
+	reviewEvent       int64
 	finalFindings     findingState
 	review            *rpc.ReviewReport
 	reports           []rpc.CheckSummary
@@ -152,12 +154,14 @@ WHERE item.type='object' AND (?=0 OR json_extract(item.value,'$.ID')=? OR ?) ORD
 			w.reports = append(w.reports, summary)
 			if w.source == nil || eventID > w.sourceBoundary && source == *w.source {
 				w.applicable = append(w.applicable, summary)
+				w.applicableEvents = append(w.applicableEvents, eventID)
 			}
 		})
 		if err != nil {
 			return w, err
 		}
 		w.review, event, err = latestReview(ctx, tx, id, view.Revision)
+		w.reviewEvent = event
 		w.reviewCurrent = w.review != nil && !excluded[event] && event > w.sourceBoundary && matchesSource(w.review, w.source)
 	}
 	if selected != 0 && len(w.tasks) > 0 {

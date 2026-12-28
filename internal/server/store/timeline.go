@@ -75,6 +75,10 @@ func (s *Session) readHistory(ctx context.Context, tx *sql.Tx, taskIndex map[int
 	return err
 }
 func readEvents(ctx context.Context, tx *sql.Tx, id string, filter *int64) ([]Event, error) {
+	return readTimeline(ctx, tx, id, filter, false)
+}
+
+func readTimeline(ctx context.Context, tx *sql.Tx, id string, filter *int64, export bool) ([]Event, error) {
 	events, err := tx.QueryContext(ctx, `SELECT e.event_id, e.invocation_id, e.task_id, e.step_id, e.revision, coalesce(e.actor_id,''), coalesce(e.reason,''), e.kind, e.recorded_at,
  CASE WHEN e.kind='step-finished' THEN s.outcome ELSE '' END, coalesce(e.kind='step-finished' AND s.finish_observed,0),
  CASE WHEN h.handoff_id IS NOT NULL THEN json_object('reporter',h.reporter,'done',json(h.done),'remaining',json(h.remaining),'decisions',json(h.decisions),'uncertainties',json(h.uncertainties)) END, c.report, r.report, cp.report, coalesce(e.text,''), a.report
@@ -84,12 +88,13 @@ func readEvents(ctx context.Context, tx *sql.Tx, id string, filter *int64) ([]Ev
  LEFT JOIN checkpoints cp ON cp.event_id=e.event_id AND cp.session_id=e.session_id
  LEFT JOIN session_reviews r ON r.event_id=e.event_id AND r.session_id=e.session_id
  LEFT JOIN review_activity a ON a.event_id=e.event_id
- WHERE e.session_id=? AND (? IS NULL OR e.task_id=?) ORDER BY e.event_id`, id, filter, filter)
+ WHERE e.session_id=? AND (? IS NULL OR e.task_id=?) AND (NOT ? OR e.kind IN ('decision-added','task-check','session-verify','task-review','session-review','correction-add','correction-check') OR e.kind='checkpoint-set' AND e.event_id=(SELECT max(event_id) FROM checkpoints WHERE session_id=e.session_id)) ORDER BY e.event_id`, id, filter, filter, export)
 	if err != nil {
 		return nil, err
 	}
 	defer events.Close()
 	timeline := []Event{}
+	var size rpc.ExportBudget
 	for events.Next() {
 		var event Event
 		var at int64
@@ -97,6 +102,7 @@ func readEvents(ctx context.Context, tx *sql.Tx, id string, filter *int64) ([]Ev
 		if err := events.Scan(&event.ID, &event.InvocationID, &event.TaskID, &event.StepID, &event.Revision, &event.Actor, &event.Reason, &event.Kind, &at, &event.Outcome, &event.Observed, &raw, &check, &review, &checkpoint, &event.Text, &activity); err != nil {
 			return nil, err
 		}
+
 		if raw != nil {
 			event.Report, err = rpc.ParseHandoff(raw)
 			if err != nil {
@@ -143,6 +149,11 @@ func readEvents(ctx context.Context, tx *sql.Tx, id string, filter *int64) ([]Ev
 				return nil, err
 			}
 			event.CheckReport = &report
+		}
+		if export {
+			if err := size.Add(exportEntry(event)); err != nil {
+				return nil, err
+			}
 		}
 		event.Time = time.UnixMicro(at).UTC().Format(time.RFC3339Nano)
 		timeline = append(timeline, event)

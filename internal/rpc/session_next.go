@@ -38,17 +38,24 @@ func GetSessionNext(ctx context.Context, endpoint, credential, selector string) 
 		return SessionNext{}, err
 	}
 	var result SessionNext
-	fields := object(raw)
-	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !validDraft(fields, result.Draft, result.Revision, result.Approval) || !validCorrections(fields, result.Corrections, result.Revision) || len(fields) != 12 || !requiredValues(fields, "completed", "total") || fields["revision"] == nil || fields["approval"] == nil || fields["task_id"] == nil || fields["summary"] == nil {
-		return SessionNext{}, ErrProtocol
-	}
-	if !result.valid(id.String()) || result.Goal == "" || result.Completed < 0 || result.Total < result.Completed || !ValidActor(result.Actor) || result.Reason == "" {
-		return SessionNext{}, ErrProtocol
-	}
-	if !validDecision(result.Revision, result.Approval, result.Action, result.Total, result.Completed) || !result.validTask() || result.Action == "draft-decision" && result.Draft == nil {
+	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || result.Goal == "" || !result.validNext(raw, id.String()) {
 		return SessionNext{}, ErrProtocol
 	}
 	return result, nil
+}
+
+func (result SessionNext) validNext(raw json.RawMessage, id string) bool {
+	fields := object(raw)
+	if !validDraft(fields, result.Draft, result.Revision, result.Approval) || !validCorrections(fields, result.Corrections, result.Revision) || len(fields) != 12 || !requiredValues(fields, "completed", "total") || fields["revision"] == nil || fields["approval"] == nil || fields["task_id"] == nil || fields["summary"] == nil {
+		return false
+	}
+	if !result.valid(id) || result.Completed < 0 || result.Total < result.Completed || !ValidActor(result.Actor) || result.Reason == "" {
+		return false
+	}
+	if !validDecision(result.Revision, result.Approval, result.Action, result.Total, result.Completed) || !result.validTask() || result.Action == "draft-decision" && result.Draft == nil {
+		return false
+	}
+	return true
 }
 func (result SessionNext) validTask() bool {
 	if result.Action == "start" || result.Action == "resume" || result.Action == "continue" || result.Action == "task-review" {

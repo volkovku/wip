@@ -57,6 +57,7 @@ type SessionMethods struct {
 	StartStep       StepStarter
 	Now             func() time.Time
 	Start           SessionStarter
+	Export          SessionExporter
 	Status          func(context.Context, string) (SessionStatus, error)
 }
 

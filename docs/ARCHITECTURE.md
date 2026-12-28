@@ -65,6 +65,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `session-list` | `session.list` | None. Optional `project_id` filter |
 | `session-start` | `session.start` | `project_id`, `issue`, `branch`, `working_tree` |
 | `session-status` | `session.status` | `session_id` |
+| `session-export` | `session.export` | `session_id` |
 | `session-next` | `session.next` | `session_id` |
 | `session-verify` | `session.verify` | `session_id`, `report` |
 | `checkpoint-set` | `checkpoint.set` | `session_id`, `report` |
@@ -234,6 +235,8 @@ The four [agent queries](WORKFLOW.md#agent-workflow) use one SQLite snapshot eac
 Schema 9 stores handoffs ordered by persistent ID. Schema 10 adds session pauses, task blocks and revision-scoped dependencies. Schema 11 links each new handoff event to its report. Earlier reports retain their original ordering without synthetic events. Details read only the applicable sections and the newest handoff for that task. Missing plans return -32007 for list and show. Missing and retired tasks return -32002.
 
 Status reasons, task summary excerpts in recommendations and rejection or pause excerpts use up to 1024 UTF-8 bytes before an ellipsis. Full task summaries remain available in JSON. When all remaining tasks are blocked, the reason lists up to three tasks with up to four unmet prerequisite IDs per task and a count of additional entries. Each manual reason in that list uses up to 160 UTF-8 bytes before an ellipsis. Task details include the full task-specific reasons and prerequisites within the response limit.
+
+The [session export](WORKFLOW.md#session-export) uses one read transaction for the active plan, workflow, next action, latest checkpoint, handoffs and selected history. It preserves the event IDs that link findings and corrections. It uses the task and session check selection rules to mark current results. The server tracks the query separately from the report. The regular 8 MiB limit includes the encoded result, echoed ID and envelope. The CLI renders Markdown locally after receiving the complete result.
 
 ## Task claims and step transitions
 
