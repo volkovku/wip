@@ -13,15 +13,35 @@ import (
 type criterionBlock struct {
 	parts   []heading
 	wrapped bool
+	items   []criterionEntry
 }
 
 type criterionEntry struct {
 	group, start, end int
-	prefix, value     string
+	headings          []string
+	value             string
+}
+
+func (entry criterionEntry) size() int {
+	size := len(entry.value)
+	for _, heading := range entry.headings {
+		size += len(heading) + 1
+	}
+	return size
 }
 
 func (entry criterionEntry) text() string {
-	return entry.prefix + entry.value
+	if len(entry.headings) == 0 {
+		return entry.value
+	}
+	var text strings.Builder
+	text.Grow(entry.size())
+	for _, heading := range entry.headings {
+		text.WriteString(heading)
+		text.WriteByte('\n')
+	}
+	text.WriteString(entry.value)
+	return text.String()
 }
 
 func (def Definition) UnmappedItems() ([]rpc.UnmappedItem, error) {
@@ -31,20 +51,33 @@ func (def Definition) UnmappedItems() ([]rpc.UnmappedItem, error) {
 	remaining := 8 << 20
 	for _, block := range criterionBlocks(def.Unmapped) {
 		for _, entry := range block.entries() {
-			remaining -= len(entry.prefix) + len(entry.value)
+			remaining -= entry.size()
 			if remaining < 0 {
 				return nil, rpc.ErrPlanTooLarge
 			}
 			items = append(items, rpc.UnmappedItem{Item: len(items) + 1, Text: entry.text()})
 		}
 	}
+	if len(items) == 0 && def.Unmapped != "" {
+		items = append(items, rpc.UnmappedItem{Item: 1, Text: def.Unmapped})
+	}
 	return items, nil
 }
 
 func (def *Definition) TakeUnmappedItem(number int64) (string, error) {
 	blocks := criterionBlocks(def.Unmapped)
+	var total int
+	for i := range blocks {
+		blocks[i].items = blocks[i].entries()
+		total += len(blocks[i].items)
+	}
+	if total == 0 && number == 1 && def.Unmapped != "" {
+		body := def.Unmapped
+		def.Unmapped = ""
+		return fencedText(body), nil
+	}
 	for i, block := range blocks {
-		entries := block.entries()
+		entries := block.items
 		if number > int64(len(entries)) {
 			number -= int64(len(entries))
 			continue
@@ -61,16 +94,23 @@ func (def *Definition) TakeUnmappedItem(number int64) (string, error) {
 			if selected.group != 0 {
 				literal = part.raw + "\n" + literal
 			}
-			if def.Context != "" {
-				def.Context += "\n\n"
-			}
-			def.Context += fencedText(literal)
+			def.keepLiteral(literal)
 			part.body = ""
 		}
 		var remaining []string
 		for j, current := range blocks {
-			if j != i || len(entries) > 1 {
-				remaining = append(remaining, current.source())
+			source := current.source()
+			if source == "" {
+				continue
+			}
+			if j == i && len(entries) == 1 || len(current.items) == 0 {
+				if current.wrapped {
+					def.appendContext(source)
+				} else {
+					def.keepLiteral(source)
+				}
+			} else {
+				remaining = append(remaining, source)
 			}
 		}
 		def.Unmapped = strings.Join(remaining, "\n")
@@ -86,32 +126,87 @@ func (def *Definition) TakeUnmappedItem(number int64) (string, error) {
 	return "", rpc.ErrUnmappedItemNotFound
 }
 
+func (def *Definition) keepLiteral(value string) {
+	def.appendContext(fencedText(value))
+}
+
+func (def *Definition) appendContext(value string) {
+	if def.Context != "" {
+		def.Context += "\n\n"
+	}
+	def.Context += value
+}
+
+func examplesOnly(doc ast.Node) bool {
+	if doc.FirstChild() == nil {
+		return false
+	}
+	for node := doc.FirstChild(); node != nil; node = node.NextSibling() {
+		if node.Kind() != ast.KindFencedCodeBlock {
+			return false
+		}
+	}
+	return true
+}
+
+func standaloneExamples(source string) bool {
+	parts := headings("# Goal\n" + source)
+	found := false
+	for _, part := range parts {
+		if strings.TrimSpace(part.body) == "" {
+			continue
+		}
+		doc, _ := listItems(part.body)
+		if !examplesOnly(doc) {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
 func criterionBlocks(source string) []criterionBlock {
 	var blocks []criterionBlock
-	for source != "" {
-		body, tail, wrapped := nextUnmappedBlock(source)
-		source = tail
+	add := func(body string, wrapped bool) {
+		if body == "" {
+			return
+		}
 		parts := headings("# Goal\n" + body)
 		if len(parts) == 0 {
 			parts = []heading{{body: body}}
 		}
 		blocks = append(blocks, criterionBlock{parts: parts, wrapped: wrapped})
 	}
-	return blocks
-}
-
-func nextUnmappedBlock(source string) (string, string, bool) {
-	line, rest, _ := strings.Cut(source, "\n")
-	fence := strings.TrimSuffix(line, "text")
-	if len(fence) >= 4 && strings.Trim(fence, "`") == "" && line == fence+"text" {
-		if body, tail, ok := strings.Cut(rest, "\n"+fence); ok {
-			return body, strings.TrimPrefix(tail, "\n"), true
+	// Only a top-level text fence matching the legacy encoder is a wrapper.
+	// Other fences, including examples inside a list, remain literal Markdown.
+	if strings.Contains(source, "````text\n") {
+		doc, _ := listItems(source)
+		offset := 0
+		for node := doc.FirstChild(); node != nil; node = node.NextSibling() {
+			code, ok := node.(*ast.FencedCodeBlock)
+			if !ok || code.Info == nil || code.Lines().Len() == 0 {
+				continue
+			}
+			info := code.Info.Segment
+			if source[info.Start:info.Stop] != "text" {
+				continue
+			}
+			start := strings.LastIndexByte(source[:info.Start], '\n') + 1
+			begin := code.Lines().At(0).Start
+			end := code.Lines().At(code.Lines().Len() - 1).Stop
+			close, _, _ := strings.Cut(source[end:], "\n")
+			body := strings.TrimSuffix(source[begin:end], "\n")
+			if source[start:end+len(close)] != fencedText(body) {
+				continue
+			}
+			add(strings.Trim(source[offset:start], "\n"), false)
+			add(body, true)
+			offset = end + len(close)
 		}
+		source = strings.Trim(source[offset:], "\n")
 	}
-	if body, tail, ok := strings.Cut(source, "\n````"); ok {
-		return body, "````" + tail, false
-	}
-	return source, "", false
+	add(source, false)
+	return blocks
 }
 
 func (block criterionBlock) entries() []criterionEntry {
@@ -124,14 +219,16 @@ func (block criterionBlock) entries() []criterionEntry {
 			}
 			groups = append(groups, part)
 		}
-		var prefix strings.Builder
-		for _, group := range groups {
-			prefix.WriteString(group.title + "\n")
+		// Keep only references to the original heading text. Repeated parent
+		// headings are expanded after the budget check or for one assignment.
+		titles := make([]string, len(groups))
+		for j, group := range groups {
+			titles[j] = group.title
 		}
 		doc, starts := listItems(part.body)
 		if len(starts) == 0 {
-			if strings.TrimSpace(part.body) != "" {
-				result = append(result, criterionEntry{i, 0, len(part.body), prefix.String(), part.body})
+			if strings.TrimSpace(part.body) != "" && !examplesOnly(doc) {
+				result = append(result, criterionEntry{i, 0, len(part.body), titles, part.body})
 			}
 			continue
 		}
@@ -150,9 +247,11 @@ func (block criterionBlock) entries() []criterionEntry {
 				if marker < 0 {
 					continue
 				}
-				if value := criterionText(checkEntry{source: body, prefix: body[:marker+1]}); value != "" {
-					result = append(result, criterionEntry{i, start, end, prefix.String(), value})
+				value := criterionText(checkEntry{source: body, prefix: body[:marker+1]})
+				if strings.TrimSpace(value) == "" {
+					value = strings.TrimSpace(body)
 				}
+				result = append(result, criterionEntry{i, start, end, titles, value})
 			}
 		}
 	}
@@ -161,7 +260,16 @@ func (block criterionBlock) entries() []criterionEntry {
 
 func (block criterionBlock) remove(selected criterionEntry) {
 	part := &block.parts[selected.group]
-	part.body = strings.Trim(part.body[:selected.start]+part.body[selected.end:], "\n")
+	before, after := part.body[:selected.start], part.body[selected.end:]
+	// Only item 1 can interrupt a paragraph. If the first item followed
+	// prose, leave a paragraph break before the next ordered marker.
+	if before != "" && after != "" && !strings.HasSuffix(before, "\n\n") &&
+		!slices.ContainsFunc(block.items, func(entry criterionEntry) bool {
+			return entry.group == selected.group && entry.start < selected.start
+		}) {
+		before += "\n"
+	}
+	part.body = strings.Trim(before+after, "\n")
 }
 
 func (block criterionBlock) source() string {

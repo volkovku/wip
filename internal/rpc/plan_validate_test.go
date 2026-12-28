@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -168,5 +169,39 @@ func TestPlanValidationLargeCriterionHeading(t *testing.T) {
 	}
 	if got := sendStep(handler, "plan.validate", querySession).Body.String(); !hasErrorCode(got, rpc.CodePlanTooLarge) {
 		t.Fatalf("unexpected validation response, %d bytes", len(got))
+	}
+}
+
+func TestPlanValidationGroupedHeadingBudget(t *testing.T) {
+	_, db := stepServer(t, time.Now)
+	handler := rpc.Handler(endpoint, credential, func() {}, rpc.SessionMethods{
+		ValidatePlan: store.ValidatePlan(db), ImportPlan: store.ImportPlan(db, time.Now), EditPlan: store.EditPlan(db, time.Now),
+	})
+	// This fixture would expand to 48 MiB if every sibling copied the parent.
+	source := "# Goal\n## Acceptance criteria\n### " + strings.Repeat("x", 128<<10) + "\n" +
+		strings.Repeat("#### Group\n- Repeat\n", 384) + "## Implementation\n- [ ] Prepare"
+	params, err := json.Marshal(rpc.PlanImportParams{SessionID: stepSession, Markdown: source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := sendStep(handler, "plan.import", string(params)).Body.String(); !strings.Contains(raw, `"revision":1`) {
+		t.Fatal(raw)
+	}
+	check := func(method, params string) string {
+		t.Helper()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		raw := sendStep(handler, method, params).Body.String()
+		runtime.ReadMemStats(&after)
+		if delta := after.TotalAlloc - before.TotalAlloc; delta > 40<<20 {
+			t.Fatalf("%s allocated %d bytes for a single request", method, delta)
+		}
+		return raw
+	}
+	if got := check("plan.validate", querySession); !hasErrorCode(got, rpc.CodePlanTooLarge) || strings.Contains(got, "unmapped_items") {
+		t.Fatal(got)
+	}
+	if got := check("criterion.map", `{"session_id":"`+stepSession+`","revision":1,"item":384,"task_id":1}`); !strings.Contains(got, `"criterion_id":1`) || !strings.Contains(got, `"revision":2`) {
+		t.Fatal(got)
 	}
 }

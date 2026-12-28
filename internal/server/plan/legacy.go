@@ -126,6 +126,13 @@ func legacy(parts []heading) (Definition, error) {
 			}
 			entries, ok := checkEntries(part.body)
 			if !ok || !validBody(part.body, true) {
+				if standaloneExamples(part.body) {
+					if context.Len() > 0 {
+						context.WriteString("\n\n")
+					}
+					context.WriteString(part.raw + "\n" + part.body)
+					continue
+				}
 				unmapped = append(unmapped, fencedText(part.body))
 				continue
 			}
