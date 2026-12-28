@@ -14,8 +14,17 @@
   </header>
   <h1>Projects</h1>
   <main>
+    {{if .}}
+    <fieldset id="projects" hidden>
+      <legend>Projects</legend>
+      {{range .}}
+      <label><input type="checkbox" id="project-{{key .ID}}" value="{{key .ID}}"> {{.ID}} ({{len .Sessions}})</label>
+      {{end}}
+      <button type="button" id="clear-projects">Clear selection</button>
+    </fieldset>
+    {{end}}
     {{range .}}
-    <section>
+    <section data-project="{{key .ID}}">
       <h2>{{.ID}} ({{len .Sessions}})</h2>
       <ul>
         {{range .Sessions}}
@@ -24,7 +33,10 @@
           <span class="state">{{.State}}</span>
           <span>{{.Branch}}</span>
           <time datetime="{{.Activity}}" title="{{.Activity}}">{{.Activity}}</time>
-          <code><a href="/dashboard/session/{{.ID}}">{{.ID}}</a></code>
+          <div class="session-actions">
+            <code><a href="/dashboard/session/{{.ID}}">{{.ID}}</a></code>
+            <a class="danger" href="/dashboard/session/{{.ID}}/delete">Delete session</a>
+          </div>
         </li>
         {{end}}
       </ul>
