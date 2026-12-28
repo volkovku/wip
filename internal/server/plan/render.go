@@ -139,13 +139,15 @@ h3 { color: #245c55; }
 {{if .Dashboard}}<nav aria-label="Plan language">
 <style>
 nav { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+nav .breadcrumbs { width: 100%; }
 nav button { font: inherit; padding: .25rem .9rem; color: #245c55; background: white; border: 1px solid #29746b; border-radius: .4rem; cursor: pointer; }
 nav button[aria-pressed="true"] { background: #245c55; color: white; }
-nav button:focus-visible { outline: 3px solid #29746b; outline-offset: 3px; }
+nav a:focus-visible, nav button:focus-visible { outline: 3px solid #29746b; outline-offset: 3px; }
 nav button:disabled { opacity: .7; cursor: wait; }
 nav p { width: 100%; margin: 0; color: #435765; font-size: .9rem; }
 [data-progress]:not([hidden]) { display: inline-block; font-size: .9rem; font-weight: 600; color: #245c55; background: #e6eceb; padding: .12rem .6rem; border-radius: .35rem; font-variant-numeric: tabular-nums; }
 </style>
+<div class="breadcrumbs"><a href="/dashboard/">Projects</a> / <a href="/dashboard/session/{{.SessionID}}">Session</a></div>
 <button type="button" id="original" aria-pressed="true">Original</button>
 <button type="button" id="russian" data-provider="{{.Provider}}" data-revision="{{.Revision}}" data-decision="{{.TranslationTag}}" lang="ru" aria-pressed="false" disabled>Русский</button>
 <span id="translation-status" role="status"></span>
