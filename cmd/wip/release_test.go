@@ -156,7 +156,7 @@ func TestReleaseWorkflow(t *testing.T) {
 		if got := run("session-list", "--project-id", "reader"); !strings.Contains(got, id) {
 			t.Fatal(got)
 		}
-		return []string{call("session-status", "--json"), call("plan-export", "--revision", "1"), call("plan-export"), call("session-history", "--json")}
+		return []string{call("session-status", "--json"), call("session-export", "--json"), call("plan-export", "--revision", "1"), call("plan-export"), call("session-history", "--json")}
 	}
 	before := verify()
 	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id, 200, "1 of 1 complete", "/absent/log", "Remember the ordinal")

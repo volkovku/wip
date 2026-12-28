@@ -205,6 +205,7 @@ Every command below requires `--session-id <session_id>`. The CLI passes this va
 | CLI command | JSON-RPC method | Result |
 | --- | --- | --- |
 | `session-status` | `session.status` | Goal, stage, progress, blockers and latest reported results |
+| `session-export` | `session.export` | Save a [session report](#session-export) with the plan, progress and review evidence |
 | `session-pause [--actor <name>] [--reason <text>]` | `session.pause` | Pause work and retain the current task, claims and open steps |
 | `session-resume [--actor <name>]` | `session.resume` | Continue the same session and preserve existing blockers |
 | `session-next` | `session.next` | One action, who can take it and why, or an explicit blocked or complete result |
@@ -219,6 +220,21 @@ Every command below requires `--session-id <session_id>`. The CLI passes this va
 | `session-finish` | `session.finish` | Recheck completion conditions and close the session |
 
 While paused, allow reads and ordinary check reports about ongoing work. Reject new reviews, corrections, task and step starts, task reopening, task completion and session completion. A finished session cannot be resumed. Pause and resume default to the actor `agent`. History records the actor, time and optional pause reason.
+
+### Session export
+
+Save a paused or finished session before removing its worktree. The export works at any stage.
+
+```sh
+wip session-export --session-id "$session_id" > session.md
+wip session-export --session-id "$session_id" --json > session.json
+```
+
+The Markdown report shows the active plan, ordered task states, latest handoffs, blockers, decisions and next action. It labels a pending or rejected draft separately. Use `plan-export` to get a plan for reimport. The report displays paths, commands and URLs as literal text. It contains agent reports and excludes the invocation log, credentials and files behind references.
+
+JSON uses `null` for a missing `plan` or `checkpoint`. The checkpoint keeps its own revision, snapshot references and verified digest. The `earlier_revision` flag identifies a checkpoint from a previous plan. The `next` object includes the outstanding draft, if any.
+
+Read `evidence` in event order. A current task check can still support a closed task on an earlier source. The current final suite and approval follow the session source rules. Earlier entries retain review findings, corrections and superseded results. Check `active_corrections` for outstanding fixes. Oversized exports fail with a diagnostic on stderr and empty stdout.
 
 ### Plan revisions
 

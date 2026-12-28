@@ -19,7 +19,7 @@ var sessionMethods = map[string]bool{
 	"plan.validate": false,
 	"plan.draft":    true, "plan.discard": true,
 	"step.start": true, "step.finish": true,
-	"session.history": false, "session.status": false, "session.next": false, "session.verify": true,
+	"session.export": false, "session.history": false, "session.status": false, "session.next": false, "session.verify": true,
 	"task.list": false, "task.show": false, "task.start": true, "task.block": true, "task.done": true,
 	"task.reopen": true, "task.unblock": true, "task.handoff": true, "task.check": true, "task.review": true,
 	"correction.add": true, "correction.check": true,

@@ -128,6 +128,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = checkpointSet(ctx, params, sessions.SetCheckpoint, started, id)
 	case "checkpoint.show":
 		reply.Result, reply.Error = checkpointShow(ctx, params, sessions.ShowCheckpoint)
+	case "session.export":
+		reply.Result, reply.Error = sessionExport(ctx, params, sessions.Export)
 	case "session.history":
 		reply.Result, reply.Error = sessionHistory(ctx, params, sessions, invocation.ID)
 	case "session.next":

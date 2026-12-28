@@ -133,6 +133,8 @@ func execute(op cli.Operation) error {
 		return checkpointShow(ctx, op)
 	case "session-review":
 		return sessionReview(ctx, op)
+	case "session-export":
+		return sessionExport(ctx, op)
 	case "session-finish":
 		return sessionFinish(ctx, op)
 	case "session-history":
