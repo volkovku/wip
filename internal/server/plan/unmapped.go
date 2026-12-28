@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/volkovku/wip/internal/rpc"
@@ -50,21 +51,27 @@ func (def *Definition) TakeUnmappedItem(number int64) (string, error) {
 		}
 		selected := entries[number-1]
 		block.remove(selected)
+		// Once a list is gone its preamble would look like a prose criterion.
+		// Preserve the preamble and its heading as literal plan context.
+		part := &block.parts[selected.group]
+		if part.body != "" && !slices.ContainsFunc(entries, func(entry criterionEntry) bool {
+			return entry.group == selected.group && entry.start != selected.start
+		}) {
+			literal := part.body
+			if selected.group != 0 {
+				literal = part.raw + "\n" + literal
+			}
+			if def.Context != "" {
+				def.Context += "\n\n"
+			}
+			def.Context += fencedText(literal)
+			part.body = ""
+		}
 		var remaining []string
 		for j, current := range blocks {
-			if j == i && len(entries) == 1 {
-				if literal := current.source(); literal != "" {
-					if !current.wrapped {
-						literal = fencedText(literal)
-					}
-					if def.Context != "" {
-						def.Context += "\n\n"
-					}
-					def.Context += literal
-				}
-				continue
+			if j != i || len(entries) > 1 {
+				remaining = append(remaining, current.source())
 			}
-			remaining = append(remaining, current.source())
 		}
 		def.Unmapped = strings.Join(remaining, "\n")
 		// Removing the list marker can expose a heading, a nested checkbox or

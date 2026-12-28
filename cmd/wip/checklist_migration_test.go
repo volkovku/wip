@@ -252,3 +252,31 @@ func TestCriterionMapLiteralMarkdown(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCriterionMapGroupNotes(t *testing.T) {
+	const source = "# Goal\n## Acceptance criteria\n### First group\nIntroductory note.\n\n```text\n- Fake item\n```\n\n- Keep\n- Move\n### Second group\n- Review\n### Prose\nA complete sentence.\n## Implementation\n- [ ] Prepare"
+	c := newEditor(t, source)
+	defer output(t, c.cmd("server-stop"))
+	want := []string{"First group\nKeep", "First group\nMove", "Second group\nReview", "Prose\nA complete sentence."}
+	for i, revision := range []string{"1", "2", "3", "4", "5"} {
+		raw := c.run("plan-validate", "--json")
+		var result rpc.PlanValidation
+		if err := json.Unmarshal([]byte(raw), &result); err != nil || len(result.UnmappedItems) != len(want[i:]) {
+			t.Fatal(raw, err)
+		}
+		for j, item := range result.UnmappedItems {
+			if item.Item != j+1 || item.Text != want[i+j] {
+				t.Fatal(raw)
+			}
+		}
+		if i < len(want) {
+			c.run("criterion-map", "1", "--task-id", "1", "--revision", revision)
+		}
+	}
+	doc := c.run("plan-export")
+	if strings.Contains(doc, "Unmapped criteria") || strings.Count(doc, "### Criterion ") != 4 ||
+		!strings.Contains(doc, "### First group\nIntroductory note.\n\n```text\n- Fake item\n```") {
+		t.Fatal(doc)
+	}
+	c.run("plan-approve", "--revision", "5")
+}
