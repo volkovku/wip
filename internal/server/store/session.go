@@ -55,6 +55,11 @@ type Step struct {
 	Observed                         bool
 }
 
+// ReadOverview returns the session summary and task details without activity lists.
+func ReadOverview(ctx context.Context, db *sql.DB, id string) (Session, error) {
+	return readSession(ctx, db, id, nil, "", nil)
+}
+
 // ReadSession returns one coherent snapshot without tracking an invocation.
 func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, commands bool) (Session, error) {
 	tab := ""
@@ -66,6 +71,10 @@ func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, comman
 
 // ReadSessionPage shares the same task selector across all activity tabs.
 func ReadSessionPage(ctx context.Context, db *sql.DB, id string, task *int64, tab string, page HistoryPage) (Session, error) {
+	return readSession(ctx, db, id, task, tab, &page)
+}
+
+func readSession(ctx context.Context, db *sql.DB, id string, task *int64, tab string, page *HistoryPage) (Session, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return Session{}, err
@@ -145,19 +154,25 @@ func ReadSessionPage(ctx context.Context, db *sql.DB, id string, task *int64, ta
 	if err := rows.Err(); err != nil {
 		return Session{}, err
 	}
+	if err := result.readDetails(ctx, tx, taskIndex); err != nil {
+		return Session{}, err
+	}
+	if page == nil {
+		return result, nil
+	}
 	if tab == "commands" {
 		log, err := readInvocations(ctx, tx, id, task, nil)
 		if err != nil {
 			return Session{}, err
 		}
-		log.Rows = pageRows(log.Rows, func(c Invocation) int64 { return c.ID }, page, &result.Page)
+		log.Rows = pageRows(log.Rows, func(c Invocation) int64 { return c.ID }, *page, &result.Page)
 		result.Commands = &log
 	} else if tab == "steps" {
-		result.Steps = pageRows(result.Steps, func(s Step) int64 { return s.ID }, page, &result.Page)
-	} else if err := result.readEventPage(ctx, tx, page); err != nil {
+		result.Steps = pageRows(result.Steps, func(s Step) int64 { return s.ID }, *page, &result.Page)
+	} else if err := result.readEventPage(ctx, tx, *page); err != nil {
 		return Session{}, err
 	}
-	if err := result.readHistory(ctx, tx, taskIndex); err != nil {
+	if err := result.readTaskIDs(ctx, tx); err != nil {
 		return Session{}, err
 	}
 	return result, nil

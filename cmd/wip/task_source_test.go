@@ -43,7 +43,7 @@ func TestTaskCheckpointEvidence(t *testing.T) {
 	if got := c.run("task-show", "1", "--json"); !strings.Contains(got, `"actor":"Ada"`) || strings.Count(got, `"outcome":"passed"`) != 2 || strings.Contains(got, `"outcome":"invalidated"`) {
 		t.Fatal(got)
 	}
-	if got := dashboardPage(t, url+"?view=commands", 200, "Build · passed · Ada", "Inspect · passed · Ada"); strings.Contains(got, "Build · invalidated") {
+	if got := dashboardPage(t, url, 200, "Build · passed · Ada", "Inspect · passed · Ada"); strings.Contains(got, "Build · invalidated") {
 		t.Fatal(got)
 	}
 	if got := c.run("session-history", "1", "--json"); !strings.Contains(got, `"source_digest":"A"`) || !strings.Contains(got, `"outcome":"invalidated"`) {

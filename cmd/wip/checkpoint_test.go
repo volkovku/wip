@@ -112,7 +112,8 @@ func TestCheckpointScopeAndHistory(t *testing.T) {
 		t.Fatal(got)
 	}
 	url := strings.TrimSuffix(strings.TrimSpace(run("server-start")), "/rpc") + "/dashboard/session/" + id
-	page := dashboardPage(t, url+"?view=commands", 200, "Checkpoint", "Fix &lt;tag&gt;", "https://example.invalid/start", "checkpoint-set")
+	dashboardPage(t, url+"/activity?view=commands", 200, "checkpoint-set")
+	page := dashboardPage(t, url+"/activity", 200, "Checkpoint", "Fix &lt;tag&gt;", "https://example.invalid/start")
 	if strings.Contains(page, "Fix <tag>") || strings.Contains(page, `href="https://example.invalid/start"`) {
 		t.Fatal(page)
 	}
@@ -185,7 +186,7 @@ func TestCheckpointEscapedReport(t *testing.T) {
 		t.Fatal("checkpoint history changed")
 	}
 	url := strings.TrimSuffix(strings.TrimSpace(run("server-start")), "/rpc") + "/dashboard/session/" + id
-	page := dashboardPage(t, url, 200, "Resume")
+	page := dashboardPage(t, url+"/activity", 200, "Resume")
 	if !strings.Contains(page, "&lt;resume&gt;"+strings.Repeat("&amp;", 180000)) {
 		t.Fatal("dashboard lost escaped checkpoint text")
 	}

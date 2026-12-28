@@ -43,18 +43,23 @@ func selector(query url.Values, name string) (*int64, bool) {
 
 func (d *Dashboard) session(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/dashboard/session/")
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	tab := query.Get("view")
-	if (tab == "commands" || tab == "steps") && len(query["view"]) == 1 {
-		query.Del("view")
-	}
-	page, validPage := historyPage(query)
-	task, ok := selector(query, "task")
-	if err != nil || !validPage || !ok || !validSessionID(id) {
+	if !validSessionID(id) {
 		http.Error(w, "invalid session ID", http.StatusBadRequest)
 		return
 	}
-	view, err := store.ReadSessionPage(r.Context(), d.db, id, task, tab, page)
+	if r.URL.RawQuery != "" {
+		if _, _, _, ok := activityQuery(r.URL.RawQuery); !ok {
+			http.Error(w, "invalid activity query", http.StatusBadRequest)
+			return
+		}
+		http.Redirect(w, r, r.URL.Path+"/activity?"+r.URL.RawQuery, http.StatusFound)
+		return
+	}
+	view, err := store.ReadOverview(r.Context(), d.db, id)
+	renderSession(w, sessionPage, view, false, err)
+}
+
+func renderSession(w http.ResponseWriter, page *template.Template, view store.Session, activity bool, err error) {
 	if errors.Is(err, rpc.ErrSessionNotFound) {
 		missingSession(w)
 		return
@@ -64,10 +69,11 @@ func (d *Dashboard) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	sessionPage.Execute(w, struct {
+	page.Execute(w, struct {
 		store.Session
-		Sizes []int
-	}{view, pageSizes})
+		Sizes    []int
+		Activity bool
+	}{view, pageSizes, activity})
 }
 
 func eventLabel(kind string) string {

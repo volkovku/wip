@@ -43,6 +43,6 @@ func TestSessionVerifyCLI(t *testing.T) {
 	}
 	endpoint := strings.TrimSpace(run("server-start"))
 	base := strings.TrimSuffix(endpoint, "/rpc") + "/dashboard/session/" + id
-	dashboardPage(t, base, 200, "Session verify", "</html>")
+	dashboardPage(t, base+"/activity", 200, "Session verify", "</html>")
 	run("server-stop")
 }

@@ -10,7 +10,7 @@ import (
 	"github.com/volkovku/wip/internal/rpc"
 )
 
-func (s *Session) readHistory(ctx context.Context, tx *sql.Tx, taskIndex map[int64]int) error {
+func (s *Session) readDetails(ctx context.Context, tx *sql.Tx, taskIndex map[int64]int) error {
 	id := s.Status.SessionID
 	revisions, err := tx.QueryContext(ctx, "SELECT revision FROM plans WHERE session_id=? ORDER BY revision DESC", id)
 	if err != nil {
@@ -25,26 +25,6 @@ func (s *Session) readHistory(ctx context.Context, tx *sql.Tx, taskIndex map[int
 		s.Revisions = append(s.Revisions, n)
 	}
 	if err := revisions.Err(); err != nil {
-		return err
-	}
-	taskQuery := `SELECT task_id FROM tasks WHERE session_id=?1
- UNION SELECT task_id FROM events WHERE session_id=?1 AND task_id IS NOT NULL
- UNION SELECT task_id FROM steps WHERE session_id=?1 AND task_id IS NOT NULL
- UNION SELECT task_id FROM command_invocations WHERE session_id=?1 AND task_id IS NOT NULL
- UNION SELECT ?2 WHERE ?2 IS NOT NULL ORDER BY task_id`
-	tasks, err := tx.QueryContext(ctx, taskQuery, id, s.Filter)
-	if err != nil {
-		return err
-	}
-	defer tasks.Close()
-	for tasks.Next() {
-		var n int64
-		if err := tasks.Scan(&n); err != nil {
-			return err
-		}
-		s.TaskIDs = append(s.TaskIDs, n)
-	}
-	if err := tasks.Err(); err != nil {
 		return err
 	}
 	handoffs, err := tx.QueryContext(ctx, `SELECT task_id, json_object('reporter',reporter,'done',json(done),'remaining',json(remaining),'decisions',json(decisions),'uncertainties',json(uncertainties))
@@ -65,11 +45,31 @@ func (s *Session) readHistory(ctx context.Context, tx *sql.Tx, taskIndex map[int
 			}
 		}
 	}
-	if err := handoffs.Err(); err != nil {
+	return handoffs.Err()
+}
+
+func (s *Session) readTaskIDs(ctx context.Context, tx *sql.Tx) error {
+	id := s.Status.SessionID
+	taskQuery := `SELECT task_id FROM tasks WHERE session_id=?1
+ UNION SELECT task_id FROM events WHERE session_id=?1 AND task_id IS NOT NULL
+ UNION SELECT task_id FROM steps WHERE session_id=?1 AND task_id IS NOT NULL
+ UNION SELECT task_id FROM command_invocations WHERE session_id=?1 AND task_id IS NOT NULL
+ UNION SELECT ?2 WHERE ?2 IS NOT NULL ORDER BY task_id`
+	tasks, err := tx.QueryContext(ctx, taskQuery, id, s.Filter)
+	if err != nil {
 		return err
 	}
-	return nil
+	defer tasks.Close()
+	for tasks.Next() {
+		var n int64
+		if err := tasks.Scan(&n); err != nil {
+			return err
+		}
+		s.TaskIDs = append(s.TaskIDs, n)
+	}
+	return tasks.Err()
 }
+
 func readEvents(ctx context.Context, tx *sql.Tx, id string, filter *int64) ([]Event, error) {
 	return readTimeline(ctx, tx, id, filter, false)
 }

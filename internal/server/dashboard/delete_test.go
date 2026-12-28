@@ -16,7 +16,7 @@ func TestDeleteSessionRollback(t *testing.T) {
 	if token == nil {
 		t.Fatal("missing confirmation")
 	}
-	before := previewPage(t, view, path+"?view=commands")
+	before := previewPage(t, view, path+"/activity?view=commands")
 	// Simulate a failure late in the transaction, after dependent records have changed.
 	if _, err := db.Exec("CREATE TRIGGER fail_delete BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT,'abort'); END"); err != nil {
 		t.Fatal(err)
@@ -29,7 +29,7 @@ func TestDeleteSessionRollback(t *testing.T) {
 	if w.Code != 503 || !strings.Contains(w.Body.String(), "try again") {
 		t.Fatalf("expected actionable error, got %d %q", w.Code, w.Body.String())
 	}
-	if got := previewPage(t, view, path+"?view=commands"); got != before {
+	if got := previewPage(t, view, path+"/activity?view=commands"); got != before {
 		t.Fatal("session changed after failed delete")
 	}
 	if got := previewPage(t, view, plan); !strings.Contains(got, "Preserve this task") {

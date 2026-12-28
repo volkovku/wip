@@ -47,7 +47,8 @@ func TestTaskReopenCLI(t *testing.T) {
 	}
 	output(t, c.cmd("server-stop"))
 	endpoint := strings.TrimSpace(output(t, c.cmd("server-start")))
-	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+c.id, 200, "0 of 2 complete", "Task reopened", "Retry &lt;input&gt;", "Blocked")
+	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+c.id, 200, "0 of 2 complete", "Blocked")
+	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+c.id+"/activity", 200, "Task reopened", "Retry &lt;input&gt;")
 	if got := c.run("task-show", "1", "--json"); !strings.Contains(got, `"status":"open"`) || !strings.Contains(got, `"approval":"approved"`) || strings.Contains(got, `"outcome":"passed"`) {
 		t.Fatal(got)
 	}

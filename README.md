@@ -66,6 +66,8 @@ Expect `stopped`, the same loopback RPC URL on both starts, a JSON report with `
 
 Run `wip server-state` and replace `/rpc` in the reported URL with `/dashboard/`. For example, open `http://127.0.0.1:41873/dashboard/` when the endpoint is `http://127.0.0.1:41873/rpc`. The root path redirects there. Use the current port after a restart.
 
+Open a session by its UUID to see progress and tasks. Choose **Activity** for **Timeline**, **Commands** and **Steps**. Select **Session** to return to the overview.
+
 Open **Full plan** to read the original. Choose **Русский** to translate the displayed revision with [embedded LibreTranslate](docs/TRANSLATION.md) by default. The server owner can [opt in to Google Translate](docs/TRANSLATION.md#choose-a-translation-provider) for all sessions. **Original** restores the source immediately. The server saves successful translations in its [private database](docs/INSTALL.md#files-and-offline-backup) for reuse after reloads and restarts. Approval always applies to the stored revision. Use `wip plan-preview` for a standalone offline copy. See the [browser workflow](docs/WORKFLOW.md#human-workflow) for the transfer and retry behavior.
 
 Use **Approve plan** on the current numbered **Full plan** page to approve its stored original. The agent can [wait for that revision](docs/WORKFLOW.md#plan-revisions) with `wip plan-wait --session-id "$session_id" --revision "$revision" --json`. A successful wait leads to `session-next` without submitting a second approval.
@@ -145,7 +147,7 @@ The five-task example starts at 0/5. After approval, `session-next` recommends t
 
 The next worker can read the latest handoff with `task-show 3` and claim the task with `task-start 3`. After reporting each criterion and local check separately, the worker can complete the task with `task-done 3`. Use the version from the details in `--if-version` to reject a write based on an older view. See [task progress](docs/WORKFLOW.md#task-progress).
 
-Run checks outside `wip`. Save one [agent report](docs/WORKFLOW.md#report-input) per attempt. A recorded failure is a successful command. Inspect the latest task reports with `task-show` and session reports with `session-status`. Use `session-history` or the dashboard timeline for every attempt and its evidence. An approved revision starts with an empty set of applicable results.
+Run checks outside `wip`. Save one [agent report](docs/WORKFLOW.md#report-input) per attempt. A recorded failure is a successful command. Inspect the latest task reports with `task-show` and session reports with `session-status`. Use `session-history` or **Activity** → **Timeline** for every attempt and its evidence. An approved revision starts with an empty set of applicable results.
 
 A claim opens one implementation step. Finishing that step releases the claim and leaves the task open. Use `wip step-start "Inspect links" --session-id "$session_id" --task-id 3` to time a separate activity. A session can have several open steps. Each start prints a new step ID. Finish it once with `succeeded`, `failed`, `cancelled` or `interrupted`. An open step survives a restart. To retry, start a new step with the same name. The optional `--task-id 3` requires an existing open task 3 in that session. Import a plan to create tasks. See [steps and notes](docs/WORKFLOW.md#steps-and-notes).
 

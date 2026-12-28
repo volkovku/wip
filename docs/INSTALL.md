@@ -40,7 +40,7 @@ Reuse an existing prefix with the same version if available. Set `WIP_FIREFOX` t
 
 The wrapper uses a separate network namespace and private XDG directories. It refuses to run without isolation because the service socket is shared across data directories. It checks `server-state` before startup, starts the supplied binary, checks the reported endpoint with `server-state --json`, replaces `/rpc` with `/dashboard/` and opens the page in headless Firefox. It stops the fixture server and removes temporary data on exit.
 
-Expect `PASS isolated Firefox dashboard`. The suite checks wide and narrow pages, live updates, keyboard navigation, translation, approval, deletion and stable activity positions. It also checks clear corrections, a pending draft and both delivery stages on synthetic sessions. A failed assertion identifies the affected state. The wrapper never needs a running user service.
+Expect `PASS isolated Firefox dashboard`. The suite checks the session overview and Activity at widths from 320 to 1920 CSS pixels. It follows the Activity link by keyboard, checks a saved command link and verifies that a visible entry on page 2 stays within one pixel through five updates. It also checks live updates, translation, approval and deletion. It also checks clear corrections, a pending draft and both delivery stages on synthetic sessions. A failed assertion identifies the affected state. The wrapper never needs a running user service.
 
 ## Record a plan
 
@@ -106,7 +106,7 @@ wip session-finish --session-id "$session_id"
 wip session-status --session-id "$session_id"
 ```
 
-Expect a review request after the passing build report and a finished session with one completed task after approval and closure. Inspect the same session and its timeline in the dashboard. The [report commands](WORKFLOW.md#report-input) accept a single JSON object inline or `-` with the object on stdin. Malformed or incomplete reports leave workflow history unchanged. A rejected call may still appear in the separate command log.
+Expect a review request after the passing build report and a finished session with one completed task after approval and closure. Open the session by its UUID and choose **Activity** to inspect its timeline. The [report commands](WORKFLOW.md#report-input) accept a single JSON object inline or `-` with the object on stdin. Malformed or incomplete reports leave workflow history unchanged. A rejected call may still appear in the separate command log.
 
 If work resumes before closure, compare the actual source with the recorded base and digest. Use the event ID from `checkpoint-show --json` as `if_event_id` for a replacement checkpoint. When the source changes, supply fresh final checks and a review for the new snapshot.
 

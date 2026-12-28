@@ -76,8 +76,9 @@ func TestTaskDoneWorkflow(t *testing.T) {
 				t.Helper()
 				endpoint := strings.TrimSpace(run("server-start"))
 				url := strings.TrimSuffix(endpoint, "/rpc") + "/dashboard/session/" + id
-				page := dashboardPage(t, url, 200, "1 of 1 complete", "Closed", "Task completed", "Step finished", "Ben", "Criterion #1 · Check the highlight and counter.", trap.URL)
-				dashboardPage(t, url+"?view=commands&task=3", 200, "task-done", "rejected", "succeeded")
+				dashboardPage(t, url, 200, "1 of 1 complete", "Closed")
+				page := dashboardPage(t, url+"/activity", 200, "Task completed", "Step finished", "Ben", "Criterion #1 · Check the highlight and counter.", trap.URL)
+				dashboardPage(t, url+"/activity?view=commands&task=3", 200, "task-done", "rejected", "succeeded")
 				show := run("task-show", "3", "--session-id", id, "--json")
 				list := run("task-list", "--session-id", id, "--json")
 				status := run("session-status", "--session-id", id, "--json")

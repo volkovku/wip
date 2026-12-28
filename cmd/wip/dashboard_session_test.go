@@ -125,7 +125,7 @@ func TestDashboardSession(t *testing.T) {
 	other := start("Other issue")
 	url := base + "session/" + id
 	dashboardPage(t, base, 200, "/dashboard/session/"+id)
-	dashboardPage(t, url, 200, `href="/dashboard/tabler.min.css"`, "container-fluid", "nav-tabs", "Original issue", "0 of 0 complete", "Import a plan", "No check reports", "No review recorded", "/missing", "ader", id)
+	dashboardPage(t, url, 200, `href="/dashboard/tabler.min.css"`, "container-fluid", `href="/dashboard/session/`+id+`/activity">Activity`, "Original issue", "0 of 0 complete", "Import a plan", "No check reports", "No review recorded", "/missing", "ader", id)
 	dashboardPage(t, base+"session/"+other, 200, "Other issue")
 	dashboardPage(t, base+"session/invalid", 400)
 	dashboardPage(t, base+"session/51a935b3-1f24-4832-92e4-712ce2504917", 404)
@@ -184,12 +184,13 @@ func TestDashboardSession(t *testing.T) {
 	change("task-check", "3", string(report))
 	dashboardPage(t, url, 200, "No session check reports", "go test ./... · failed · Ada")
 	change("session-verify", string(report))
-	dashboardPage(t, url, 200, "go test ./... · failed · Ada", `title="2026-12-27T09:00:08Z"`, "No review recorded", "example-42", "agent-supplied", "touch "+marker, "&lt;script&gt;alert(1)&lt;/script&gt;", missing, target.URL, "Task check", "Session verify")
-	filtered := dashboardPage(t, url+"?task=3", 200, "Task check", "example-42")
+	dashboardPage(t, url, 200, "go test ./... · failed · Ada", `title="2026-12-27T09:00:08Z"`, "No review recorded")
+	dashboardPage(t, url+"/activity", 200, "example-42", "agent-supplied", "touch "+marker, "&lt;script&gt;alert(1)&lt;/script&gt;", missing, target.URL, "Task check", "Session verify")
+	filtered := dashboardPage(t, url+"/activity?task=3", 200, "Task check", "example-42")
 	if strings.Contains(filtered, "Session verify") || strings.Contains(filtered, "<script>alert") || strings.Contains(filtered, `href="`+target.URL) {
 		t.Fatal(filtered)
 	}
-	if got := dashboardPage(t, url+"?view=commands", 200, "task-check", "session-verify"); strings.Contains(got, missing) || strings.Contains(got, target.URL) {
+	if got := dashboardPage(t, url+"/activity?view=commands", 200, "task-check", "session-verify"); strings.Contains(got, missing) || strings.Contains(got, target.URL) {
 		t.Fatal(got)
 	}
 	beforeStatus := run("session-status", "--session-id", id, "--json")
@@ -203,7 +204,7 @@ func TestDashboardSession(t *testing.T) {
 	if got := run("task-show", "3", "--session-id", id, "--json"); got != beforeTask {
 		t.Fatal(got)
 	}
-	if got := dashboardPage(t, url+"?task=3", 200); got != filtered {
+	if got := dashboardPage(t, url+"/activity?task=3", 200); got != filtered {
 		t.Fatal(got)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) || requests.Load() != 0 {
@@ -265,14 +266,17 @@ func TestDashboardSession(t *testing.T) {
 	}
 	change("plan-import", file)
 	change("plan-approve", "--revision", "2")
-	dashboardPage(t, url, 200, "0 of 5 complete", "5 blocked", "Task reopened", "Requires #4")
+	dashboardPage(t, url, 200, "0 of 5 complete", "5 blocked", "Requires #4")
+	dashboardPage(t, url+"/activity", 200, "Task reopened")
 	seed("UPDATE tasks SET state='closed' WHERE session_id=?", id)
-	dashboardPage(t, url, 200, "Review the completed work", "No session check reports", "example-42")
+	dashboardPage(t, url, 200, "Review the completed work", "No session check reports")
+	dashboardPage(t, url+"/activity", 200, "example-42")
 	seed("UPDATE sessions SET finished_at=last_activity_at WHERE session_id=?", id)
 	dashboardPage(t, url, 200, "Session finished", "Finished")
 	run("server-stop")
 	base = strings.TrimSuffix(run("server-start"), "/rpc") + "/dashboard/"
-	dashboardPage(t, base+"session/"+id, 200, "Session finished", "example-42", "Task check", "Session verify")
+	dashboardPage(t, base+"session/"+id, 200, "Session finished", `href="/dashboard/session/`+id+`/activity">Activity`)
+	dashboardPage(t, base+"session/"+id+"/activity", 200, "Finished", "example-42", "Task check", "Session verify")
 	if _, err := os.Stat(marker); !os.IsNotExist(err) || requests.Load() != 0 {
 		t.Fatal(err, requests.Load())
 	}

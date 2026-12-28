@@ -17,7 +17,7 @@ import (
 
 func TestDashboardPagination(t *testing.T) {
 	view, db, id, path := translationFixture(t, "# Goal\n## Task 3 First\n## Task 4 Other\n", nil)
-	base := strings.TrimSuffix(path, "/plan?revision=1")
+	base := strings.TrimSuffix(path, "/plan?revision=1") + "/activity"
 	const now = "2026-10-28T07:00:00Z"
 	instant, err := time.Parse(time.RFC3339, now)
 	if err != nil {
@@ -52,6 +52,9 @@ func TestDashboardPagination(t *testing.T) {
 			t.Fatalf("missing link %s", name)
 		}
 		query, _, _ := strings.Cut(html.UnescapeString(m[1]), "#")
+		if !strings.HasPrefix(query, "?") {
+			t.Fatalf("link leaves Activity: %s", query)
+		}
 		return base + query
 	}
 	assertIDs := func(body, marker string, high, low int) {
@@ -76,6 +79,15 @@ func TestDashboardPagination(t *testing.T) {
 	}
 	const first = `aria-disabled="true">Previous`
 	const last = `aria-disabled="true">Next`
+	initial := previewPage(t, view, base)
+	require(initial, "Activity", "Goal", "demo", id, "Open", `aria-current="page">Timeline`, "All tasks", `value="50" selected`, `action="/dashboard/session/`+id+`/activity#timeline"`)
+	for _, unwanted := range []string{`id="task-3"`, "Session agent reports", "Full plan", `id="step-`, `id="call-`} {
+		if strings.Contains(initial, unwanted) {
+			t.Errorf("unexpected content: %s", unwanted)
+		}
+	}
+	require(initial, `href="?view=commands&amp;task=&amp;size=50&amp;at=2#call-2">Call #2`)
+	require(read(base+"?view=commands&task=&size=50&at=2"), `id="call-2"`)
 	for _, tab := range tabs {
 		require(read(base+"?task=3"+tab.query), "0–0 of 0", first, last)
 	}
@@ -141,7 +153,7 @@ func TestDashboardPagination(t *testing.T) {
 			}
 		})
 	}
-	for _, query := range []string{"?size=0", "?size=21", "?size=50&size=100", "?older=0", "?older=2&newer=1", "?page=-1", "?page=9223372036854775808"} {
+	for _, query := range []string{"?view=other", "?view=steps&view=steps", "?task=3&task=4", "?task=0", "?page=2&at=5", "?unknown=1", "?size=0", "?size=21", "?size=50&size=100", "?older=0", "?older=2&newer=1", "?page=-1", "?page=9223372036854775808"} {
 		w := httptest.NewRecorder()
 		view.ServeHTTP(w, httptest.NewRequest("GET", base+query, nil))
 		if w.Code != 400 {

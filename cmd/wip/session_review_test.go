@@ -71,6 +71,7 @@ func TestSessionReview(t *testing.T) {
 		t.Fatal(got)
 	}
 	failure(t, cmd("session-review", approvalReport, "--session-id", id), "revision")
-	dashboardPage(t, url+"?view=commands", 200, "No review recorded", "session-review", "rejected")
+	dashboardPage(t, url, 200, "No review recorded")
+	dashboardPage(t, url+"/activity?view=commands", 200, "session-review", "rejected")
 	run("server-stop")
 }

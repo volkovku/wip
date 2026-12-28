@@ -33,29 +33,29 @@ func TestDashboardCommands(t *testing.T) {
 		}
 	}
 	check()
-	if strings.Contains(dashboardPage(t, url, 200, "Timeline", "Commands"), "session-next") {
+	if strings.Contains(dashboardPage(t, url+"/activity", 200, "Timeline", "Commands"), "session-next") {
 		t.Fatal("unsolicited calls")
 	}
-	dashboardPage(t, url+"?view=commands", 200, "8 calls", "session-start", "session-next", "task-start", "step-finish", "Server processing", "Client validation", "Response bytes")
-	limited := dashboardPage(t, url+"?task=3&view=commands", 200, "2 calls", "task-start", "step-finish", "Ada")
+	dashboardPage(t, url+"/activity?view=commands", 200, "8 calls", "session-start", "session-next", "task-start", "step-finish", "Server processing", "Client validation", "Response bytes")
+	limited := dashboardPage(t, url+"/activity?task=3&view=commands", 200, "2 calls", "task-start", "step-finish", "Ada")
 	if strings.Contains(limited, "session-next") || strings.Contains(limited, "session-start") {
 		t.Fatal("unfiltered calls")
 	}
-	dashboardPage(t, url+"?view=commands&task=99", 200, "No recorded calls", "#99")
-	dashboardPage(t, url+"?view=other", 400)
-	dashboardPage(t, url+"?view=commands&before=8", 400)
+	dashboardPage(t, url+"/activity?view=commands&task=99", 200, "No recorded calls", "#99")
+	dashboardPage(t, url+"/activity?view=other", 400)
+	dashboardPage(t, url+"/activity?view=commands&before=8", 400)
 	dashboardPage(t, url+"/plan", 200, "Approval approved")
 	for range 2 {
 		stream := dashboardStream(t, base+"events?session="+id)
 		if msg := <-stream; msg != "data: refresh" {
 			t.Fatal(msg)
 		}
-		dashboardPage(t, url+"?view=commands", 200, "8 calls")
+		dashboardPage(t, url+"/activity?view=commands", 200, "8 calls")
 	}
 	check()
 	failure(t, cmd("task-show", "99", "--session-id", id), "task not found")
-	dashboardPage(t, url+"?view=commands", 200, "9 calls", "#99", "rejected")
-	dashboardPage(t, url+"?task=99&view=commands", 200, "1 call", "task-show", "rejected")
+	dashboardPage(t, url+"/activity?view=commands", 200, "9 calls", "#99", "rejected")
+	dashboardPage(t, url+"/activity?task=99&view=commands", 200, "1 call", "task-show", "rejected")
 	write, err := sql.Open("sqlite", cmd("server-state").Dir+"/data/wip/wip.db")
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestDashboardCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	run("session-status", "--session-id", id)
-	dashboardPage(t, url+"?view=commands", 200, "9 calls", "After finish", "session-status", "Finished")
+	dashboardPage(t, url+"/activity?view=commands", 200, "9 calls", "After finish", "session-status", "Finished")
 	dashboardPage(t, url+"/plan?revision=1", 200, "Approval approved", `data-revision="1"`, "Русский")
 	run("server-stop")
 }

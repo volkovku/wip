@@ -81,6 +81,8 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.translate(w, r)
 	case plan:
 		d.preview(w, r)
+	case strings.HasPrefix(r.URL.Path, "/dashboard/session/") && strings.HasSuffix(r.URL.Path, "/activity"):
+		d.activity(w, r)
 	case strings.HasPrefix(r.URL.Path, "/dashboard/session/"):
 		d.session(w, r)
 	case r.URL.Path == "/":

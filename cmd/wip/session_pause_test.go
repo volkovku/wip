@@ -35,10 +35,11 @@ func TestSessionPause(t *testing.T) {
 	run("server-stop")
 	endpoint := strings.TrimSpace(run("server-start"))
 	url := strings.TrimSuffix(endpoint, "/rpc") + "/dashboard/session/" + id
-	if page := dashboardPage(t, url, 200, "Paused", "Waiting for input", "Ada", "Waiting", "Ben", "Session paused"); strings.Contains(page, "Extra") {
+	if page := dashboardPage(t, url, 200, "Paused", "Waiting for input", "Ada", "Waiting", `href="/dashboard/session/`+id+`/activity">Activity`); strings.Contains(page, "Extra") {
 		t.Fatal("session step still shown outside Steps")
 	}
-	dashboardPage(t, url+"?view=steps", 200, "Paused", "Extra</strong> · open")
+	dashboardPage(t, url+"/activity", 200, "Session paused", "Ben", "Waiting for input")
+	dashboardPage(t, url+"/activity?view=steps", 200, "Paused", "Extra</strong> · open")
 	for _, name := range []string{"session-status", "session-next"} {
 		got := run(name, "--session-id", id, "--json")
 		if !strings.Contains(got, "session-resume") || !strings.Contains(got, "Waiting for input") {

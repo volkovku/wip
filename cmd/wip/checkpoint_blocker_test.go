@@ -33,7 +33,8 @@ func TestCheckpointBlocker(t *testing.T) {
 			t.Fatal(got)
 		}
 		url := strings.TrimSuffix(strings.TrimSpace(output(t, c.cmd("server-start"))), "/rpc") + "/dashboard/session/" + c.id
-		dashboardPage(t, url, 200, reason, "checkpoint-set", "Session blocked")
+		dashboardPage(t, url, 200, reason, "checkpoint-set", "Session blocked", `href="/dashboard/session/`+c.id+`/activity">Activity`)
+		dashboardPage(t, url+"/activity", 200, "Checkpoint", reason)
 	}
 	check()
 	before := c.run("session-history", "--json")

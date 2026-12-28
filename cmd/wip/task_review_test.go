@@ -152,7 +152,8 @@ func TestEarlyReviewCorrections(t *testing.T) {
 	output(t, c.cmd("server-stop"))
 	url := strings.TrimSuffix(strings.TrimSpace(output(t, c.cmd("server-start"))), "/rpc") + "/dashboard/session/" + c.id
 	c.expectNext("correct", "ui/first.go")
-	dashboardPage(t, url, 200, "ui/first.go", "ui/second.go", "first press", "go test ./second", "passed", "failed")
+	dashboardPage(t, url, 200, "ui/first.go", "ui/second.go", "first press", "go test ./second", "passed")
+	dashboardPage(t, url+"/activity", 200, "go test ./second", "passed", "failed")
 	raw := c.run("session-history", "1", "--json")
 	if strings.Count(raw, `"kind":"correction-add"`) != 1 || strings.Count(raw, `"kind":"correction-check"`) != 2 || !strings.Contains(raw, "Missing first case") {
 		t.Fatal(raw)

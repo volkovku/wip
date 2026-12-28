@@ -38,11 +38,11 @@ func TestCommentHistory(t *testing.T) {
 		t.Fatal(got)
 	}
 	url := strings.TrimSuffix(run("server-start"), "/rpc") + "/dashboard/session/" + id
-	page := dashboardPage(t, url, 200, "&lt;script&gt;echo hi&lt;/script&gt;", "https://example.invalid/", "other", "Ada")
+	page := dashboardPage(t, url+"/activity", 200, "&lt;script&gt;echo hi&lt;/script&gt;", "https://example.invalid/", "other", "Ada")
 	if strings.Contains(page, `href="https://example.invalid/`) || strings.Contains(page, "<script>echo") {
 		t.Fatal(page)
 	}
-	dashboardPage(t, url+"?view=commands", 200, "comment-add", "rejected")
+	dashboardPage(t, url+"/activity?view=commands", 200, "comment-add", "rejected")
 	if got := run("session-history", "--session-id", id, "--commands", "--json"); strings.Contains(got, "echo hi") || strings.Contains(got, "example.invalid") {
 		t.Fatal(got)
 	}
@@ -88,11 +88,11 @@ func TestDecisionHistory(t *testing.T) {
 	if !strings.Contains(task, "Keep the first") || !strings.Contains(task, "Keep the second") || !strings.Contains(task, "Because <first>") || strings.Contains(task, "session note") || strings.Contains(task, "Other choice") {
 		t.Fatal(task)
 	}
-	page := dashboardPage(t, url+"?task=1", 200, "Keep the first", "Because &lt;first&gt;", "Keep the second")
+	page := dashboardPage(t, url+"/activity?task=1", 200, "Keep the first", "Because &lt;first&gt;", "Keep the second")
 	if strings.Contains(page, "Other choice") || strings.Contains(page, "session note") {
 		t.Fatal(page)
 	}
-	dashboardPage(t, url+"?task=2", 200, "Other choice")
+	dashboardPage(t, url+"/activity?task=2", 200, "Other choice")
 	log := run("session-history", "--session-id", id, "--commands", "--json")
 	if strings.Contains(log, "Keep the") || strings.Contains(log, "Because") || !strings.Contains(log, `"decision-add":4`) {
 		t.Fatal(log)

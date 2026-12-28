@@ -232,7 +232,7 @@ func TestDashboard(t *testing.T) {
 		previousSalt = parts[4]
 	}
 	origin = start()
-	for _, path := range []string{"/dashboard/", "/dashboard/events", "/dashboard/index.js", "/dashboard/style.css", "/dashboard/tabler.min.css"} {
+	for _, path := range []string{"/dashboard/", "/dashboard/session/" + second + "/activity", "/dashboard/events", "/dashboard/index.js", "/dashboard/style.css", "/dashboard/tabler.min.css"} {
 		if resp := request(path, "", "", nil, 401); !strings.HasPrefix(resp.Header.Get("WWW-Authenticate"), "Basic ") {
 			t.Fatal("missing Basic challenge")
 		}

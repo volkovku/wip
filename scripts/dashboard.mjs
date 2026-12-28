@@ -141,7 +141,12 @@ try {
     assert.equal(stale.status(),409)
     assert.match(await visibleText(),/changed/i)
     await inspect('stale')
+    const deleted=await browser.newPage()
+    await deleted.goto(sessionUrl(remove)+'/activity',{waitUntil:'domcontentloaded'})
+    await deleted.waitForFunction(()=>document.querySelector('[role=status]')?.textContent==='Live')
     await clickLink('form[method="post"] button')
+    await deleted.waitForFunction(url=>location.href===url,{},root)
+    await deleted.close()
     await waitText(id)
     assert.equal(page.url(),root)
     assert(!(await visibleText()).includes(remove))
@@ -158,22 +163,27 @@ try {
       '## Task 2 Check the navigation history','Return to the first chapter.',
       '## Task 3 Review the result','Verify the active chapter and page number.'
     ].join('\n')+'\n')
+    const details=sessionUrl(id)
+    const activity=details+'/activity'
+    await go(details)
+    await waitText('No plan')
+    assert.equal(await page.$('#full-plan'),null)
+    await clickLink('#activity-link')
+    assert.equal(page.url(),activity)
+    assert.equal(await page.$eval('header a:last-child',el=>el.href),details)
+    assert.equal(await page.$('#task-1'),null)
+    await clickLink('header a:last-child')
+    assert.equal(page.url(),details)
     session(id,'plan-import',planFile)
+    await waitText('Plan 1 pending')
     const preview=session(id,'plan-preview')
     assert(preview.includes('Keep the selected link visible') && !preview.includes('/dashboard/'))
-    const details=sessionUrl(id)
     const plan=details+'/plan?revision='
-    await go(details)
     assert.equal(await value('#revision'),'latest')
-    assert.equal(await value('#page-size'),'50')
-    assert.equal(await value('#task-filter'),'')
-    assert.equal(await page.$eval('#timeline-link',el=>el.getAttribute('aria-current')),'page')
+    assert.equal(await page.$('#timeline'),null)
     await inspect('session')
     await page.click('#task-1 summary')
-    await page.focus('#task-1 summary')
-    session(id,'comment-add','Live change while reading')
-    await waitText('Live change while reading')
-    assert(await page.$eval('#task-1',el=>el.open && el.contains(document.activeElement)))
+    assert(await page.$eval('#task-1',el=>el.open))
     await inspect('expanded',{example:true})
     await go(plan+'latest')
     const checkPlan=async pending=>{
@@ -203,19 +213,38 @@ try {
     await go(plan+'1')
     await checkPlan(false)
     await inspect('approved',{example:true})
-    session(id,'task-start','1','--actor','Mia')
     const tick=async()=>{
       await page.waitForSelector('[data-progress="1"][data-since]')
       const before=await page.$eval('[data-progress="1"]',el=>el.textContent)
       await page.waitForFunction(text=>document.querySelector('[data-progress="1"]').textContent!==text,{},before)
     }
-    await tick()
     await go(details)
+    await page.click('#task-1 summary')
+    await page.focus('#task-1 summary')
+    session(id,'task-start','1','--actor','Mia')
+    await waitText('Claimed by Mia')
+    assert(await page.$eval('#task-1',el=>el.open && el.contains(document.activeElement)))
     await tick()
+    await inspect('active')
+    await page.focus('#activity-link')
+    await navigate(()=>page.keyboard.press('Enter'))
+    assert.equal(page.url(),activity)
+    assert.equal(await value('#page-size'),'50')
+    assert.equal(await value('#task-filter'),'')
+    assert.equal(await page.$eval('#timeline-link',el=>el.getAttribute('aria-current')),'page')
+    assert.equal(await page.$('#task-1'),null)
+    const call='article a[href*="#call-"]'
+    const target=await page.$eval(call,el=>el.href)
+    await clickLink(call)
+    assert.equal(page.url(),target)
+    assert(await page.$(new URL(target).hash))
+    await go(target.replace('/activity?','?'))
+    assert.equal(page.url(),target)
+    await clickLink('#timeline-link')
     for(let i=1;i<=21;i++) session(id,'comment-add','Chapter '+i+' verified')
     session(id,'comment-add','https://invalid.example/'+'x'.repeat(230))
     await waitText('https://invalid.example/')
-    await inspect('active')
+    await inspect('timeline')
     await navigate(()=>page.select('#page-size','20'))
     await clickLink('#next-page')
     assert(await page.$('#prev-page'))
@@ -229,11 +258,24 @@ try {
     assert.equal(await value('#task-filter'),'1')
     assert(await page.$('article[id^="step-"]'))
     await inspect('steps')
+    const filtered=page.url()
+    await navigate(()=>page.reload({waitUntil:'domcontentloaded'}))
+    assert.equal(await value('#task-filter'),'1')
+    assert.equal(await value('#page-size'),'20')
+    session(id,'step-start','Live change while reading','--task-id','1')
+    await waitText('Live change while reading')
+    assert.equal(page.url(),filtered)
+    assert.equal(await value('#task-filter'),'1')
     await navigate(()=>page.select('#task-filter','2'))
     await waitText('No steps')
     await inspect('no-steps')
     await clickLink('#timeline-link')
     assert.equal(await value('#task-filter'),'2')
+    await clickLink('header a:last-child')
+    assert.equal(page.url(),details)
+    await clickLink('#activity-link')
+    await clickLink('header a[href="/dashboard/"]')
+    assert.equal(page.url(),root)
     console.log('Live focus, task state and clock, Timeline paging, Commands, Steps, filters, empty results and offline preview passed')
     console.log('Pending, Russian, Original, approved numbered plan with navigation and live badge passed')
     assert.deepEqual(errors,[])
@@ -332,14 +374,13 @@ try {
     await page.click('#session-details summary')
     await page.click('#task-1 summary')
     await inspect('long-session',{example:true})
-    await go(sessionUrl(sessionId)+'?view=commands')
-    await page.click('#task-1 summary')
-    await inspect('long-commands',{example:true})
+    await go(sessionUrl(id)+'/activity?view=commands')
+    await inspect('long-commands')
     await go(sessionUrl(id)+'/plan?revision=latest')
     await inspect('long-plan',{example:true})
   }
 
-  // A second page must retain its visible entry as the task above it grows.
+  // A second page must retain its visible entry during live updates.
   async function checkAnchor() {
     const id=create('Reader','Stay on older activity')
     const planFile=dir+'/plan.md'
@@ -348,9 +389,8 @@ try {
     session(id,'plan-approve','--revision','1')
     for(let i=1;i<=46;i++) session(id,'comment-add','Activity '+i)
     const details=sessionUrl(id)
-    await go(details+'?size=20&page=2')
+    await go(details+'/activity?size=20&page=2')
     await page.waitForSelector('#prev-page')
-    await page.click('#task-1 summary')
     const initial=await page.evaluate(()=>{
       const rows=[...document.querySelectorAll('#timeline article')]
       const anchor=rows[1]
@@ -358,7 +398,7 @@ try {
       const y=anchor.getBoundingClientRect().top
       const base=anchor.id
       const main=document.querySelector('main')
-      const tasks=document.querySelector('#task-1')
+      const range=()=>document.querySelector('.activity-pages span').textContent
       window.observations=[]
       let previous=main
       const observer=new MutationObserver(()=>{
@@ -366,27 +406,26 @@ try {
         if(previous===now)return
         previous=now
         const row=document.getElementById(base)
-        const task=document.querySelector('#task-1')
-        window.observations.push({id:row?.id,y:row?.getBoundingClientRect().top,open:task.open,
-          height:task.getBoundingClientRect().height,steps:task.querySelectorAll('article').length})
+        window.observations.push({id:row?.id,y:row?.getBoundingClientRect().top,range:range()})
       })
       observer.observe(document.body,{childList:true})
-      return {base,y,rows:rows.length,height:tasks.getBoundingClientRect().height,open:tasks.open,
+      return {base,y,rows:rows.length,range:range(),
         smooth:getComputedStyle(document.documentElement).scrollBehavior,top:document.querySelector('#timeline').getBoundingClientRect().top}
     })
     console.log('Initial',initial)
     assert.equal(initial.rows,20)
-    assert(initial.open && initial.top<0 && Math.abs(initial.y)<=1)
+    assert(initial.top<0 && Math.abs(initial.y)<=1)
+    const total=Number(initial.range.split(' of ')[1])
     await page.screenshot({path:dir+'/screens/before.png'})
     for(let i=1;i<=5;i++) {
       session(id,'step-start','Step '+i,'--task-id','1')
-      await page.waitForFunction(count=>window.observations.some(m=>m.steps===count),{polling:5},i)
+      await page.waitForFunction(count=>window.observations.some(m=>m.range.endsWith(' of '+count)),{polling:5},total+i)
     }
     await new Promise(resolve=>setTimeout(resolve,800))
     const result=await page.evaluate(id=>({observations:window.observations,settled:document.getElementById(id)?.getBoundingClientRect().top}),initial.base)
     console.log('Updates and settled position',JSON.stringify(result))
     await page.screenshot({path:dir+'/screens/after.png'})
-    await go(details+'?size=20')
+    await go(details+'/activity?size=20')
     const before=await page.$eval('#timeline article',el=>el.id)
     session(id,'comment-add','Newest activity')
     await page.waitForFunction(()=>document.querySelector('#timeline article').textContent.includes('Newest activity'))
@@ -395,7 +434,7 @@ try {
     assert.notEqual(newest,before)
     assert.deepEqual(errors,[])
     assert(result.observations.length>=5)
-    assert(result.observations.every(m=>m.open && m.height>initial.height && m.id===initial.base))
+    assert(result.observations.every(m=>m.id===initial.base))
     assert(result.observations.every(m=>Math.abs(m.y-initial.y)<=1) && Math.abs(result.settled-initial.y)<=1,
       'Older entry drift exceeded one pixel')
   }

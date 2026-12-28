@@ -46,6 +46,7 @@ Task IDs stay fixed. Open a task for its acceptance criteria. Each command appea
 - [x] [WIP-56 — Navigate from a dashboard plan to its session and projects](tasks/WIP-56-plan-navigation.md)
 - [x] [WIP-57 — Use Tabler across the full browser width](tasks/WIP-57-tabler-dashboard.md)
 - [x] [WIP-59 — Exercise the dashboard in isolated Firefox](tasks/WIP-59-firefox-regression.md)
+- [x] [WIP-60 — Move session activity to a separate dashboard page](tasks/WIP-60-session-activity.md)
 
 ## 3. Finish work with evidence
 

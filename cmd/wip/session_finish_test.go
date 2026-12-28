@@ -57,7 +57,7 @@ func TestSessionFinish(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	dashboardPage(t, strings.TrimSuffix(strings.TrimSpace(run("server-start")), "/rpc")+"/dashboard/session/"+id, 200, "step-finish "+step)
+	dashboardPage(t, strings.TrimSuffix(strings.TrimSpace(run("server-start")), "/rpc")+"/dashboard/session/"+id, 200, "step-finish "+step, `href="/dashboard/session/`+id+`/activity">Activity`)
 	failure(t, cmd("session-finish", "--session-id", id), "step-finish "+step)
 	run("step-finish", step, "--session-id", id, "--outcome", "succeeded")
 	results := make(chan string, 2)
@@ -95,7 +95,8 @@ func TestSessionFinish(t *testing.T) {
 	}
 	run("server-stop")
 	endpoint := strings.TrimSpace(run("server-start"))
-	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id, 200, "Finished", "Session finished", "approved", "changes_requested")
+	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id, 200, "Finished", "Session finished", "approved")
+	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id+"/activity", 200, "changes_requested")
 	if run("session-history", "--session-id", id, "--json") != history || run("session-status", "--session-id", id, "--json") != status {
 		t.Fatal("restart changed completion")
 	}

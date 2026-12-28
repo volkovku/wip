@@ -57,7 +57,7 @@ func awaitWaiters(t *testing.T, sessionURL string, count int) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		body := dashboardPage(t, sessionURL+"?view=commands", 200)
+		body := dashboardPage(t, sessionURL+"/activity?view=commands", 200)
 		if strings.Count(body, "plan-wait</strong> · running") == count {
 			return
 		}

@@ -1,0 +1,71 @@
+{{template "header" .}}
+    <h1>Activity</h1>
+    <div class="d-flex flex-wrap gap-3 align-items-center mb-3 text-secondary">
+      <span class="project-name">{{.Status.ProjectID}}</span>
+      <span class="project-name">{{.Next.Goal}}</span>
+      <code>{{.Status.SessionID}}</code>
+      {{template "state" .}}
+    </div>
+    <section class="card" id="timeline" data-top="{{.Page.Top}}"{{if and (eq .Page.First 1) (eq .Page.Last .Page.Size)}} data-latest{{end}}>
+      <nav class="nav nav-tabs" aria-label="Activity">
+        <a id="timeline-link" href="?task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}#timeline" class="nav-link{{if not .Tab}} active{{end}}"{{if not .Tab}} aria-current="page"{{end}}>Timeline</a>
+        <a id="commands-link" href="?view=commands&amp;task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}#timeline" class="nav-link{{if .Commands}} active{{end}}"{{if .Commands}} aria-current="page"{{end}}>Commands</a>
+        <a id="steps-link" href="?view=steps&amp;task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}#timeline" class="nav-link{{if eq .Tab "steps"}} active{{end}}"{{if eq .Tab "steps"}} aria-current="page"{{end}}>Steps</a>
+      </nav>
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <form class="d-flex flex-wrap align-items-center gap-2" method="get" action="/dashboard/session/{{.Status.SessionID}}/activity#timeline">
+            {{with .Tab}}<input type="hidden" name="view" value="{{.}}">{{end}}
+            <div class="d-flex gap-2 align-items-center">
+              <label for="task-filter">Task</label>
+              <select class="form-control" id="task-filter" name="task">
+              <option value="">All tasks</option>
+              {{range .TaskIDs}}<option value="{{.}}" {{if eq . $.SelectedTask}}selected{{end}}>#{{.}}</option>{{end}}
+              </select>
+            </div>
+            <div class="d-flex gap-2 align-items-center">
+              <label for="page-size">Per page</label>
+              <select class="form-control" id="page-size" name="size">
+              {{range .Sizes}}<option value="{{.}}" {{if eq . $.Page.Size}}selected{{end}}>{{.}}</option>{{end}}
+              </select>
+            </div>
+            <button class="btn" id="filter">Filter</button>
+          </form>
+          <nav class="activity-pages d-flex flex-wrap align-items-center gap-2" aria-label="Activity pages">
+            <span>{{.Page.First}}–{{.Page.Last}} of {{.Page.Total}}</span>
+            {{if .Page.Previous}}<a id="prev-page" href="?{{with .Tab}}view={{.}}&amp;{{end}}task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}&amp;newer={{.Page.Previous}}#timeline" class="btn">Previous</a>{{else}}<span class="btn disabled" aria-disabled="true">Previous</span>{{end}}
+            {{if .Page.Next}}<a id="next-page" href="?{{with .Tab}}view={{.}}&amp;{{end}}task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}&amp;older={{.Page.Next}}#timeline" class="btn">Next</a>{{else}}<span class="btn disabled" aria-disabled="true">Next</span>{{end}}
+        </nav>
+      </div>
+        {{if .Commands}}{{template "commands" .Commands}}{{else if eq .Tab "steps"}}
+      {{range .Steps}}<article id="step-{{.ID}}">{{template "step" .}}</article>{{else}}<p>No steps</p>{{end}}
+      {{else}}
+      {{range .Events}}
+      <article id="event-{{.ID}}">
+        <strong>{{eventLabel .Kind}}</strong> · {{if .Observed}}Observed {{end}}{{template "time" .Time}}
+        <p>{{with .Actor}}{{.}} · {{end}}{{with .Revision}}Revision {{.}} · {{end}}{{with .TaskID}}Task #{{.}} · {{end}}{{with .StepID}}Step #{{.}} · {{end}}{{with .Outcome}}{{.}} · {{end}}<a href="?view=commands&amp;task={{if $.Filter}}{{$.Filter}}{{end}}&amp;size={{$.Page.Size}}&amp;at={{.InvocationID}}#call-{{.InvocationID}}">Call #{{.InvocationID}}</a></p>
+        {{with .Text}}<p>{{.}}</p>{{end}}
+        {{with .Reason}}<p>{{.}}</p>{{end}}
+        {{with .Review}}{{template "review" .}}{{end}}
+        {{with .Checkpoint}}{{template "checkpoint" .}}{{end}}
+        {{with .TaskReview}}{{template "taskReview" .}}{{end}}
+        {{with .CorrectionBatch}}<h3>Review #{{.ReviewID}}</h3>{{range .Corrections}}<p>Finding #{{.Finding}} · {{.Location}} · {{.Trigger}} · {{.Check}}</p>{{end}}{{end}}
+        {{with .CorrectionCheck}}<h3>Review #{{.ReviewID}} · finding #{{.Finding}}</h3>{{template "check" .CheckSummary}}<p>Source revision · {{.SourceRevision}}</p><p>Source digest · {{.SourceDigest}}</p>{{end}}
+        {{with .CheckReport}}
+        <h3>Agent report</h3>
+        {{template "check" .CheckSummary}}
+        <p>Started {{template "time" .StartedAt}}</p>
+        {{with .SourceRevision}}<p>Source revision · {{.}}</p>{{end}}
+        {{with .SourceDigest}}<p>Source digest · {{.}}</p>{{end}}
+        {{with .Command}}<p>Command · {{.}}</p>{{end}}
+        {{with .Notes}}<p>Notes · {{.}}</p>{{end}}
+        {{with .Evidence}}{{range .}}<p>Evidence · {{.}}</p>{{end}}{{end}}
+        {{end}}
+      </article>
+      {{else}}<p>No events</p>{{end}}
+      {{end}}
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -89,7 +89,7 @@ func TestTaskHandoffCLI(t *testing.T) {
 			}
 		}
 	}
-	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id+"?view=commands&task=3", 200, "task-handoff", "session-history", "Retrospective", "Work")
+	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id+"/activity?view=commands&task=3", 200, "task-handoff", "session-history", "Retrospective", "Work")
 	if got := run("session-next", "--session-id", id); !strings.Contains(got, "Resume #3") {
 		t.Fatal(got)
 	}

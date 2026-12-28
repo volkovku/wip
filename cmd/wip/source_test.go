@@ -72,7 +72,7 @@ func TestLateSuiteReportsAcrossRestart(t *testing.T) {
 	if got := c.run("checkpoint-show", "--json"); !strings.Contains(got, `"verified_digest":"B"`) || !strings.Contains(got, `"source_digest":"B"`) || strings.Contains(got, `"review_superseded":true`) {
 		t.Fatal(got)
 	}
-	if got := dashboardPage(t, url+"?view=commands", 200, "Run session-finish", "Suite · passed · Ben", "Verified digest · B", "Source digest · B"); strings.Contains(got, "Superseded review") || strings.Contains(got, "Suite · invalidated · Ada") {
+	if got := dashboardPage(t, url, 200, "Run session-finish", "Suite · passed · Ben", "Verified digest · B", "Source digest · B"); strings.Contains(got, "Superseded review") || strings.Contains(got, "Suite · invalidated · Ada") {
 		t.Fatal(got)
 	}
 	check("Ben", "invalidated", "B")
@@ -281,7 +281,7 @@ func TestReviewSourceRecovery(t *testing.T) {
 	if got := run("checkpoint-show", "--session-id", id, "--json"); !strings.Contains(got, `"review_superseded":true`) || !strings.Contains(got, `"source_digest":"A"`) {
 		t.Fatal(got)
 	}
-	dashboardPage(t, url+"?view=commands", 200, "Superseded", "Source digest · A", "Source revision · base", "/missing/B")
+	dashboardPage(t, url, 200, "Superseded", "Source digest · A", "Source revision · base", "/missing/B")
 	run("session-review", `{"reporter":"Lin","revision":1,"decision":"approved","findings":[],"source_revision":"base","source_digest":"B"}`, "--session-id", id)
 	run("session-finish", "--session-id", id)
 	run("server-stop")

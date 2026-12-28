@@ -169,6 +169,6 @@ func TestCriterionReportsCLI(t *testing.T) {
 	run("server-stop")
 	endpoint := strings.TrimSpace(run("server-start"))
 	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id, 200, "Criterion #1 · Check the highlight and counter.")
-	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id+"?task=3", 200, "Criterion #1 · Check the highlight and counter.")
+	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id+"/activity?task=3", 200, "Criterion #1 · Check the highlight and counter.")
 	run("server-stop")
 }
