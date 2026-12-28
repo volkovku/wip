@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	_ "embed"
+	"encoding/base64"
 	"html/template"
 	"net/http"
 
@@ -11,7 +12,9 @@ import (
 //go:embed index.html
 var indexHTML string
 
-var indexPage = template.Must(template.New("index").Parse(indexHTML))
+var indexPage = template.Must(template.New("index").Funcs(template.FuncMap{
+	"key": func(id string) string { return base64.RawURLEncoding.EncodeToString([]byte(id)) },
+}).Parse(indexHTML))
 
 func (d *Dashboard) index(w http.ResponseWriter, r *http.Request) {
 	projects, err := store.Projects(r.Context(), d.db)

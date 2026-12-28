@@ -1,11 +1,15 @@
 const statusText = document.querySelector('[role="status"]')
-const dates = new Intl.DateTimeFormat('en', {
-  dateStyle: 'medium', timeStyle: 'long'
-})
+function localTimestamp(date) {
+  const twoDigits = value => String(value).padStart(2, "0")
+  const year = String(date.getFullYear()).padStart(4, "0")
+  const day = [year, twoDigits(date.getMonth() + 1), twoDigits(date.getDate())].join("-")
+  const clock = [date.getHours(), date.getMinutes(), date.getSeconds()].map(twoDigits).join(":")
+  return day + " " + clock
+}
 
 function localize(main) {
   for (const time of main.querySelectorAll('time')) {
-    time.textContent = dates.format(new Date(time.dateTime))
+    time.textContent = localTimestamp(new Date(time.dateTime))
   }
 }
 
@@ -13,7 +17,47 @@ document.addEventListener("click", event => {
   if (event.target.closest("a[href='#shared']")) document.getElementById("shared").open = true
 })
 
-localize(document.querySelector('main'))
+function selectedProjects(main) {
+  return new Set(Array.from(main.querySelectorAll("#projects input:checked"), input => input.value))
+}
+
+function filterProjects(main, selected) {
+  const controls = main.querySelector("#projects")
+  if (controls) {
+    controls.hidden = false
+    for (const input of controls.querySelectorAll("input")) {
+      input.checked = selected.has(input.value)
+    }
+    // A project may disappear while the index is open.
+    selected = selectedProjects(main)
+    for (const group of main.querySelectorAll("[data-project]")) {
+      group.hidden = selected.size > 0 && !selected.has(group.dataset.project)
+    }
+  } else {
+    selected.clear()
+  }
+  // Keep the filter on return from confirmation. Live updates use the DOM.
+  try {
+    sessionStorage.setItem("projects", JSON.stringify([...selected]))
+  } catch {
+    // Storage can be disabled.
+  }
+}
+
+const initial = document.querySelector("main")
+localize(initial)
+if (initial.querySelector("#projects")) {
+  let selected = new Set()
+  try {
+    selected = new Set(JSON.parse(sessionStorage.getItem("projects")))
+  } catch {
+    // Start with all projects if storage is unavailable.
+  }
+  filterProjects(initial, selected)
+}
+document.addEventListener("click", event => {
+  if (event.target.id === "clear-projects") filterProjects(event.target.closest("main"), new Set())
+})
 const session = document.body.dataset.session
 // Turn numbered deep links into stable ID positions. Once Previous reaches
 // a full first page it should follow new activity again.
@@ -33,6 +77,10 @@ function pinPage() {
 }
 pinPage()
 document.addEventListener("change", event => {
+  if (event.target.matches("#projects input")) {
+    const main = event.target.closest("main")
+    filterProjects(main, selectedProjects(main))
+  }
   if (event.target.id === "task-filter" || event.target.id === "page-size") event.target.form.requestSubmit()
 })
 
@@ -60,6 +108,7 @@ function update(main) {
     const next = main.querySelector("#" + select.id)
     if (next && Array.from(next.options).some(option => option.value === select.value)) next.value = select.value
   }
+  if (!session) filterProjects(main, selectedProjects(previous))
   previous.replaceWith(main)
   if (anchor) {
     const row = document.getElementById(anchor.id)

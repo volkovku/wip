@@ -56,8 +56,12 @@ time, code {
   font-size: .9rem;
 }
 
-li code {
+.session-actions {
   grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
 }
 
 @media (max-width: 36rem) {
@@ -287,4 +291,27 @@ button.danger {
 
 .pagination [aria-disabled] {
   color: #647576;
+}
+
+#projects {
+  border: 0;
+  padding: 0;
+  margin: 1.25rem 0 0;
+}
+
+#projects:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+}
+
+#projects legend {
+  font-weight: 600;
+  margin-bottom: .5rem;
+}
+
+#projects label {
+  white-space: pre-wrap;
+  cursor: pointer;
 }

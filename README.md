@@ -70,7 +70,7 @@ Open **Full plan** to read the original. Choose **Русский** to translate 
 
 Use **Approve plan** on the current numbered **Full plan** page to approve its stored original. The agent can [wait for that revision](docs/WORKFLOW.md#plan-revisions) with `wip plan-wait --session-id "$session_id" --revision "$revision" --json`. A successful wait leads to `session-next` without submitting a second approval.
 
-Open **Session details** and choose **Delete session** to review the project, issue, UUID and state. **Delete permanently** removes the session and all its stored records. Worktrees, snapshots and exported files stay on disk.
+Choose **Delete session** beside the UUID on the index or in **Session details** to review the project, issue, UUID and state. **Delete permanently** removes the session and all its stored records. Worktrees, snapshots and exported files stay on disk.
 
 **Anyone who can reach the loopback port can view sessions, approve plans and delete sessions when the password file is absent.** Run `wip password-set` as the server user and enter the new password twice with echo off. For automation, redirect a single line from a private source into `wip password-set --stdin`. Sign in as `wip`.
 

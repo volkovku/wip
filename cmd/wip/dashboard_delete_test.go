@@ -53,6 +53,13 @@ func TestDashboardDeleteSession(t *testing.T) {
 	first, second := start(), start()
 	page := origin + "/dashboard/session/" + first
 	target := page + "/delete"
+	indexPage := dashboardPage(t, origin+"/dashboard/", 200, first, second)
+	for _, id := range []string{first, second} {
+		link := `href="/dashboard/session/` + id + `/delete">Delete session</a>`
+		if strings.Count(indexPage, link) != 1 {
+			t.Fatalf("missing or duplicate index action for %s", id)
+		}
+	}
 	dashboardPage(t, page, 200, "Delete session", "/dashboard/session/"+first+"/delete")
 	dialog := dashboardPage(t, target, 200, first, "reader", "Duplicate &lt;issue&gt;", "open", "Cancel", "Delete permanently", "command log")
 	token := deletionToken(t, dialog)

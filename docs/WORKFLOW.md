@@ -55,7 +55,7 @@ With `--json`, each command reports the resulting setting as `{"enabled":true}` 
 | Event | A timestamped record of a transition, with its actor and affected IDs. Append it in the same transaction as the change. |
 | Invocation | One attempt to run a session command. Repeated reads and retries each have their own invocation ID, even when no workflow event occurs. |
 
-Record `started_at` and `finished_at` for sessions and every step. Store UTC instants as integer microseconds since the Unix epoch and expose RFC 3339 timestamps in the CLI and API. Display dates and times with a time zone in the browser. Only open records can have a null finish time. An instantaneous action can start and finish at the same instant.
+Record `started_at` and `finished_at` for sessions and every step. Store UTC instants as integer microseconds since the Unix epoch and expose RFC 3339 timestamps in the CLI and API. Display browser-local dates and times with the exact UTC instant on hover. Only open records can have a null finish time. An instantaneous action can start and finish at the same instant.
 
 Failed, cancelled and interrupted attempts retain both timestamps. If the end of an interrupted attempt is unknown, record when the interruption was detected and label that time as observed. A retry gets a new step ID. Order events by a persistent sequence when timestamps tie.
 
@@ -812,9 +812,13 @@ A successful `task-check` can record a failed check. Use linked workflow events 
 
 ## Human workflow
 
-Open the [local dashboard](../README.md#follow-work-in-the-browser) and follow a session UUID to open its details. The index groups sessions by exact project ID and shows the most recent activity first. The session page updates after committed changes. If the browser disconnects, it keeps the last view and refreshes on reconnect. After a server restart, check the endpoint with `wip server-state`.
+Open the [local dashboard](../README.md#follow-work-in-the-browser) and follow a session UUID to open its details. The index groups sessions by exact project ID and shows the most recent activity first.
 
-Expand **Session details** for the issue, worktree and timestamps. Expand a task for its requirements, criteria, examples, checks, attempts and latest handoff. The page shows the current recommendation and distinguishes plan approval from review. The session panel and task details show current agent reports. The timeline includes each attempt and its evidence. The session panel shows the latest review for the current revision. The timeline preserves earlier reviews and findings. Times use the browser's local zone with the exact UTC instant available on hover.
+Under **Projects**, select one or more IDs to follow their sessions. Each count includes all sessions for that project. For example, selecting A and C hides B. **Clear selection** shows all projects. The index keeps your selections as counts and sessions change. If every selected project disappears, the index shows all projects again.
+
+The index and session page update after committed changes. If the browser disconnects, it keeps the last view and refreshes on reconnect. After a server restart, check the endpoint with `wip server-state`.
+
+Expand **Session details** for the issue, worktree and timestamps. Expand a task for its requirements, criteria, examples, checks, attempts and latest handoff. The page shows the current recommendation and distinguishes plan approval from review. The session panel and task details show current agent reports. The timeline includes each attempt and its evidence. The session panel shows the latest review for the current revision. The timeline preserves earlier reviews and findings. The dashboard shows timestamps in the browser's local time zone as `yyyy-MM-dd HH:mm:ss` with a 24-hour clock. Hover over a timestamp to see the exact UTC instant, including any fractional seconds.
 
 Task badges on the session page and in **Full plan** show current progress by stable task ID. A timer starts with the first recorded task step. Overlapping steps and checks count once. Pauses, blocks and gaps between attempts add no time. While an earlier task awaits review, later tasks keep their claims and their timers stop until approval or supersession. A completed task keeps its total, for example `Closed · 2m 00s`. Reopening it and working another 15 seconds brings the total to `2m 15s`. Timers update locally each second, including on a numbered plan. A new task in an open draft gains its badge on approval. If a later revision removes a completed task, its final time stays visible in earlier revisions that contain it. The saved plan and CLI preview remain unchanged.
 
@@ -824,7 +828,7 @@ All three tabs show the newest matching IDs first. Use **Per page** to choose 20
 
 On the current pending **Full plan** page, confirm the session UUID and revision before choosing **Approve plan**. The action applies to the stored original, including when you are reading its translation. A stale page cannot approve another revision. Refresh to see the current decision. Loading, translating or refreshing a plan leaves approval unchanged.
 
-To remove a session in any state, open **Session details** and choose **Delete session**. Check the project, issue, UUID and current state. **Cancel** returns without changing anything. **Delete permanently** removes all plan revisions, tasks, steps, checkpoints, reviews, reports, cached translations, events and command records for that UUID. Files on disk stay in place. If the session or its command log changed, review the updated confirmation before trying again. An empty project disappears from the index and `project-list`. Other open session tabs return to the index on refresh.
+To remove a session in any state, choose **Delete session** beside its UUID on the index or in **Session details**. Check the project, issue, UUID and current state. **Cancel** returns without changing anything. **Delete permanently** removes all plan revisions, tasks, steps, checkpoints, reviews, reports, cached translations, events and command records for that UUID. Files on disk stay in place. If the session or its command log changed, review the updated confirmation before trying again. An empty project disappears from the index and `project-list`. Other open session tabs return to the index on refresh.
 
 ### Read a plan in Russian
 
