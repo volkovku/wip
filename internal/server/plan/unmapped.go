@@ -67,7 +67,14 @@ func (def *Definition) TakeUnmappedItem(number int64) (string, error) {
 			remaining = append(remaining, current.source())
 		}
 		def.Unmapped = strings.Join(remaining, "\n")
-		return selected.text(), nil
+		// Removing the list marker can expose a heading, a nested checkbox or
+		// an unfinished fence. Keep these literal inside the criterion section.
+		body := selected.text()
+		parts := headings("# Goal\n" + body + "\n\n## End")
+		if len(parts) != 2 || parts[0].body != body || !validBody(body, false) {
+			body = fencedText(body)
+		}
+		return body, nil
 	}
 	return "", rpc.ErrUnmappedItemNotFound
 }
