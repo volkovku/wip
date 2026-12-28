@@ -23,6 +23,8 @@ _Avoid using a branch name or worktree path as a synonym for project ID._
 
 **Plan preview** — The full plan for a selected revision, including its approval state. A **plan export** renders the same revision as Markdown. Editing an exported file affects the stored plan only when someone imports it. See [plan revisions](docs/WORKFLOW.md#plan-revisions).
 
+**Session export** — A report of the active plan, progress, decisions, checkpoint and review evidence at the time of the query. `session-export` produces Markdown or structured JSON. Snapshot paths and evidence references point to material held separately.
+
 **Plan approval** — The owner's agreement to a specific revision. A **plan rejection** records the requested changes against that revision. Each new revision needs a fresh decision. Recording progress preserves approval.
 
 **Draft** — A proposed revision based on the approved plan. Edits and imports create new proposals. Approval applies the proposal to live progress. Discard returns the default views to the approved plan and preserves the draft history.

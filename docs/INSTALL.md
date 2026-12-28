@@ -104,6 +104,8 @@ wip session-list --project-id reader --json
 Copy the chosen `session_id` into the shell variable of that name. Keep the existing value if continuing in the original shell. The history includes the handoff, the check evidence and the review. The command log records metadata including client rejections and retries. Every lookup is a separate call.
 
 ```sh
+wip plan-show --session-id "$session_id"
+wip session-export --session-id "$session_id" > handoff.md
 wip session-history --session-id "$session_id"
 wip session-history --session-id "$session_id" --commands --json
 wip server-stop
@@ -112,7 +114,7 @@ wip server-start
 wip session-status --session-id "$session_id"
 ```
 
-Expect `stopped` after shutdown. The port can change on restart. The session UUID, finish time and reports persist.
+Expect `stopped` after shutdown. The port can change on restart. The session UUID, finish time and reports persist. Compare the completed task, checkpoint and final review in `handoff.md` with the dashboard. Keep the report private as it can contain local paths and agent notes. To restore the service and all its history, use a database backup.
 
 ## JSON-RPC example
 

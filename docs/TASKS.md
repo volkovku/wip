@@ -128,14 +128,14 @@ Require `--session-id` and test the CLI and authenticated RPC methods with isola
 
 ### P1 Handoff and archival
 
-- [ ] [WIP-40 — Show the active plan scope in one query](tasks/WIP-40-plan-show.md)
+- [x] [WIP-40 — Show the active plan scope in one query](tasks/WIP-40-plan-show.md)
   - Add `plan-show` for the goal, description, shared requirements and session checks.
-- [ ] [WIP-41 — Export a session with its plan, progress and review evidence](tasks/WIP-41-session-export.md)
+- [x] [WIP-41 — Export a session with its plan, progress and review evidence](tasks/WIP-41-session-export.md)
   - Add `session-export` to preserve a handoff after a worktree is removed.
 
 ### P2 Checklist migration and task ordering
 
-- [ ] [WIP-42 — Assign imported criteria to tasks through the CLI](tasks/WIP-42-criterion-map.md)
+- [x] [WIP-42 — Assign imported criteria to tasks through the CLI](tasks/WIP-42-criterion-map.md)
   - Add `criterion-map` to resolve unmapped criteria without editing a Markdown export.
-- [ ] [WIP-43 — Add a task and its prerequisite in one revision](tasks/WIP-43-task-add-requires.md)
+- [x] [WIP-43 — Add a task and its prerequisite in one revision](tasks/WIP-43-task-add-requires.md)
   - Extend `task-add` with `--requires <task_id>` to enforce sequential work.

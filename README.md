@@ -10,6 +10,8 @@ The Linux executable starts one local server. Only the server accesses SQLite. T
 
 Use `project-list` and `session-list` to recover an ID. Within a session, import a Markdown plan or add individual tasks. Changes to order, dependencies, requirements, criteria or required checks create a revision for approval. Hand off a claim, pause work or record a decision without losing that revision. After task completion, `session-next` points to outstanding verification, review or closure.
 
+Start a handoff with `plan-show` to read the active goal, description, shared requirements and session checks. If another agent is editing a draft, the default view keeps the approved scope. Save a portable record of the plan, progress, checkpoint and review evidence with `session-export`.
+
 Use `checkpoint-set` to record where work stopped. A new worker can use `checkpoint-show` to distinguish the last verified snapshot from unfinished changes. Match required task reports to that snapshot before closing each task. A [checkpoint blocker](docs/WORKFLOW.md#session-checkpoints) holds the entire session until a worker replaces the report. For [a complete example](docs/INSTALL.md#hand-off-work-and-report-results), follow one task from handoff through verification and review of the same source.
 
 An agent can [reopen a task](docs/WORKFLOW.md#task-progress) or request an early review with `task-review`. Use `correction-add` and `correction-check` to track fixes to review findings within the agreed scope. Changes to the requirements still need the owner's approval.
@@ -24,16 +26,20 @@ With Go 1.27 or later, build from the repository root and check local help.
 CGO_ENABLED=0 go build ./cmd/wip
 ./wip --help
 ./wip session-start --help
+./wip plan-show --help
 ./wip plan-validate --help
+./wip criterion-map --help
+./wip task-add --help
 ./wip task-check --help
 ./wip task-done --help
 ./wip session-verify --help
+./wip session-export --help
 ./wip password-set --help
 ./wip password-status --help
 ./wip password-clear --help
 ```
 
-All nine help commands exit with code 0 and print usage to stdout. Root help lists 67 commands. Help and argument validation work offline without a server or a database.
+All thirteen help commands exit with code 0 and print usage to stdout. Root help lists 70 commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status
@@ -84,6 +90,7 @@ wip plan-export --session-id "$session_id" > saved.md
 wip plan-preview --session-id "$session_id" --revision 1 > review.html
 
 wip plan-approve --session-id "$session_id" --revision 1
+wip plan-show --session-id "$session_id"
 wip session-next --session-id "$session_id"
 wip task-list --session-id "$session_id"
 wip task-show 3 --session-id "$session_id"
@@ -112,7 +119,16 @@ wip session-status --session-id "$session_id" --json
 
 Save the [five-task example](docs/WORKFLOW.md#plan-revisions) as `plan.md`. The CLI reads one regular UTF-8 file of up to 1 MiB, including a bare filename. Import prints the new revision number. Open `review.html` offline. Approve the revision shown there or request changes with `wip plan-reject --session-id "$session_id" --revision 1 --reason "Specify which occurrence stays selected."`. Each import needs a new approval. To revise the plan, edit `saved.md` and import it again with the same session ID.
 
-To build a plan without a file, start with `wip plan-edit --session-id "$session_id" --goal "Preserve link selection on resize"` in a new session. Add tasks with `task-add` and review the latest revision. See [plan revisions](docs/WORKFLOW.md#plan-revisions) for a multiline description and partial edits.
+To [build a plan without a file](docs/WORKFLOW.md#build-and-validate-a-plan-without-a-file), start with `plan-edit` in a new session. Use the ID returned by `task-add` to make the second task wait for the first.
+
+```sh
+wip plan-edit --session-id "$session_id" --goal "Preserve link selection on resize"
+first=$(wip task-add --session-id "$session_id" --summary "Prepare two links")
+wip task-add --session-id "$session_id" --summary "Resize the reader" --requires "$first"
+wip plan-validate --session-id "$session_id"
+```
+
+When [importing a checklist](docs/WORKFLOW.md#migrating-a-checklist), inspect the stored plan with `plan-validate`. If its status is `unresolved`, use `criterion-map` with the reported revision and the intended task ID. Validate again after each assignment, then preview the final revision for approval.
 
 After approval, edits and imports create drafts. Use `wip plan-draft --session-id "$session_id"` to copy the approved plan explicitly. The active plan keeps its progress until you approve the proposed revision. Use `wip plan-discard --session-id "$session_id" --revision 2` to discard draft 2 and return to the approved plan.
 
