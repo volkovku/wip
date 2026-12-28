@@ -18,7 +18,7 @@ import (
 )
 
 func TestSessionIssueImports(t *testing.T) {
-	cmd, db, scope := sessionServerWithScope(t)
+	cmd, db := sessionServer(t)
 	home := cmd("server-state").Dir
 	dir := filepath.Join(home, "work")
 	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0700); err != nil {
@@ -64,7 +64,6 @@ func TestSessionIssueImports(t *testing.T) {
 		t.Fatal(err)
 	}
 	output(t, cmd("server-start"))
-	testOwner(t, scope)
 	for i, id := range ids {
 		if raw := output(t, cmd("session-status", "--session-id", id, "--json")); raw != before[i] {
 			t.Errorf("status changed after restart: %q", raw)

@@ -142,10 +142,41 @@ func TestServerReadiness(t *testing.T) {
 	}
 }
 
-// Use the isolated socket's kernel peer identity to clean up only this test's server.
+func TestServerCleanupAfterRestart(t *testing.T) {
+	for _, name := range []string{"normal", "missing discovery record"} {
+		t.Run(name, func(t *testing.T) {
+			var scope string
+			t.Run("restart", func(t *testing.T) {
+				cmd, _, socket := sessionServerWithScope(t)
+				scope = socket
+				output(t, cmd("server-stop"))
+				output(t, cmd("server-start"))
+				if name == "missing discovery record" {
+					path := filepath.Join(cmd("server-state").Dir, "runtime", "wip", "server.json")
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+			if scope == "" {
+				return
+			}
+			pid, _, err := testPeer(scope)
+			if errors.Is(err, unix.ECONNREFUSED) {
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			killTestOwner(t, testOwner(t, scope), scope)
+			t.Fatalf("restarted server %d survived test cleanup", pid)
+		})
+	}
+}
+
 func testOwner(t *testing.T, scope string) *os.Process {
 	t.Helper()
-	pid, id, err := testPeer(scope)
+	pid, _, err := testPeer(scope)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,24 +184,70 @@ func testOwner(t *testing.T, scope string) *os.Process {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		defer proc.Release()
-		// A PID alone can identify a different process after exit.
-		currentPID, currentID, err := testPeer(scope)
+	t.Cleanup(func() { proc.Release() })
+	return proc
+}
+
+// A test can restart the server several times. Resolve the current owner of
+// its private socket before t.TempDir removes the binary and runtime record.
+func stopTestServer(t *testing.T, binary, scope string) {
+	t.Helper()
+	pid, id, err := testPeer(scope)
+	if errors.Is(err, unix.ECONNREFUSED) {
+		return
+	}
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer proc.Release()
+
+	// t.Context is already cancelled during cleanup.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary, "server-stop")
+	cmd.Env = []string{"XDG_RUNTIME_DIR=" + filepath.Dir(binary) + "/runtime"}
+	if err := cmd.Run(); err == nil {
+		return
+	}
+
+	// A test may have damaged discovery. Only kill the same verified owner.
+	currentPID, currentID, err := testPeer(scope)
+	if errors.Is(err, unix.ECONNREFUSED) {
+		return
+	}
+	if err != nil || currentPID != pid || currentID != id {
+		t.Errorf("cannot verify test server %d during cleanup: %v", pid, err)
+		return
+	}
+	killTestOwner(t, proc, scope)
+}
+
+func killTestOwner(t *testing.T, proc *os.Process, scope string) {
+	t.Helper()
+	if err := proc.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		conn, err := net.DialTimeout("unix", scope, time.Second)
 		if errors.Is(err, unix.ECONNREFUSED) {
 			return
 		}
 		if err != nil {
-			t.Error(err)
-			return
+			t.Fatal(err)
 		}
-		if currentPID == pid && currentID == id {
-			if err := proc.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-				t.Error(err)
-			}
+		conn.Close()
+		if time.Now().After(deadline) {
+			t.Fatal("ownership socket remained bound after forced exit")
 		}
-	})
-	return proc
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func testPeer(scope string) (int, string, error) {
@@ -251,6 +328,7 @@ func isolated(t *testing.T) (string, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { stopTestServer(t, binary, scope) })
 	return home, binary, scope
 }
 
@@ -288,7 +366,7 @@ func failure(t *testing.T, cmd *exec.Cmd, hint string) {
 }
 
 func TestCompetingStarts(t *testing.T) {
-	home, binary, scope := isolated(t)
+	home, binary, _ := isolated(t)
 	dirs := []string{t.TempDir(), t.TempDir()}
 	data := []string{home + "/data1", home + "/data2"}
 	var children [2]*exec.Cmd
@@ -304,9 +382,6 @@ func TestCompetingStarts(t *testing.T) {
 	for i, cmd := range children {
 		if err := cmd.Wait(); err != nil {
 			t.Fatalf("start %d: %v", i, err)
-		}
-		if i == 0 {
-			testOwner(t, scope)
 		}
 	}
 	url := outputs[0].String()
@@ -327,7 +402,7 @@ func TestCompetingStarts(t *testing.T) {
 }
 
 func TestStartupRecovery(t *testing.T) {
-	home, binary, scope := isolated(t)
+	home, binary, _ := isolated(t)
 	data := home + "/data"
 	start := func() *exec.Cmd { return command(t, binary, home, data, "server-start", "--json") }
 	state := func() string { return output(t, command(t, binary, home, data, "server-state")) }
@@ -371,7 +446,6 @@ func TestStartupRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := output(t, start())
-	testOwner(t, scope)
 	if got := output(t, start()); got != first {
 		t.Fatalf("retry: %q", got)
 	}
@@ -410,7 +484,6 @@ func TestUnsafeDiscovery(t *testing.T) {
 	}
 	owner.Close()
 	live := output(t, command(t, binary, home, data, "server-start"))
-	testOwner(t, scope)
 	record, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -494,24 +567,7 @@ func TestShutdownRecovery(t *testing.T) {
 			t.Fatalf("state: %q", got)
 		}
 		if stop == "kill" {
-			if err := owner.Kill(); err != nil {
-				t.Fatal(err)
-			}
-			deadline := time.Now().Add(5 * time.Second)
-			for {
-				conn, err := net.DialTimeout("unix", scope, time.Second)
-				if errors.Is(err, unix.ECONNREFUSED) {
-					break
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				conn.Close()
-				if time.Now().After(deadline) {
-					t.Fatal("ownership socket remained bound after forced exit")
-				}
-				time.Sleep(5 * time.Millisecond)
-			}
+			killTestOwner(t, owner, scope)
 			if _, err := os.Stat(path); err != nil {
 				t.Fatal("expected stale record after forced exit")
 			}
@@ -540,7 +596,6 @@ func drainOnStop(t *testing.T, successor bool) {
 	home, binary, scope := isolated(t)
 	data := home + "/data"
 	url := strings.TrimSpace(output(t, command(t, binary, home, data, "server-start")))
-	testOwner(t, scope)
 	record, err := os.ReadFile(home + "/runtime/wip/server.json")
 	if err != nil {
 		t.Fatal(err)

@@ -33,7 +33,6 @@ func sessionServerWithScope(t *testing.T) (func(...string) *exec.Cmd, *sql.DB, s
 	data := filepath.Join(home, "data")
 	cmd := func(args ...string) *exec.Cmd { return command(t, binary, home, data, args...) }
 	output(t, cmd("server-start"))
-	testOwner(t, scope)
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(data, "wip", "wip.db")+"?mode=ro")
 	if err != nil {
 		t.Fatal(err)

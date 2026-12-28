@@ -9,7 +9,7 @@ import (
 )
 
 func TestStepFinishRestart(t *testing.T) {
-	cmd, db, scope := sessionServerWithScope(t)
+	cmd, db := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
 	id := strings.TrimSpace(run("session-start", "--project-id", "ader", "--issue", "goal", "--branch", "main", "--working-tree", "/missing"))
 	write, err := sql.Open("sqlite", cmd("server-state").Dir+"/data/wip/wip.db")
@@ -38,7 +38,6 @@ func TestStepFinishRestart(t *testing.T) {
 		if outcome == "interrupted" {
 			run("server-stop")
 			run("server-start")
-			testOwner(t, scope)
 			var unchanged int
 			err := db.QueryRow(`SELECT count(*) FROM steps JOIN sessions USING(session_id)
  WHERE session_id=? AND step_id=? AND steps.started_at=last_activity_at AND steps.started_at=? AND steps.finished_at IS NULL AND outcome IS NULL AND finish_observed=0`, id, step, start).Scan(&unchanged)

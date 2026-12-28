@@ -17,7 +17,7 @@ import (
 )
 
 func TestDashboard(t *testing.T) {
-	home, binary, scope := isolated(t)
+	home, binary, _ := isolated(t)
 	config := filepath.Join(home, "config")
 	passwordFile := filepath.Join(config, "wip", "dashboard-password")
 	if err := os.MkdirAll(filepath.Dir(passwordFile), 0700); err != nil {
@@ -31,7 +31,6 @@ func TestDashboard(t *testing.T) {
 	run := func(args ...string) string { return output(t, cmd(args...)) }
 	start := func() string {
 		started := run("server-start", "--json")
-		testOwner(t, scope)
 		var state struct{ Endpoint string }
 		if err := json.Unmarshal([]byte(started), &state); err != nil || !strings.HasSuffix(state.Endpoint, "/rpc") {
 			t.Fatalf("server-start: %q", started)
@@ -51,7 +50,6 @@ func TestDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out, err := relative.CombinedOutput(); err == nil {
-		testOwner(t, scope)
 		t.Fatal("started with a relative configuration root")
 	} else if !strings.Contains(string(out), "XDG_CONFIG_HOME") || run("server-state") != "stopped\n" {
 		t.Fatalf("relative configuration: %q, %v", out, err)
@@ -211,7 +209,6 @@ func TestDashboard(t *testing.T) {
 	write("legacy plaintext", 0600)
 	legacy := cmd("server-start")
 	if out, err := legacy.CombinedOutput(); err == nil {
-		testOwner(t, scope)
 		t.Fatal("accepted plaintext")
 	} else if !strings.Contains(string(out), "wip password-set") || strings.Contains(string(out), "legacy plaintext") {
 		t.Fatal("unsafe legacy diagnostic")

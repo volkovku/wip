@@ -15,7 +15,7 @@ import (
 // Exercise each registered command on the same clean installation. The CLI
 // runs with no tools on PATH, including Git. The backup is taken after stop.
 func TestReleaseWorkflow(t *testing.T) {
-	home, binary, scope := isolated(t)
+	home, binary, _ := isolated(t)
 	data := home + "/data"
 	commandFor := func(args ...string) *exec.Cmd {
 		c := command(t, binary, home, data, args...)
@@ -27,7 +27,6 @@ func TestReleaseWorkflow(t *testing.T) {
 		t.Fatal(got)
 	}
 	endpoint := run("server-start")
-	testOwner(t, scope)
 	if got := run("server-state"); got != "running "+endpoint {
 		t.Fatal(got)
 	}
@@ -222,7 +221,6 @@ func TestReleaseWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	run("server-start")
-	testOwner(t, scope)
 	if after := verify(); !slices.Equal(before, after) {
 		t.Fatal("restore changed session identity, revisions, history or evidence")
 	}

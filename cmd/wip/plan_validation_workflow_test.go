@@ -13,7 +13,7 @@ import (
 )
 
 func TestStoredPlanWorkflow(t *testing.T) {
-	home, binary, scope := isolated(t)
+	home, binary, _ := isolated(t)
 	dir := t.TempDir()
 	worktree := dir + "/missing"
 	cmd := func(args ...string) *exec.Cmd {
@@ -23,7 +23,6 @@ func TestStoredPlanWorkflow(t *testing.T) {
 	}
 	output(t, cmd("server-start"))
 	defer output(t, cmd("server-stop"))
-	testOwner(t, scope)
 	id := strings.TrimSpace(output(t, cmd("session-start", "--project-id", "reader", "--issue", "Improve navigation", "--branch", "demo", "--working-tree", worktree)))
 	c := editorCLI{t, cmd, id}
 

@@ -34,7 +34,7 @@ func rejectPassword(t *testing.T, cmd *exec.Cmd, code int) {
 }
 
 func TestPasswordLimits(t *testing.T) {
-	home, binary, scope := isolated(t)
+	home, binary, _ := isolated(t)
 	dir := home + "/config/wip"
 	path := dir + "/dashboard-password"
 	set := func(value string) *exec.Cmd {
@@ -88,7 +88,6 @@ func TestPasswordLimits(t *testing.T) {
 		t.Helper()
 		cmd := passwordCommand(t, binary, "server-start")
 		if err := cmd.Run(); err == nil {
-			testOwner(t, scope)
 			t.Fatal("started with unsafe configuration")
 		}
 	}
