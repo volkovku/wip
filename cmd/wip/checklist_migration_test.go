@@ -226,3 +226,29 @@ func TestCriterionMapMixedLists(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCriterionMapLiteralMarkdown(t *testing.T) {
+	const source = "# Goal\n## Acceptance criteria\n### Group\n- ### Task header\n- Move\n  - [x] Example\n- Keep\n\n```text\n## Task 9 Fake\n- [x] Another example\n```\n## Implementation\n- [ ] Prepare"
+	c := newEditor(t, source)
+	defer output(t, c.cmd("server-stop"))
+	for i, revision := range []string{"1", "2", "3"} {
+		raw := c.run("plan-validate", "--json")
+		if !strings.Contains(raw, []string{`"item":1,"text":"Group\n### Task header"`, `"item":1,"text":"Group\nMove\n- [x] Example"`, `"item":1,"text":"Group\nKeep`}[i]) || strings.Contains(raw, `"item":4`) {
+			t.Fatal(raw)
+		}
+		c.run("criterion-map", "1", "--task-id", "1", "--revision", revision)
+	}
+	doc := c.run("plan-export")
+	for _, want := range []string{"### Criterion 1\n````text\nGroup\n### Task header\n````", "### Criterion 2\n````text\nGroup\nMove\n- [x] Example\n````", "### Criterion 3\nGroup\nKeep", "## Task 9 Fake", "- [x] Another example"} {
+		if !strings.Contains(doc, want) {
+			t.Fatal(doc)
+		}
+	}
+	if strings.Contains(doc, "Unmapped criteria") {
+		t.Fatal(doc)
+	}
+	c.run("plan-approve", "--revision", "4")
+	if got := c.run("task-list"); got != "#1 open Prepare\n" {
+		t.Fatal(got)
+	}
+}
