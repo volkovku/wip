@@ -50,14 +50,7 @@ func (result PlanList) matches(method string) bool {
 		if result.TaskID == 0 && result.Scope != "session" || result.TaskID > 0 && result.Scope != "task" {
 			return false
 		}
-		seen := map[string]bool{}
-		for _, name := range *result.Checks {
-			if !safePlanText(name) || name == "" || name != strings.Join(strings.Fields(name), " ") || seen[name] {
-				return false
-			}
-			seen[name] = true
-		}
-		return true
+		return validCheckNames(*result.Checks)
 	}
 	if result.Scope != "" || result.Checks != nil {
 		return false
@@ -130,4 +123,15 @@ func planList(ctx context.Context, method string, fields map[string]json.RawMess
 type ScopedRule struct {
 	Rule
 	TaskID int64 `json:"task_id,omitempty"`
+}
+
+func validCheckNames(names []string) bool {
+	seen := map[string]bool{}
+	for _, name := range names {
+		if !safePlanText(name) || name == "" || name != strings.Join(strings.Fields(name), " ") || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
+	return true
 }

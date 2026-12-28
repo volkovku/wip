@@ -79,7 +79,7 @@ func TestPlanBoundaries(t *testing.T) {
 			t.Fatalf("invalid input: %s", got)
 		}
 	}
-	for _, method := range []string{"plan.preview", "plan.export"} {
+	for _, method := range []string{"plan.preview", "plan.export", "plan.show"} {
 		for _, raw := range []string{`"1"`, "0", "null", "1.5", "-1", "9223372036854775808", "1,\"revision\":1"} {
 			if got := sendStep(handler, method, selector+`,"revision":`+raw+`}`).Body.String(); !hasErrorCode(got, rpc.CodeInvalidParams) {
 				t.Fatal(got)
@@ -188,7 +188,7 @@ func TestPlanTransactions(t *testing.T) {
 	if got := sendStep(handler, "plan.import", planThree).Body.String(); !hasErrorCode(got, rpc.CodeScopeClosed) {
 		t.Fatal(got)
 	}
-	for _, method := range []string{"plan.preview", "plan.export"} {
+	for _, method := range []string{"plan.preview", "plan.export", "plan.show"} {
 		if got := sendStep(handler, method, `{"session_id":"`+stepSession+`"}`).Body.String(); !strings.Contains(got, `"revision":3`) {
 			t.Fatal(got)
 		}

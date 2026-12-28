@@ -78,6 +78,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `plan-discard` | `plan.discard` | `session_id`, integer `revision`, optional `actor` |
 | `plan-export` | `plan.export` | `session_id`, optional integer `revision` |
 | `plan-preview` | `plan.preview` | `session_id`, optional integer `revision` |
+| `plan-show` | `plan.show` | `session_id`, optional integer `revision` |
 | `plan-approve` | `plan.approve` | `session_id`, integer `revision`, optional `actor` |
 | `plan-reject` | `plan.reject` | `session_id`, integer `revision`, `reason`, optional `actor` |
 | `task-start` | `task.start` | `session_id`, integer `task_id`, optional `actor` and `if_version` |
@@ -203,6 +204,8 @@ An immediate SQLite transaction allocates the next revision, stores the ordered 
 Schema 17 links each proposal to its approved base in `plan_drafts`. It keeps existing revisions and their task states intact. Before the first approval, edits and imports update the initial plan directly. Revision-scoped dependency edges can reference proposed tasks before activation. Graph validation checks endpoints against the saved definition. A `plan-drafted` event records an explicit copy. Later edits and imports inherit the base. The server reads the latest visible revision for plan views and its base for workflow operations. A `plan-discarded` event excludes that draft and its intermediate versions from default selection. Numbered views and history remain available.
 
 Approval applies the saved definition in one transaction. The server checks live steps again, reserves removed IDs, adds new tasks and compares obligations with the base. It reopens only closed tasks with changed requirements, criteria or named checks. Rejection preserves the draft and feedback. Neither rejection nor discard changes active task records. Competing approval and discard requests serialize under the writer lock.
+
+`plan.show` reads the [active scope](WORKFLOW.md#plan-revisions) and outstanding draft metadata in one SQLite transaction. A numbered request uses the same revision selector as preview. The server decodes the goal, description and shared sections from the selected definition and applies the same check normalization as validation. The draft summary contains only the revision and approval state. The query records an invocation and leaves workflow events intact.
 
 With `markdown` omitted, `plan.validate` reads the latest visible revision, its decision and dependencies in one transaction. For a draft, the same transaction checks whether a removed task has an unfinished step and returns -32010 if it does. Explicit null and blank values are invalid. The result adds `revision`, `approval`, the draft base as `active_revision` when applicable and prerequisite IDs as `requires` on dependent tasks.
 

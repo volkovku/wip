@@ -63,6 +63,8 @@ func execute(op cli.Operation) error {
 		return planApprove(ctx, op)
 	case "plan-export":
 		return planExport(ctx, op)
+	case "plan-show":
+		return planShow(ctx, op)
 	case "plan-preview":
 		return planPreview(ctx, op)
 	case "plan-import":

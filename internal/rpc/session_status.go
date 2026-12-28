@@ -50,6 +50,7 @@ type SessionMethods struct {
 	DraftPlan       PlanDrafter
 	DiscardPlan     PlanDecider
 	ReadPlan        PlanReader
+	PlanScope       PlanScopeReader
 	ImportPlan      PlanImporter
 	ValidatePlan    PlanValidator
 	FinishStep      StepFinisher

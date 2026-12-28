@@ -27,17 +27,25 @@ func (selector PlanSelector) matches(result PlanRevision) bool {
 	return err == nil && result.valid(id.String()) && (selector.Revision == nil || *selector.Revision == result.Revision)
 }
 
-func readPlan(ctx context.Context, fields map[string]json.RawMessage, read PlanReader) (PlanRevision, string, string, *Error) {
+func parsePlanSelector(fields map[string]json.RawMessage) (PlanSelector, *Error) {
 	var selector PlanSelector
 	if len(fields) < 1 || len(fields) > 2 || !nonblank(fields["session_id"], &selector.SessionID) || len(fields) == 2 && (jsonv2.Unmarshal(fields["revision"], &selector.Revision) != nil || selector.Revision == nil) || !selector.valid() {
-		return PlanRevision{}, "", "", &Error{CodeInvalidParams, "Invalid params"}
+		return PlanSelector{}, &Error{CodeInvalidParams, "Invalid params"}
+	}
+	id, _ := uuid.Parse(selector.SessionID)
+	selector.SessionID = id.String()
+	return selector, nil
+}
+
+func readPlan(ctx context.Context, fields map[string]json.RawMessage, read PlanReader) (PlanRevision, string, string, *Error) {
+	selector, rejection := parsePlanSelector(fields)
+	if rejection != nil {
+		return PlanRevision{}, "", "", rejection
 	}
 	if read == nil {
 		return PlanRevision{}, "", "", &Error{CodeMethodNotFound, "Method not found"}
 	}
-	id, _ := uuid.Parse(selector.SessionID)
-	selector.SessionID = id.String()
 	revision, markdown, html, err := read(ctx, selector)
-	_, rejection := planResult(nil, err)
+	_, rejection = planResult(nil, err)
 	return revision, markdown, html, rejection
 }

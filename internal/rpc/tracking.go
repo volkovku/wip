@@ -17,6 +17,7 @@ var sessionMethods = map[string]bool{
 	"plan.preview": false, "plan.export": false, "plan.import": true, "plan.reject": true, "plan.approve": true,
 	"plan.edit":     true,
 	"plan.validate": false,
+	"plan.show":     false,
 	"plan.draft":    true, "plan.discard": true,
 	"step.start": true, "step.finish": true,
 	"session.history": false, "session.status": false, "session.next": false, "session.verify": true,

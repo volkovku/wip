@@ -159,6 +159,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = planDiscard(ctx, params, sessions.DiscardPlan, started, id)
 	case "plan.export":
 		reply.Result, reply.Error = planExport(ctx, params, sessions.ReadPlan)
+	case "plan.show":
+		reply.Result, reply.Error = planShow(ctx, params, sessions.PlanScope)
 	case "plan.preview":
 		reply.Result, reply.Error = planPreview(ctx, params, sessions.ReadPlan)
 	case "plan.import":

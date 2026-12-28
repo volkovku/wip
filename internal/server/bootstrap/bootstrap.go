@@ -228,6 +228,7 @@ func Serve() error {
 		ImportPlan:       store.ImportPlan(db, time.Now),
 		ValidatePlan:     store.ValidatePlan(db),
 		ReadPlan:         store.ReadPlan(db),
+		PlanScope:        store.PlanScope(db),
 		StartStep:        store.StartStep(db, time.Now),
 		FinishStep:       store.FinishStep(db, time.Now),
 	})

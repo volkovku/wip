@@ -380,11 +380,15 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 		return nil
 	}
 
-	for _, view := range []string{"export", "preview"} {
+	for _, view := range []string{"export", "preview", "show"} {
 		op := &Operation{}
-		show := command("plan-"+view, "plan."+view, "Read the plan "+view, op)
+		description, defaultView := "Read the plan "+view, "latest"
+		if view == "show" {
+			description, defaultView = "Read the active plan scope", "active plan"
+		}
+		show := command("plan-"+view, "plan."+view, description, op)
 		show.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
-		show.Flags().String("revision", "", "Positive revision number (default latest)")
+		show.Flags().String("revision", "", "Positive revision number (default "+defaultView+")")
 		show.PreRunE = func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("revision") {
 				raw, _ := cmd.Flags().GetString("revision")

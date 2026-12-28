@@ -231,8 +231,13 @@ While paused, allow reads and ordinary check reports about ongoing work. Reject 
 | `plan-discard --revision <n> [--actor <name>]` | `plan.discard` | Discard the current draft and resume its approved base |
 | `plan-export [--revision <n>]` | `plan.export` | Render the stored revision as Markdown |
 | `plan-preview [--revision <n>]` | `plan.preview` | Full plan with its revision and approval state |
+| `plan-show [--revision <n>]` | `plan.show` | Goal, description, shared requirements and session checks |
 | `plan-approve --revision <n> [--actor <name>]` | `plan.approve` | Record approval of the previewed revision |
 | `plan-reject --revision <n> --reason <text> [--actor <name>]` | `plan.reject` | Record the rejection and requested changes against that revision |
+
+Run `wip plan-show --session-id "$session_id"` to read the scope used by `session-next` and `task-show`. Before the first approval, the command shows the current pending or rejected plan. After approval, it shows the approved scope and identifies any outstanding draft by revision and approval state. A session without a plan returns an error.
+
+Use `--revision 4` to inspect revision 4 directly, including a discarded draft. A draft view includes the approved base as `active_revision`. With `--json`, the result includes `session_id`, `project_id`, `revision`, `approval`, `goal`, `description`, ordered `shared_requirements` with `id` and `text`, and distinct normalized `session_checks` in first appearance order. The default view includes `draft` with `revision` and `approval` when a proposal awaits a decision or revision.
 
 Use `plan-edit` to record the agreed scope before adding tasks. In a session without a plan, supply a goal to create revision 1 with no tasks. The first `task-add` preserves that scope and creates revision 2.
 
