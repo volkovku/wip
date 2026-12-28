@@ -280,3 +280,107 @@ func TestCriterionMapGroupNotes(t *testing.T) {
 	}
 	c.run("plan-approve", "--revision", "5")
 }
+
+func TestCriterionMapStandaloneExamples(t *testing.T) {
+	const example = "### Example\n```text\n- Fake\n### Heading\n```"
+	const task = "\n## Implementation\n- [ ] Prepare"
+	for _, tc := range []struct {
+		name, source, item, literal string
+	}{
+		{"grouped", "# Goal\n## Acceptance criteria\n" + example + "\n### Real\n- Visible" + task, "Real\nVisible", example},
+		{"example only", "# Goal\n## Acceptance criteria\n" + example + task, "", example},
+		{"bare hyphen", "# Goal\n## Acceptance criteria\n-" + task, "-", "-"},
+		{"canonical", "# Goal\n## Unmapped criteria\n-\n## Task 1 Prepare", "-", "-"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newEditor(t, tc.source)
+			defer output(t, c.cmd("server-stop"))
+			raw := c.run("plan-validate", "--json")
+			var validation rpc.PlanValidation
+			if err := json.Unmarshal([]byte(raw), &validation); err != nil {
+				t.Fatal(err)
+			}
+			revision := "1"
+			if tc.item != "" {
+				if validation.Status != "unresolved" || len(validation.UnmappedItems) != 1 || validation.UnmappedItems[0].Text != tc.item {
+					t.Fatal(raw)
+				}
+				c.reject("unmapped criteria", "plan-approve", "--revision", "1")
+				c.run("criterion-map", "1", "--task-id", "1", "--revision", "1")
+				revision = "2"
+			} else if validation.Status != "ready" || len(validation.UnmappedItems) != 0 {
+				t.Fatal(raw)
+			}
+			doc := c.run("plan-export")
+			if strings.Contains(doc, "Unmapped criteria") || !strings.Contains(doc, tc.literal) {
+				t.Fatal(doc)
+			}
+			if got := c.run("plan-validate", "--json"); !strings.Contains(got, `"status":"ready"`) || strings.Contains(got, "unmapped") {
+				t.Fatal(got)
+			}
+			c.run("plan-approve", "--revision", revision)
+		})
+	}
+}
+
+func TestCriterionMapWrappedExport(t *testing.T) {
+	c := newEditor(t, groupedChecklist)
+	defer output(t, c.cmd("server-stop"))
+	export := c.run("plan-export")
+	path := c.cmd("server-state").Dir + "/copy.md"
+	if err := os.WriteFile(path, []byte(export), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before := c.run("plan-validate", "--json")
+	c.run("plan-import", path)
+	if got := c.run("plan-validate", "--json"); got != strings.Replace(before, `"revision":1`, `"revision":2`, 1) {
+		t.Fatal(got)
+	}
+	c.reject("unmapped criteria", "plan-approve", "--revision", "2")
+	c.run("criterion-map", "1", "--task-id", "1", "--revision", "2")
+}
+
+func TestCriterionMapFourBacktickFence(t *testing.T) {
+	const code = "````go\n- Fake\n### Heading\n````"
+	c := newEditor(t, "# Goal\n## Unmapped criteria\n- First\n\n"+code+"\n\n- Second\n## Task 1 Prepare")
+	defer output(t, c.cmd("server-stop"))
+	raw := c.run("plan-validate", "--json")
+	var validation rpc.PlanValidation
+	if err := json.Unmarshal([]byte(raw), &validation); err != nil || len(validation.UnmappedItems) != 2 ||
+		!strings.HasPrefix(validation.UnmappedItems[0].Text, "First") || validation.UnmappedItems[1].Text != "Second" {
+		t.Fatal(raw, err)
+	}
+	c.run("criterion-map", "1", "--task-id", "1", "--revision", "1")
+	if got := c.run("plan-validate", "--json"); !strings.Contains(got, `"unmapped_items":[{"item":1,"text":"Second"}]`) {
+		t.Fatal(got)
+	}
+	c.run("criterion-map", "1", "--task-id", "1", "--revision", "2")
+	if got := c.run("plan-export"); strings.Count(got, code) != 1 || strings.Contains(got, "Unmapped criteria") {
+		t.Fatal(got)
+	}
+	c.run("plan-approve", "--revision", "3")
+}
+
+func TestCriterionMapOrderedList(t *testing.T) {
+	const source = "# Goal\n## Acceptance criteria\n### Hi\nIntro.\n1. One\n2. Two\n3. Three\n## Implementation\n- [ ] Prepare"
+	c := newEditor(t, source)
+	defer output(t, c.cmd("server-stop"))
+	want := []string{"Hi\nOne", "Hi\nTwo", "Hi\nThree"}
+	for i, revision := range []string{"1", "2", "3"} {
+		raw := c.run("plan-validate", "--json")
+		var result rpc.PlanValidation
+		if err := json.Unmarshal([]byte(raw), &result); err != nil || len(result.UnmappedItems) != len(want[i:]) {
+			t.Fatal(raw, err)
+		}
+		for j, item := range result.UnmappedItems {
+			if item.Item != j+1 || item.Text != want[i+j] {
+				t.Fatal(raw)
+			}
+		}
+		c.run("criterion-map", "1", "--task-id", "1", "--revision", revision)
+	}
+	if got := c.run("plan-export"); !strings.Contains(got, "### Hi\nIntro.") || strings.Contains(got, "Unmapped criteria") {
+		t.Fatal(got)
+	}
+	c.run("plan-approve", "--revision", "4")
+}
