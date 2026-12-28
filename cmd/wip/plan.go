@@ -14,7 +14,7 @@ func planError(err error) error {
 		switch rejected.Code {
 		case rpc.CodeApprovalRequired:
 			return errors.New(rejected.Message)
-		case rpc.CodeExampleNotFound, rpc.CodeCheckNotFound, rpc.CodeDuplicateCheck, rpc.CodeCriterionNotFound, rpc.CodeRequirementNotFound, rpc.CodeDependencyNotFound, rpc.CodeInvalidDependency, rpc.CodeDuplicateDependency, rpc.CodeDependencyCycle, rpc.CodeLinkedTask:
+		case rpc.CodeUnmappedItemNotFound, rpc.CodeExampleNotFound, rpc.CodeCheckNotFound, rpc.CodeDuplicateCheck, rpc.CodeCriterionNotFound, rpc.CodeRequirementNotFound, rpc.CodeDependencyNotFound, rpc.CodeInvalidDependency, rpc.CodeDuplicateDependency, rpc.CodeDependencyCycle, rpc.CodeLinkedTask:
 			return errors.New(rejected.Message)
 		case rpc.CodeTaskNotFound:
 			return errors.New(rejected.Message)

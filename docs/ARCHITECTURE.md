@@ -101,7 +101,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `session-resume` | `session.resume` | `session_id`, optional `actor` |
 | `session-review` | `session.review` | `session_id`, `report` |
 | `session-finish` | `session.finish` | `session_id` |
-| `task-add` | `task.add` | `session_id`, `summary`, optional `details` |
+| `task-add` | `task.add` | `session_id`, `summary`, optional `details` and integer `requires` |
 | `task-edit` | `task.edit` | `session_id`, `task_id`, at least one of `summary` and `details` |
 | `task-delete` | `task.delete` | `session_id`, `task_id` |
 | `task-move` | `task.move` | `session_id`, `task_id`, one-based `position` |
@@ -117,6 +117,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `requirement-delete` | `requirement.delete` | `session_id`, `requirement_id` |
 | `requirement-list` | `requirement.list` | `session_id`, optional `task_id` |
 | `criterion-add` | `criterion.add` | `session_id`, `task_id`, `text` |
+| `criterion-map` | `criterion.map` | `session_id`, integer `item`, integer `task_id`, integer `revision` |
 | `criterion-edit` | `criterion.edit` | `session_id`, `criterion_id`, `text` |
 | `criterion-delete` | `criterion.delete` | `session_id`, `criterion_id` |
 | `criterion-list` | `criterion.list` | `session_id`, `task_id` |
@@ -210,11 +211,17 @@ Approval applies the saved definition in one transaction. The server checks live
 
 With `markdown` omitted, `plan.validate` reads the latest visible revision, its decision and dependencies in one transaction. For a draft, the same transaction checks whether a removed task has an unfinished step and returns -32010 if it does. Explicit null and blank values are invalid. The result adds `revision`, `approval`, the draft base as `active_revision` when applicable and prerequisite IDs as `requires` on dependent tasks.
 
+For a stored plan with unresolved criteria, `plan.validate` retains `unmapped` and returns `unmapped_items` in source order. Each entry has a one-based `item` and `text`. The server reads legacy text fences and uses Markdown list boundaries to preserve heading context and literal examples. It bounds repeated heading expansion before constructing the response.
+
 With `markdown` supplied, `plan.validate` runs the same import checks in a transaction that rolls back before the dispatcher completes the invocation. The result contains the session and project identifiers, status, task criteria and normalized check names. Unmapped criteria include a diagnostic. Invalid candidates use the corresponding import error code. A later import evaluates the candidate again against the current session.
 
 `plan.edit` writes the goal and its body to the existing plan definition. A first edit requires a goal. The server checks the Markdown round trip before committing the revision, activity and `plan-edited` event with the successful invocation. The result includes the pending revision and its approved base when drafting.
 
 Each [individual edit](WORKFLOW.md#task-editing-and-dependencies) creates a pending revision under the same writer lock. The server allocates IDs inside the session, preserves previous revisions and copies the dependency graph forward with any requested change. A Markdown round trip preserves prerequisite IDs across reordering. Validate the graph before accepting a new revision. A new task can initialize the plan from the session issue. Task order and stable IDs are independent.
+
+`criterion.map` checks the latest visible revision under the writer lock before resolving the numbered item. It allocates a fresh criterion ID, removes the selected item and commits the new pending revision with a `criterion-mapped` event. A stale revision returns -32015. A missing item returns -32052. Approval remains blocked while unresolved items remain.
+
+With `requires`, `task.add` checks the prerequisite against the selected proposal and inserts the edge alongside the new task in the transaction that records `task-added`. The result includes `requires`. A self-reference returns -32031. A missing task returns -32002.
 
 An invalid position returns -32030. Dependency errors use -32031 for invalid endpoints, -32032 for a duplicate, -32033 for a cycle, -32034 for deleting a linked task and -32035 for a missing edge. Missing requirements and criteria return -32036 and -32037 respectively.
 

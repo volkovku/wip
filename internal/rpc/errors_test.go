@@ -60,6 +60,7 @@ func TestRPCErrorCodes(t *testing.T) {
 		{"CodeExampleNotFound", rpc.CodeExampleNotFound, -32044},
 		{"CodeTaskOpen", rpc.CodeTaskOpen, -32050},
 		{"CodeUnmappedCriteria", rpc.CodeUnmappedCriteria, -32051},
+		{"CodeUnmappedItemNotFound", rpc.CodeUnmappedItemNotFound, -32052},
 		{"CodeStaleReview", rpc.CodeStaleReview, -32060},
 		{"CodeInvalidCorrection", rpc.CodeInvalidCorrection, -32061},
 	} {

@@ -85,7 +85,11 @@ func validationText(result rpc.PlanValidation) string {
 		}
 	}
 	if result.Unmapped != "" {
-		fmt.Fprintf(&out, "Unmapped criteria:\n%s\n%s\n", result.Unmapped, result.Diagnostic)
+		fmt.Fprintf(&out, "Unmapped criteria:\n%s\n", result.Unmapped)
+		for _, entry := range result.UnmappedItems {
+			fmt.Fprintf(&out, "%d. %s\n", entry.Item, entry.Text)
+		}
+		fmt.Fprintln(&out, result.Diagnostic)
 	}
 	return out.String()
 }

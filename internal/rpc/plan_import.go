@@ -30,7 +30,7 @@ type PlanDraft struct {
 type PlanImporter func(context.Context, PlanImportParams, time.Time, json.RawMessage) (json.RawMessage, error)
 
 var ErrInvalidPlan = errors.New("invalid plan Markdown")
-var ErrUnmappedCriteria = errors.New("unmapped criteria. Ask for explicit task IDs, then edit the export and reimport")
+var ErrUnmappedCriteria = errors.New("unmapped criteria. Run wip plan-validate and use criterion-map with explicit task IDs before approval")
 var ErrDuplicatePlanID = errors.New("duplicate plan ID")
 var ErrActiveTask = errors.New("active task")
 var ErrRetiredTask = errors.New("retired task")

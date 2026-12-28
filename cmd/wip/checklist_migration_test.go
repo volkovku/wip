@@ -1,12 +1,15 @@
 package main_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/volkovku/wip/internal/rpc"
 )
 
 func TestChecklistMigration(t *testing.T) {
@@ -85,4 +88,141 @@ func TestIndentedLegacyEvidence(t *testing.T) {
 	report := strings.Replace(failedCheck, "failed", "passed", 1)
 	c.run("task-check", "1", strings.TrimSuffix(report, "}")+`,"criterion_id":1}`)
 	c.reject("go test ./...", "task-done", "1")
+}
+
+const groupedChecklist = "# Goal\n## Acceptance criteria\n- Task 2: Visible\n- Repeat\n- Repeat\n" +
+	"### Resize\n- Keep selection\n  after resize\n- Keep focus\n  ```text\n  - example\n  ### Fake\n  ```\n" +
+	"### Close\n- Hide preview\n## Implementation\n- [ ] Prepare\n- [ ] Resize\n## Checkpoint\nPreserve this note."
+
+func TestStoredCriterionItems(t *testing.T) {
+	c := newEditor(t, groupedChecklist)
+	defer output(t, c.cmd("server-stop"))
+	raw := c.run("plan-validate", "--json")
+	var result rpc.PlanValidation
+	if err := json.Unmarshal([]byte(raw), &result); err != nil {
+		t.Fatal(err)
+	}
+	const original = "````text\n- Task 2: Visible\n- Repeat\n- Repeat\n\n### Resize\n- Keep selection\n  after resize\n- Keep focus\n  ```text\n  - example\n  ### Fake\n  ```\n\n### Close\n- Hide preview\n````"
+	if result.Revision != 1 || result.Status != "unresolved" || result.Unmapped != original {
+		t.Fatal(raw)
+	}
+	const items = `"unmapped_items":[{"item":1,"text":"Task 2: Visible"},{"item":2,"text":"Repeat"},{"item":3,"text":"Repeat"},{"item":4,"text":"Resize\nKeep selection\nafter resize"},{"item":5,"text":"Resize\nKeep focus\n` + "\x60\x60\x60" + `text\n- example\n### Fake\n` + "\x60\x60\x60" + `"},{"item":6,"text":"Close\nHide preview"}]`
+	if !strings.Contains(raw, items) {
+		t.Fatal(raw)
+	}
+	if got := c.run("plan-validate"); !strings.Contains(got, "2. Repeat\n3. Repeat\n4. Resize\nKeep selection\nafter resize") || !strings.Contains(got, "6. Close\nHide preview") {
+		t.Fatal(got)
+	}
+}
+
+func TestUnmappedMultilineCriteria(t *testing.T) {
+	const source = "# Goal\n## Acceptance criteria\n- Task 2: Visible\n- Repeat\n  after resize\n- Repeat\n  on close\n## Implementation\n- [ ] Prepare\n- [ ] Resize"
+	c := newEditor(t, source)
+	defer output(t, c.cmd("server-stop"))
+	raw := c.run("plan-validate", "--json")
+	for _, expected := range []string{
+		`"criteria":[{"id":1,"text":"Visible"}]`,
+		`"unmapped_items":[{"item":1,"text":"Repeat\nafter resize"},{"item":2,"text":"Repeat\non close"}]`,
+	} {
+		if !strings.Contains(raw, expected) {
+			t.Fatal(raw)
+		}
+	}
+}
+
+func TestCriterionMap(t *testing.T) {
+	source := strings.NewReplacer("- Task 2: Visible\n", "", "- [ ] Resize\n", "- [ ] Resize\n  - Criterion: Visible\n  - Check: focused\n").Replace(groupedChecklist)
+	c := newEditor(t, source)
+	defer output(t, c.cmd("server-stop"))
+	path := c.cmd("server-state").Dir + "/input.md"
+	before := c.run("session-history", "--json")
+	c.reject("item not found", "criterion-map", "6", "--task-id", "2", "--revision", "1")
+	c.reject("task not found", "criterion-map", "1", "--task-id", "99", "--revision", "1")
+	if got := c.run("session-history", "--json"); got != before {
+		t.Fatal(got)
+	}
+	if got := c.run("criterion-map", "2", "--task-id", "2", "--revision", "1", "--json"); !strings.Contains(got, `"criterion_id":2`) || !strings.Contains(got, `"revision":2,"approval":"pending","task_id":2`) {
+		t.Fatal(got)
+	}
+	output(t, c.cmd("server-stop"))
+	output(t, c.cmd("server-start"))
+	before = c.run("session-history", "--json")
+	c.reject("superseded revision", "criterion-map", "2", "--task-id", "2", "--revision", "1")
+	c.reject("unmapped criteria", "plan-approve", "--revision", "2")
+	if got := c.run("session-history", "--json"); got != before || strings.Count(got, "criterion-mapped") != 1 {
+		t.Fatal(got)
+	}
+	if got := c.run("plan-validate", "--json"); !strings.Contains(got, `"status":"unresolved"`) ||
+		!strings.Contains(got, `"unmapped_items":[{"item":1,"text":"Repeat"},{"item":2,"text":"Resize\nKeep selection\nafter resize"}`) {
+		t.Fatal(got)
+	}
+	if got := c.run("plan-preview"); !strings.Contains(got, "criterion-map") || !strings.Contains(got, "Preserve this note.") {
+		t.Fatal(got)
+	}
+	for i, revision := range []string{"2", "3", "4", "5"} {
+		if got := c.run("criterion-map", "1", "--task-id", "2", "--revision", revision); got != []string{"3\n", "4\n", "5\n", "6\n"}[i] {
+			t.Fatal(got)
+		}
+	}
+	if got := c.run("plan-validate", "--json"); !strings.Contains(got, `"revision":6,"approval":"pending","status":"ready"`) || strings.Contains(got, "unmapped") ||
+		!strings.Contains(got, `"criteria":[{"id":1,"text":"Visible"},{"id":2,"text":"Repeat"},{"id":3,"text":"Repeat"},{"id":4,"text":"Resize\nKeep selection\nafter resize"}`) ||
+		!strings.Contains(got, `"id":6,"text":"Close\nHide preview"`) || !strings.Contains(got, `"checks":["focused"]`) {
+		t.Fatal(got)
+	}
+	if got := c.run("plan-preview"); strings.Contains(got, "Unmapped criteria") || !strings.Contains(got, "Preserve this note.") || !strings.Contains(got, "### Fake") {
+		t.Fatal(got)
+	}
+	c.run("plan-approve", "--revision", "6")
+	report := strings.NewReplacer("failed", "passed", "Check the highlight and counter.", "focused", `"revision":1`, `"revision":6`).Replace(failedCheck)
+	c.run("task-check", "2", report)
+	for _, id := range []string{"1", "2", "3", "4", "5", "6"} {
+		c.reject("criterion_id "+id+" is missing", "task-done", "2")
+		c.run("task-check", "2", strings.TrimSuffix(report, "}")+`,"criterion_id":`+id+"}")
+	}
+	c.run("task-done", "2")
+	if data, err := os.ReadFile(path); err != nil || string(data) != source {
+		t.Fatal(err, string(data))
+	}
+}
+
+func TestCriterionMapDraft(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Task 1 First\n## Task 2 Second\n### Requires\n- 1")
+	defer output(t, c.cmd("server-stop"))
+	c.run("plan-approve", "--revision", "1")
+	c.run("task-done", "1")
+	path := c.cmd("server-state").Dir + "/draft.md"
+	if err := os.WriteFile(path, []byte("# Goal\n## Unmapped criteria\n- New\n## Task 1 First\n## Task 2 Second"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.run("plan-import", path)
+	c.run("criterion-map", "1", "--revision", "2", "--task-id", "1")
+	if got := c.run("task-show", "1", "--json"); strings.Contains(got, "New") || !strings.Contains(got, "closed") {
+		t.Fatal(got)
+	}
+	if got := c.run("plan-validate", "--json"); !strings.Contains(got, `"requires":[1]`) || !strings.Contains(got, `"active_revision":1`) {
+		t.Fatal(got)
+	}
+	c.run("plan-discard", "--revision", "3")
+	c.run("plan-import", path)
+	if got := c.run("criterion-map", "1", "--revision", "4", "--task-id", "1"); got != "2\n" {
+		t.Fatal(got)
+	}
+	c.run("plan-approve", "--revision", "5")
+	c.reject("criterion_id 2 is missing", "task-done", "1")
+}
+
+func TestCriterionMapMixedLists(t *testing.T) {
+	const source = "# Goal\n## Acceptance criteria\n### Group\n```text\n- Fake\n### Example\n```\n\n- First\n* Second\n- Third\n## Implementation\n- [ ] Prepare"
+	c := newEditor(t, source)
+	defer output(t, c.cmd("server-stop"))
+	const items = `"unmapped_items":[{"item":1,"text":"Group\nFirst"},{"item":2,"text":"Group\nSecond"},{"item":3,"text":"Group\nThird"}]`
+	if got := c.run("plan-validate", "--json"); !strings.Contains(got, items) {
+		t.Fatal(got)
+	}
+	for _, revision := range []string{"1", "2", "3"} {
+		c.run("criterion-map", "1", "--task-id", "1", "--revision", revision)
+	}
+	if got := c.run("plan-preview"); strings.Contains(got, "Unmapped criteria") || !strings.Contains(got, "- Fake\n### Example") {
+		t.Fatal(got)
+	}
 }

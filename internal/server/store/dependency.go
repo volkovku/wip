@@ -66,6 +66,10 @@ func updateDependencies(ctx context.Context, tx *sql.Tx, method string, p rpc.Pl
 			return rpc.ErrDependencyNotFound
 		}
 		return err
+	case "task.add":
+		if p.Requires == 0 {
+			return nil
+		}
 	case "dependency.add":
 	default:
 		return err

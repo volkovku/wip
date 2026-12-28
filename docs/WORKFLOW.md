@@ -8,7 +8,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 Use `wip --help` for the command list and `wip <command> --help` for flags. The [installation guide](INSTALL.md) includes a complete example. Use the [discovery commands](#finding-a-session) to find a UUID, then pass it as `--session-id` to every [session command](#session-commands). Only `session-start` creates a session. It requires `--project-id`, `--issue`, `--branch` and `--working-tree`.
 
-All 67 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
+All 70 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
 
 ## Command names
 
@@ -278,7 +278,7 @@ Use the reported `revision` with `plan-preview --revision` and `plan-approve --r
 Run `wip plan-validate plan.md --session-id "$session_id" --json` to see which checks and criteria the server would require. When a task omits its prerequisite list, validation and import inherit that list from the draft if one exists, or from the current plan. The server records each attempt in the command log. Validation leaves the plan, approval, progress, activity and workflow history intact. Import repeats the checks against the session at that time. Both commands check that a draft preview and export will fit the response limit after discard.
 
 - `ready` means all criteria are mapped. Review the saved revision with `plan-preview` before deciding.
-- `unresolved` means approval requires mapping the items in `unmapped`. Follow the `diagnostic` to assign task IDs.
+- `unresolved` means approval requires mapping the items in `unmapped`. Stored validation also returns `unmapped_items` with one-based `item` numbers and `text` in source order. Each number applies only to the reported revision. Follow the `diagnostic` to assign task IDs.
 - Invalid input and runtime errors exit with code 1 and a diagnostic on stderr. Incorrect command arguments exit with code 2.
 
 Both statuses exit with code 0. JSON includes `session_id`, `project_id`, `status`, `session_checks` and `tasks` in plan order. Each task has `task_id`, `summary`, `criteria` with IDs and text, and `checks`. Validation collapses whitespace in check names and lists each distinct name once per scope in order of first appearance. Case matters. An empty `session_checks` array appears as `Session checks: none` in text. An instruction to run `go test ./...` in task prose creates no required check. Place the command in a list under `## Checks` to require a session report.
@@ -365,7 +365,7 @@ Use a titled checklist with top-level `- [ ]` and `- [x]` items under `## Implem
 - Keep navigation local.
 
 ## Acceptance criteria
-- Task 2: The second link remains selected.
+- The second link remains selected.
 
 ## Required checks
 - go test ./...
@@ -382,15 +382,14 @@ The previous worker reported that the fixture is ready.
 
 `Constraints`, `Shared constraints`, `Requirements` and `Shared requirements` become shared requirements. `Checks`, `Required checks` and `Session checks` contain session check lists. Use `- Task 2: ...` under `Acceptance criteria` or an indented `- Criterion: ...` under the task. An indented `- Check: ...` names a required task check. Two or four spaces work for these nested items. Fenced examples remain inert. Use `task-show 2` to inspect the effective rules. The preview and export retain other prose, mockups, fenced examples and the checkpoint as reported text. Imported notes never grant approval, create a passing report or record a review.
 
-If ownership is unclear, the preview shows `Unmapped criteria` and approval fails. Ask for explicit task IDs. In a separate copy of the export, move each item under the appropriate task as a `### Criterion <id>` section with a unique ID and remove the resolved section. Reimport the copy and preview the new revision. For subsequent changes to a legacy file, reconcile its tasks against the exported IDs by identity. Retain the IDs of existing tasks, assign unused IDs to new tasks and preserve any prerequisite lists. The original file stays untouched.
+If ownership is unclear, the preview shows `Unmapped criteria` and approval fails. Ask for explicit task IDs. Run `plan-validate` without a file to see numbered items, including repeated bullets, subheadings and continuation lines. Use `criterion-map` with the item number, destination task ID and reported revision. Each assignment creates a pending revision and prints the new criterion ID. Run validation again after each assignment because the remaining items receive new numbers. A stale revision fails without changing the plan. Review the final proposal and approve it explicitly. For subsequent changes to a legacy file, reconcile its tasks against the exported IDs by identity. Retain the IDs of existing tasks, assign unused IDs to new tasks and preserve any prerequisite lists. The original file stays untouched.
 
 ```sh
 wip plan-validate currentwork.md --session-id "$session_id"
 wip plan-import currentwork.md --session-id "$session_id"
-wip plan-preview --session-id "$session_id" > preview.html
-wip plan-export --session-id "$session_id" > migrated.md
-# Edit migrated.md with the agreed mappings and stable IDs.
-wip plan-import migrated.md --session-id "$session_id"
+wip plan-validate --session-id "$session_id"
+wip criterion-map 1 --task-id 2 --revision 1 --session-id "$session_id"
+wip plan-validate --session-id "$session_id"
 wip plan-preview --session-id "$session_id" > revised.html
 wip plan-approve --revision 2 --session-id "$session_id"
 ```
@@ -399,7 +398,7 @@ wip plan-approve --revision 2 --session-id "$session_id"
 
 | CLI command | JSON-RPC method | Result |
 | --- | --- | --- |
-| `task-add --summary <text> [--details <text>]` | `task.add` | Append a task and return its stable ID |
+| `task-add --summary <text> [--details <text>] [--requires <task_id>]` | `task.add` | Append a task and return its stable ID |
 | `task-edit 3 [--summary <text>] [--details <text>]` | `task.edit` | Update the supplied fields, requiring at least one |
 | `task-delete 3` | `task.delete` | Remove an inactive task from the plan while retaining its ID and history |
 | `task-move 3 --position <n>` | `task.move` | Move task 3 to a one-based position without renumbering tasks |
@@ -408,6 +407,8 @@ wip plan-approve --revision 2 --session-id "$session_id"
 | `dependency-list 3` | `dependency.list` | List direct prerequisites and their current states |
 
 Use `--session-id` on every command. With no existing plan, `task-add` takes the goal from the issue and creates revision 1. If the goal contains unsafe control characters, use `plan-edit` with a safe goal first. The original issue stays intact. Later tasks append to the current plan. A summary is one nonblank line. Omit a field to preserve it or use `--details=` to clear details. Task positions start at 1. Removing the last task leaves an empty pending revision. Its export has a `<!-- wip: no tasks -->` marker for re-import into an existing plan. The next task gets a new ID above every previous task ID.
+
+Use `task-add --summary "Resize dialog" --requires 1 --session-id "$session_id"` to append a task and its prerequisite in one revision. The prerequisite must exist in the current proposal, including a task added earlier in the same draft. The command returns the new task ID and includes the prerequisite as `requires` in JSON. Use `dependency-add` to add further prerequisites.
 
 Remove dependencies involving a task before deleting it. Reject cycles, self-dependencies, duplicates and references to missing tasks. A task becomes eligible only when all prerequisites are complete and any manual block has been cleared. Individual edits carry dependencies forward. Exports include a `### Requires` list of prerequisite IDs under each dependent task. On import an explicit list replaces that task’s prerequisites. Omitting the list preserves the edges of a retained task, including when importing an older export. Use `dependency-remove` to remove the last edge. The server rejects a missing prerequisite even when the import omitted its task. `dependency-list` shows direct prerequisites by ascending task ID and includes their current status. Its JSON result contains `prerequisites` with `task_id` and `status` for each entry.
 
@@ -420,6 +421,7 @@ Remove dependencies involving a task before deleting it. Reject cycles, self-dep
 | `requirement-delete <id>` | `requirement.delete` | Remove a requirement from the current plan |
 | `requirement-list [--task-id 3]` | `requirement.list` | List all requirements or those applicable to task 3, including shared ones |
 | `criterion-add 3 <text>` | `criterion.add` | Add an acceptance criterion to task 3 and return its ID |
+| `criterion-map <item> --task-id <id> --revision <n>` | `criterion.map` | Assign one numbered item from stored validation and return its criterion ID |
 | `criterion-edit <id> <text>` | `criterion.edit` | Replace the criterion text |
 | `criterion-delete <id>` | `criterion.delete` | Remove a criterion from the current plan |
 | `criterion-list 3` | `criterion.list` | List task 3's acceptance criteria |

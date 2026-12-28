@@ -11,6 +11,8 @@ import (
 )
 
 type PlanEdit struct {
+	Item          int64   `json:"item,omitempty"`
+	Revision      int64   `json:"revision,omitempty"`
 	Goal          *string `json:"goal,omitempty"`
 	Description   *string `json:"description,omitempty"`
 	NewName       *string `json:"new_name,omitempty"`
@@ -41,6 +43,15 @@ type PlanEditor func(context.Context, string, PlanEdit, time.Time, json.RawMessa
 func (p PlanEdit) Validate(method string) error {
 	if _, err := uuid.Parse(p.SessionID); err != nil {
 		return err
+	}
+	if method == "criterion.map" {
+		if p.Item <= 0 || p.Revision <= 0 || p.TaskID <= 0 || p != (PlanEdit{SessionID: p.SessionID, Item: p.Item, Revision: p.Revision, TaskID: p.TaskID}) {
+			return errors.New("criterion-map requires a positive item, --task-id and --revision")
+		}
+		return nil
+	}
+	if p.Item != 0 || p.Revision != 0 {
+		return errors.New("unexpected mapping fields")
 	}
 	if method == "plan.edit" {
 		if p.Goal == nil && p.Description == nil {
@@ -134,7 +145,7 @@ func (p PlanEdit) Validate(method string) error {
 	}
 	switch method {
 	case "task.add":
-		if p.TaskID == 0 && p.Summary != nil && p.Position == 0 && p.Requires == 0 {
+		if p.TaskID == 0 && p.Summary != nil && p.Position == 0 {
 			return nil
 		}
 		return errors.New("summary is required")
@@ -185,6 +196,14 @@ func planEdit(ctx context.Context, method string, fields map[string]json.RawMess
 	var params PlanEdit
 	for key, raw := range fields {
 		switch key {
+		case "item":
+			if jsonv2.Unmarshal(raw, &params.Item) != nil || params.Item <= 0 {
+				return nil, invalid
+			}
+		case "revision":
+			if jsonv2.Unmarshal(raw, &params.Revision) != nil || params.Revision <= 0 {
+				return nil, invalid
+			}
 		case "example_id":
 			if jsonv2.Unmarshal(raw, &params.ExampleID) != nil || params.ExampleID <= 0 {
 				return nil, invalid
@@ -265,6 +284,8 @@ func planEdit(ctx context.Context, method string, fields map[string]json.RawMess
 		return nil, &Error{CodeDependencyCycle, err.Error()}
 	case ErrExampleNotFound:
 		return nil, &Error{CodeExampleNotFound, err.Error()}
+	case ErrUnmappedItemNotFound:
+		return nil, &Error{CodeUnmappedItemNotFound, err.Error()}
 	case ErrCriterionNotFound:
 		return nil, &Error{CodeCriterionNotFound, err.Error()}
 	case ErrRequirementNotFound:
@@ -339,5 +360,6 @@ func (r EditResult) matches(method string, p PlanEdit) bool {
 	return r.Requires == p.Requires && r.RequirementID == 0 && r.TaskID > 0 && (p.TaskID == 0 || r.TaskID == p.TaskID)
 }
 
+var ErrUnmappedItemNotFound = errors.New("unmapped item not found. Run wip plan-validate for the current items")
 var ErrCriterionNotFound = errors.New("criterion not found")
 var ErrExampleNotFound = errors.New("example not found")

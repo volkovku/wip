@@ -151,3 +151,22 @@ func TestPlanValidationDraftRemoval(t *testing.T) {
 		t.Fatal(outcomes)
 	}
 }
+
+func TestPlanValidationLargeCriterionHeading(t *testing.T) {
+	_, db := stepServer(t, time.Now)
+	handler := rpc.Handler(endpoint, credential, func() {}, rpc.SessionMethods{
+		ValidatePlan: store.ValidatePlan(db), ImportPlan: store.ImportPlan(db, time.Now),
+	})
+	source := "# Goal\n## Acceptance criteria\n### " + strings.Repeat("x", 100<<10) + "\n" +
+		strings.Repeat("- Repeat\n", 90) + "## Implementation\n- [ ] Prepare"
+	params, err := json.Marshal(rpc.PlanImportParams{SessionID: stepSession, Markdown: source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := sendStep(handler, "plan.import", string(params)).Body.String(); !strings.Contains(raw, `"revision":1`) {
+		t.Fatal(raw)
+	}
+	if got := sendStep(handler, "plan.validate", querySession).Body.String(); !hasErrorCode(got, rpc.CodePlanTooLarge) {
+		t.Fatalf("unexpected validation response, %d bytes", len(got))
+	}
+}

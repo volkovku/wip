@@ -124,16 +124,21 @@ func legacy(parts []heading) (Definition, error) {
 			if strings.TrimSpace(part.body) == "" {
 				continue
 			}
-			names, ok := checkNames(part.body)
+			entries, ok := checkEntries(part.body)
 			if !ok || !validBody(part.body, true) {
 				unmapped = append(unmapped, fencedText(part.body))
 				continue
 			}
-			for _, name := range names {
+			for _, entry := range entries {
+				name := entry.name
 				owner, body, found := strings.Cut(name, ":")
 				id, err := strconv.Atoi(strings.TrimPrefix(owner, "Task "))
 				if !found || !strings.HasPrefix(owner, "Task ") || err != nil || id < 1 || id > len(def.Tasks) || strings.TrimSpace(body) == "" {
-					unmapped = append(unmapped, "- "+name)
+					if strings.Contains(entry.source, "\n") {
+						unmapped = append(unmapped, entry.source)
+					} else {
+						unmapped = append(unmapped, "- "+name)
+					}
 					continue
 				}
 				criteria++

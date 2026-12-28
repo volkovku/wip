@@ -99,6 +99,8 @@ func execute(op cli.Operation) error {
 		return requirementDelete(ctx, op)
 	case "requirement-list":
 		return requirementList(ctx, op)
+	case "criterion-map":
+		return criterionMap(ctx, op)
 	case "criterion-add":
 		return criterionAdd(ctx, op)
 	case "criterion-edit":
