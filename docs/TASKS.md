@@ -42,6 +42,7 @@ Task IDs stay fixed. Open a task for its acceptance criteria. Each command appea
 - [x] [WIP-52 — Show live and final task durations beside the status in the dashboard](tasks/WIP-52-task-duration.md)
 - [x] [WIP-53 — Move Steps into a dashboard tab alongside Timeline and Commands](tasks/WIP-53-steps-tab.md)
 - [x] [WIP-54 — Show newest entries first and paginate Timeline, Commands and Steps](tasks/WIP-54-dashboard-pagination.md)
+- [ ] [WIP-55 — Filter and delete sessions from the dashboard index and show local timestamps](tasks/WIP-55-dashboard-projects-and-time.md)
 
 ## 3. Finish work with evidence
 
