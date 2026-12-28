@@ -224,6 +224,7 @@ func Serve() error {
 		UnblockTask:      store.UnblockTask(db, time.Now),
 		RejectPlan:       store.RejectPlan(db, time.Now),
 		ApprovePlan:      store.ApprovePlan(db, time.Now),
+		WaitPlan:         store.WaitPlan(db, view.Subscribe, stopping),
 		DraftPlan:        store.DraftPlan(db, time.Now),
 		DiscardPlan:      store.DiscardPlan(db, time.Now),
 		ImportPlan:       store.ImportPlan(db, time.Now),

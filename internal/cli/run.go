@@ -405,7 +405,7 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 	startDraft := command("plan-draft", "plan.draft", "Start a draft from the approved revision", draft)
 	startDraft.Flags().StringVar(&draft.SessionID, "session-id", "", "Session UUID")
 	startDraft.PreRunE = func(cmd *cobra.Command, args []string) error { return validateSessionID(draft.SessionID) }
-	for _, action := range []string{"approve", "reject", "discard"} {
+	for _, action := range []string{"approve", "reject", "discard", "wait"} {
 		op := &Operation{}
 		description := "Approve the current plan revision"
 		if action == "reject" {
@@ -414,10 +414,15 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 		if action == "discard" {
 			description = "Discard a draft and resume the approved revision"
 		}
+		if action == "wait" {
+			description = "Wait for approval of one numbered revision"
+		}
 		decision := command("plan-"+action, "plan."+action, description, op)
 		decision.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
 		decision.Flags().String("revision", "", "Required positive revision number")
-		decision.Flags().StringVar(&op.Actor, "actor", "", "Actor name (default owner)")
+		if action != "wait" {
+			decision.Flags().StringVar(&op.Actor, "actor", "", "Actor name (default owner)")
+		}
 		if action == "reject" {
 			decision.Flags().StringVar(&op.Reason, "reason", "", "Required requested changes")
 		}

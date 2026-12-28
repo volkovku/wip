@@ -78,6 +78,8 @@ _Avoid describing an agent's result as “verified by wip.”_
 
 **Early review** — An optional review of one completed task before the remaining work proceeds. Even after an early approval, the session needs a final review of the combined result.
 
+**Review task** — A marked entry in the task list for one review round or a correction of an existing finding. It has a stable task ID on the approved revision. Review decisions and correction checks update its progress. See [review tasks](docs/WORKFLOW.md#review-tasks).
+
 **Correction** — Work on an existing review finding, identified by the review event and the finding's position in that review. The agent records where the problem occurs, what triggers it and which check demonstrates the fix.
 
 **Reopening** — Returning a completed task to open work under its existing ID. The worker must provide fresh evidence. Earlier attempts remain in history.
@@ -111,7 +113,7 @@ _Avoid describing an agent's result as “verified by wip.”_
 **Request ID** — The JSON-RPC `id` that pairs a response with its request. Clients can reuse the same value in separate exchanges.
 _Avoid using the request ID to identify a session or a stored invocation._
 
-**Dashboard** — The read-only browser view of projects, sessions, plans, progress, and recorded results. The server sends updates after workflow changes. Browsing the dashboard leaves invocation counts unchanged.
+**Dashboard** — The browser view of projects, sessions, plans, progress, and recorded results. The server sends updates after workflow changes. Browsing leaves invocation counts unchanged. The owner can approve a displayed plan. A confirmed deletion removes the session and its history.
 
 ## Relationships
 

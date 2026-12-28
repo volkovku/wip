@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 func Handler(endpoint, credential string, stop func(), sessions SessionMethods) http.Handler {
@@ -44,7 +46,20 @@ func Handler(endpoint, credential string, stop func(), sessions SessionMethods) 
 			http.Error(w, "server shutting down", http.StatusServiceUnavailable)
 			return
 		}
-		reply, shutdown, status := dispatch(r.Context(), body, endpoint, sessions, &stopping)
+		// Scope the deadline exception to authenticated plan waits only.
+		methods := sessions
+		if wait := sessions.WaitPlan; wait != nil {
+			methods.WaitPlan = func(ctx context.Context, selector PlanSelector) (PlanWaitResult, error) {
+				controller := http.NewResponseController(w)
+				if err := controller.SetWriteDeadline(time.Time{}); err != nil && !errors.Is(err, http.ErrNotSupported) {
+					return PlanWaitResult{}, err
+				}
+				result, err := wait(ctx, selector)
+				controller.SetWriteDeadline(time.Now().Add(5 * time.Second))
+				return result, err
+			}
+		}
+		reply, shutdown, status := dispatch(r.Context(), body, endpoint, methods, &stopping)
 		if status == http.StatusRequestEntityTooLarge {
 			http.Error(w, "RPC response exceeds 8 MiB", status)
 			return

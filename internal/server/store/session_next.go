@@ -18,6 +18,6 @@ func SessionNext(db *sql.DB) func(context.Context, string) (rpc.SessionNext, err
 		if err != nil {
 			return rpc.SessionNext{}, err
 		}
-		return w.recommend(ctx, tx)
+		return w.present(ctx, tx)
 	}
 }

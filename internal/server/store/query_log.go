@@ -40,12 +40,13 @@ SELECT session_id,?,
 			if size >= 0 {
 				bytes = size
 			}
-			res, err := db.ExecContext(ctx, `UPDATE command_invocations SET finished_at=?,duration_ms=?,outcome=?,error_code=?,response_bytes=? WHERE invocation_id=? AND outcome='running'`, max(end.UnixMicro(), started.UnixMicro()), max(0, end.Sub(started).Milliseconds()), outcome, code, bytes, id)
+			res, err := db.ExecContext(ctx, `UPDATE command_invocations SET finished_at=?,duration_ms=?,outcome=?,error_code=?,response_bytes=? WHERE session_id=? AND invocation_id=? AND outcome='running'`, max(end.UnixMicro(), started.UnixMicro()), max(0, end.Sub(started).Milliseconds()), outcome, code, bytes, session, id)
 			if err == nil {
 				var count int64
 				count, err = res.RowsAffected()
 				if err == nil && count != 1 {
-					return sql.ErrNoRows
+					// A confirmed session deletion can remove an in-flight call.
+					return rpc.ErrSessionNotFound
 				}
 			}
 			return err

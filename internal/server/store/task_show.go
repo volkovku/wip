@@ -95,6 +95,22 @@ func taskDetail(ctx context.Context, tx *sql.Tx, id string, task int64) (rpc.Tas
 	if err != nil {
 		return rpc.TaskDetail{}, err
 	}
+	if len(w.tasks) == 0 && w.identity.Revision != nil {
+		tasks, err := reviewTasks(ctx, tx, w.view)
+		if err != nil {
+			return rpc.TaskDetail{}, err
+		}
+		for _, marker := range tasks {
+			if marker.TaskID == task {
+				if marker.Finding != 0 {
+					if err := marker.loadFinding(ctx, tx, w.view); err != nil {
+						return rpc.TaskDetail{}, err
+					}
+				}
+				return buildTaskDetail(ctx, tx, w, marker, nil, plan.Task{Details: marker.reviewDetails})
+			}
+		}
+	}
 	return detailFromWorkflow(ctx, tx, id, task, w)
 }
 func detailFromWorkflow(ctx context.Context, tx *sql.Tx, id string, task int64, w workflow) (rpc.TaskDetail, error) {
@@ -131,7 +147,7 @@ func buildTaskDetail(ctx context.Context, tx *sql.Tx, w workflow, state taskStat
 	result := rpc.TaskDetail{QueryIdentity: w.identity, TaskSummary: state.TaskSummary, Version: state.version, SharedRequirements: []rpc.Rule{}, Requirements: []rpc.Rule{}, Criteria: []rpc.Rule{}, UnmetPrerequisites: []int64{}}
 	result.TaskReview = state.review
 	result.Corrections = state.corrections.items
-	if result.Corrections == nil {
+	if result.Corrections == nil && !state.ReviewTask {
 		result.Corrections = w.finalFindings.items
 	}
 	result.BlockReason = state.blockReason

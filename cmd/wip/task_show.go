@@ -16,7 +16,7 @@ func taskShow(ctx context.Context, op cli.Operation) error {
 		return stepError(err)
 	}
 	var text strings.Builder
-	fmt.Fprintf(&text, "#%d %s\nStatus %s\nVersion %d\n", task.TaskID, cli.TerminalText(task.Summary), task.Status, task.Version)
+	fmt.Fprintf(&text, "#%d %s\nStatus %s\nVersion %d\n", task.TaskID, taskLabel(task.TaskSummary), task.Status, task.Version)
 	if task.BlockReason != nil {
 		fmt.Fprintln(&text, "Block", cli.TerminalText(*task.BlockReason))
 	}

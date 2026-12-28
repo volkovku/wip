@@ -17,6 +17,12 @@ import (
 func EditPlan(db *sql.DB, now func() time.Time) rpc.PlanEditor {
 	return func(ctx context.Context, method string, params rpc.PlanEdit, started time.Time, id json.RawMessage, invocation int64) (json.RawMessage, error) {
 		command := strings.Replace(method, ".", "-", 1)
+		if params.ReviewTask {
+			return transition(ctx, db, now, started, id, params.SessionID, command, "review-task-added", func(tx *sql.Tx, scope *transitionScope, at int64) (any, error) {
+				scope.invocation = invocation
+				return addReviewTask(ctx, tx, scope, params)
+			})
+		}
 		return transition(ctx, db, now, started, id, params.SessionID, command, editEvents[method], func(tx *sql.Tx, scope *transitionScope, at int64) (any, error) {
 			scope.invocation = invocation
 			view, err := loadPlan(ctx, tx, rpc.PlanSelector{SessionID: params.SessionID})
@@ -122,16 +128,10 @@ func EditPlan(db *sql.DB, now func() time.Time) rpc.PlanEditor {
 					def.Context = normalizeBody(*params.Description)
 				}
 			case "task.add":
-				var last int64
-				if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(id),0) FROM (
- SELECT task_id AS id FROM tasks WHERE session_id=?1
- UNION ALL SELECT json_extract(item.value,'$.ID') FROM plans,json_each(definition,'$.Tasks') item WHERE session_id=?1)`, params.SessionID).Scan(&last); err != nil {
+				result.TaskID, err = nextTaskID(ctx, tx, params.SessionID)
+				if err != nil {
 					return nil, err
 				}
-				if last == math.MaxInt64 {
-					return nil, rpc.ErrInvalidPlan
-				}
-				result.TaskID = last + 1
 				if params.Requires != 0 {
 					if params.Requires == result.TaskID {
 						return nil, rpc.ErrInvalidDependency
@@ -170,6 +170,19 @@ func EditPlan(db *sql.DB, now func() time.Time) rpc.PlanEditor {
 			return result, err
 		})
 	}
+}
+
+func nextTaskID(ctx context.Context, tx *sql.Tx, session string) (int64, error) {
+	var last int64
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(id),0) FROM (
+ SELECT task_id AS id FROM tasks WHERE session_id=?1
+ UNION ALL SELECT json_extract(item.value,'$.ID') FROM plans,json_each(definition,'$.Tasks') item WHERE session_id=?1)`, session).Scan(&last); err != nil {
+		return 0, err
+	}
+	if last == math.MaxInt64 {
+		return 0, rpc.ErrInvalidPlan
+	}
+	return last + 1, nil
 }
 
 func normalizeBody(text string) string {

@@ -4,9 +4,10 @@ Use a Linux account with a private runtime directory. The server runs once per m
 
 ## Build and start
 
-From the repository root with Go 1.27 or newer and the module dependencies available, build one executable. The installed program needs neither Git nor the Go toolchain. The server embeds the dashboard and migrations.
+From the repository root with Go 1.27 or newer and the module dependencies available, build one executable. The installed program needs neither Git nor the Go toolchain. The server embeds the dashboard, migrations and offline translation runtime. See the [build prerequisites, sizing and redistribution notes](TRANSLATION.md).
 
 ```sh
+bash scripts/prepare-libretranslate.sh
 CGO_ENABLED=0 go build -o wip ./cmd/wip
 install -Dm755 wip "$HOME/.local/bin/wip"
 export PATH="$HOME/.local/bin:$PATH"
@@ -130,11 +131,14 @@ Replace the example UUID before signing. Check the echoed request ID and either 
 
 | Purpose | Linux location |
 | --- | --- |
-| Sessions, revisions, checks, history and calls | `${XDG_DATA_HOME:-$HOME/.local/share}/wip/wip.db` |
+| Sessions, revisions, translations, checks, history and calls | `${XDG_DATA_HOME:-$HOME/.local/share}/wip/wip.db` |
+| Optional [translation provider](TRANSLATION.md#choose-a-translation-provider) | `${XDG_CONFIG_HOME:-$HOME/.config}/wip/config.json` |
 | Dashboard password verifier, when configured | `${XDG_CONFIG_HOME:-$HOME/.config}/wip/dashboard-password` |
 | Private runtime endpoint and credential | `${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/wip/server.json` |
 
-Keep the database and backups private. They contain imported text and evidence references. Referenced files are external. Keep the password configuration separately and let the next start create a fresh runtime record.
+Keep the database and backups private. They contain imported text, evidence references and successful translations. The server retains translations with their sessions without a time limit. Referenced files are external. Keep the password configuration separately and let the next start create a fresh runtime record.
+
+Before upgrading from schema 17, take the offline backup below and verify it. The next server start installs session deletion (schema 18) and the translation cache (schema 19) in one transaction. Older binaries reject a newer schema. To roll back, restore the pre-upgrade backup into a fresh private data directory with the matching old binary. Changes after the backup will be absent.
 
 For an offline backup, stop work and shut down the running server first. Keep other clients stopped during the copy. The following example uses the SQLite command-line utility to produce a consistent standalone database in a new private directory. Store the resulting file on durable storage.
 

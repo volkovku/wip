@@ -1,0 +1,277 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/volkovku/wip/internal/rpc"
+)
+
+// Review work is an annotation of an existing decision or request. It must
+// never acquire an implementation claim or participate in a plan revision.
+type reviewEntry struct {
+	Target   int64  `json:"target,omitempty"`
+	Summary  string `json:"summary"`
+	Details  string `json:"details,omitempty"`
+	ReviewID int64  `json:"review_id,omitempty"`
+	Finding  int64  `json:"finding,omitempty"`
+}
+
+const reviewTasksExistSQL = `EXISTS(SELECT 1 FROM events WHERE session_id=?1 AND revision=?2 AND kind='review-task-added')`
+
+func (view planView) hasReviewTasks(ctx context.Context, tx *sql.Tx) (bool, error) {
+	var marked bool
+	err := tx.QueryRowContext(ctx, "SELECT "+reviewTasksExistSQL, view.SessionID, view.Revision).Scan(&marked)
+	return marked, err
+}
+
+// Keep source-free reports readable for earlier workflows. Choosing review
+// tasks opts this revision into source-bound decisions and explicit findings.
+func validateReviewDecision(ctx context.Context, tx *sql.Tx, view planView, decision string, findings []string, hasSource bool) error {
+	if hasSource && (decision != "approved" || len(findings) == 0) {
+		return nil
+	}
+	marked, err := view.hasReviewTasks(ctx, tx)
+	if err != nil || !marked {
+		return err
+	}
+	if !hasSource {
+		return fmt.Errorf("%w. Supply source_revision and source_digest for this review", rpc.ErrSessionPending)
+	}
+	return fmt.Errorf("%w. Approval requires empty findings. Use changes_requested to report issues", rpc.ErrSessionPending)
+}
+
+func addReviewTask(ctx context.Context, tx *sql.Tx, scope *transitionScope, p rpc.PlanEdit) (rpc.EditResult, error) {
+	var result rpc.EditResult
+	w, err := readWorkflow(ctx, tx, p.SessionID, 0)
+	if err != nil {
+		return result, err
+	}
+	if w.view.Approval != "approved" {
+		return result, rpc.ErrApprovalRequired
+	}
+	if w.view.paused {
+		return result, rpc.ErrSessionPaused
+	}
+	next, err := w.recommend(ctx, tx)
+	if err != nil {
+		return result, err
+	}
+	entry := reviewEntry{Summary: strings.TrimSpace(*p.Summary)}
+	if p.Details != nil {
+		entry.Details = normalizeBody(*p.Details)
+	}
+	tasks, err := reviewTasks(ctx, tx, w.view)
+	if err != nil {
+		return result, err
+	}
+	if p.Finding != 0 {
+		if err := validateFinding(next, tasks, p.ReviewID, p.Finding); err != nil {
+			return result, err
+		}
+		entry.ReviewID, entry.Finding = p.ReviewID, p.Finding
+		result.ReviewID, result.Finding = p.ReviewID, p.Finding
+		for _, task := range w.tasks {
+			if task.corrections.reviewID == p.ReviewID {
+				entry.Target = task.TaskID
+				break
+			}
+		}
+	} else {
+		if next.Action == "task-review" && next.Actor == "reviewer" {
+			entry.Target = *next.TaskID
+		}
+		for _, task := range tasks {
+			if task.Finding == 0 && (task.Status == "open" && task.ReviewTarget == entry.Target || task.Summary == entry.Summary) {
+				return result, fmt.Errorf("%w. Review task #%d already exists", rpc.ErrSessionPending, task.TaskID)
+			}
+		}
+		if next.Action != "review" && entry.Target == 0 {
+			return result, fmt.Errorf("%w. No review to record. See session-next", rpc.ErrSessionPending)
+		}
+	}
+	result.TaskID, err = nextTaskID(ctx, tx, p.SessionID)
+	if err != nil {
+		return result, err
+	}
+	result.PlanRevision = w.view.PlanRevision
+	result.ReviewTask = true
+	// Reserve the identifier permanently, including against a future explicit
+	// plan-import. Only reports, never the tasks table, determine its progress.
+	if _, err = tx.ExecContext(ctx, "INSERT INTO tasks(session_id,task_id,state) VALUES (?,?,'closed')", p.SessionID, result.TaskID); err != nil {
+		return result, err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO retired_tasks(session_id,task_id) VALUES (?,?)", p.SessionID, result.TaskID); err != nil {
+		return result, err
+	}
+	scope.TaskID = &result.TaskID
+	scope.revision = &result.Revision
+	scope.activity, err = json.Marshal(entry)
+	return result, err
+}
+
+// Only an existing correction batch can supply a fix. Its order may differ
+// from the original finding numbers. A skipped, already passed item needs
+// no retroactive task.
+func validateFinding(next rpc.SessionNext, tasks []taskState, review, finding int64) error {
+	added := map[int64]int64{}
+	for _, t := range tasks {
+		if t.ReviewID == review && t.Finding != 0 {
+			added[t.Finding] = t.TaskID
+		}
+	}
+	if id := added[finding]; id != 0 {
+		return fmt.Errorf("%w. Review task #%d already exists", rpc.ErrSessionPending, id)
+	}
+	for _, item := range next.Corrections {
+		if item.ReviewID != review || added[item.Finding] != 0 || item.Latest != nil && item.Latest.Outcome == "passed" {
+			continue
+		}
+		if item.Finding == finding {
+			return nil
+		}
+		break
+	}
+	return rpc.ErrInvalidCorrection
+}
+
+func reviewTasks(ctx context.Context, tx *sql.Tx, view planView) ([]taskState, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT e.event_id,e.kind,coalesce(e.task_id,0),
+ CASE WHEN e.kind='review-task-added' THEN a.report END,
+ coalesce(json_extract(a.report,'$.review_id'),0),coalesce(json_extract(a.report,'$.finding'),0),
+ coalesce(json_extract(a.report,'$.outcome'),''),coalesce(json_extract(a.report,'$.target'),0)
+ FROM events e LEFT JOIN review_activity a USING(event_id)
+ WHERE e.session_id=? AND e.revision=? AND (e.kind IN ('review-task-added','session-review','correction-check','task-reopened')
+ OR e.kind='task-review' AND json_extract(a.report,'$.decision') IS NOT NULL)
+ ORDER BY e.event_id`, view.SessionID, view.Revision)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tasks []taskState
+	pending := map[[2]int64]int{}
+	for rows.Next() {
+		var t taskState
+		var raw []byte
+		var kind, outcome string
+		if err := rows.Scan(&t.version, &kind, &t.TaskID, &raw, &t.ReviewID, &t.Finding, &outcome, &t.ReviewTarget); err != nil {
+			return nil, err
+		}
+		// A round is keyed by its target (zero for a final review).
+		// A fix is keyed by a decision and a positive finding number.
+		key := [2]int64{t.ReviewID, t.Finding}
+		if kind == "task-review" || kind == "task-reopened" {
+			key[0] = t.TaskID
+		} else if t.Finding == 0 {
+			key[0] = t.ReviewTarget
+		}
+		if kind != "review-task-added" {
+			if i, ok := pending[key]; ok {
+				task := &tasks[i]
+				task.version = t.version
+				if kind == "task-reopened" {
+					task.ReviewSuperseded = true
+				} else if kind != "correction-check" {
+					task.ReviewID = t.version
+				}
+				if kind != "correction-check" || outcome == "passed" {
+					task.Status = "closed"
+					delete(pending, key)
+				}
+			}
+			continue
+		}
+		var entry reviewEntry
+		if err := json.Unmarshal(raw, &entry); err != nil {
+			return nil, err
+		}
+		t.ReviewTask = true
+		t.Summary = entry.Summary
+		t.reviewDetails = entry.Details
+		t.unmet = []int64{}
+		t.Status = "open"
+		pending[key] = len(tasks)
+		tasks = append(tasks, t)
+	}
+	return tasks, rows.Err()
+}
+
+func (t *taskState) loadFinding(ctx context.Context, tx *sql.Tx, view planView) error {
+	var raw []byte
+	state := findingState{reviewID: t.ReviewID}
+	if t.ReviewTarget != 0 {
+		if err := tx.QueryRowContext(ctx, "SELECT report FROM review_activity WHERE session_id=? AND event_id=?", view.SessionID, t.ReviewID).Scan(&raw); err != nil {
+			return err
+		}
+		review, err := rpc.ParseTaskReview(raw)
+		if err != nil {
+			return err
+		}
+		state.taskID = &t.ReviewTarget
+		state.findings = *review.Findings
+	} else {
+		if err := tx.QueryRowContext(ctx, "SELECT report FROM session_reviews WHERE session_id=? AND event_id=?", view.SessionID, t.ReviewID).Scan(&raw); err != nil {
+			return err
+		}
+		review, err := rpc.ParseReview(raw)
+		if err != nil {
+			return err
+		}
+		state.findings = review.Findings
+	}
+	if err := state.load(ctx, tx, view); err != nil {
+		return err
+	}
+	for _, item := range state.items {
+		if item.Finding == t.Finding {
+			t.corrections.items = []rpc.CorrectionState{item}
+			return nil
+		}
+	}
+	return rpc.ErrInvalidCorrection
+}
+
+// Overlay review progress only after the normal workflow decides what can
+// run. In particular, an open round must allow the decision that closes it.
+func (w *workflow) present(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, error) {
+	next, err := w.recommend(ctx, tx)
+	if err != nil || w.identity.Revision == nil {
+		return next, err
+	}
+	tasks, err := reviewTasks(ctx, tx, w.view)
+	if err != nil || len(tasks) == 0 {
+		return next, err
+	}
+	byTarget := map[int64][]taskState{}
+	for _, t := range tasks {
+		byTarget[t.ReviewTarget] = append(byTarget[t.ReviewTarget], t)
+		next.Total++
+		if t.Status == "closed" {
+			next.Completed++
+		} else if t.isNext(next) {
+			next.ReviewTaskID = t.TaskID
+		}
+	}
+	ordered := make([]taskState, 0, next.Total)
+	for _, t := range w.tasks {
+		ordered = append(ordered, t)
+		ordered = append(ordered, byTarget[t.TaskID]...)
+	}
+	w.tasks = append(ordered, byTarget[0]...)
+	return next, nil
+}
+
+func (t taskState) isNext(next rpc.SessionNext) bool {
+	switch next.Action {
+	case "review", "verify":
+		return t.ReviewTarget == 0 && t.Finding == 0
+	case "task-review":
+		return t.ReviewTarget == *next.TaskID && t.Finding == 0
+	case "correct":
+		return next.ReviewTaskID == 0 && len(next.Corrections) > 0 && next.Corrections[0].ReviewID == t.ReviewID
+	}
+	return false
+}

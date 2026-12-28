@@ -32,6 +32,22 @@ func registerEditor(command func(string, string, string, *Operation) *cobra.Comm
 			}
 			p := &op.Edit
 			p.SessionID = op.SessionID
+			if name == "task-add" {
+				p.ReviewTask, _ = cmd.Flags().GetBool("review-task")
+				for _, field := range []struct {
+					name string
+					dest *int64
+				}{{"review-id", &p.ReviewID}, {"finding", &p.Finding}} {
+					if cmd.Flags().Changed(field.name) {
+						raw, _ := cmd.Flags().GetString(field.name)
+						id, err := positiveID(raw)
+						if err != nil {
+							return fmt.Errorf("--%s must be a positive decimal integer", field.name)
+						}
+						*field.dest = id
+					}
+				}
+			}
 			if usage == "<item>" {
 				item, err := positiveID(args[0])
 				if err != nil {
@@ -123,6 +139,9 @@ func registerEditor(command func(string, string, string, *Operation) *cobra.Comm
 	goal.Flags().String("goal", "", "Single-line plan goal")
 	goal.Flags().String("description", "", "Plan description (empty to clear)")
 	addTask := register("task-add", "Append a task to the plan", "")
+	addTask.Flags().Bool("review-task", false, "Track the current review round or a finding on the approved plan")
+	addTask.Flags().String("review-id", "", "Review decision event ID for a correction")
+	addTask.Flags().String("finding", "", "Original finding number for a correction")
 	addTask.Flags().String("requires", "", "Prerequisite task ID in the current proposal")
 	for _, cmd := range []*cobra.Command{addTask, register("task-edit", "Change a task summary or details", "<task_id>")} {
 		cmd.Flags().String("summary", "", "Task summary")

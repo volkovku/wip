@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
+
 	"github.com/volkovku/wip/internal/rpc"
 )
 
@@ -41,7 +43,7 @@ func sourceRun(ctx context.Context, tx *sql.Tx, id string, revision int64, exclu
  UNION ALL
  SELECT event_id,report FROM session_reviews WHERE session_id=?1 AND revision=?2
  )
- SELECT event_id,coalesce(base,''),digest,excluded FROM (
+ SELECT event_id,coalesce(base,''),digest,excluded,`+reviewTasksExistSQL+` FROM (
  SELECT event_id,json_extract(report,'$.source_revision') AS base,json_extract(report,'$.source_digest') AS digest,
  EXISTS (
  SELECT 1 FROM anchors a WHERE a.event_id=(SELECT max(event_id) FROM anchors WHERE event_id<reports.event_id)
@@ -62,9 +64,14 @@ func sourceRun(ctx context.Context, tx *sql.Tx, id string, revision int64, exclu
 	for rows.Next() {
 		var event int64
 		var source rpc.Source
-		var late bool
-		if err := rows.Scan(&event, &source.Revision, &source.Digest, &late); err != nil {
+		var late, marked bool
+		if err := rows.Scan(&event, &source.Revision, &source.Digest, &late, &marked); err != nil {
 			return nil, 0, err
+		}
+		// SQLite trim strips plain spaces only. Match the review parser for
+		// marked rounds before treating a different digest as a late report.
+		if marked && strings.TrimSpace(source.Digest) == "" {
+			continue
 		}
 		// A conflicting digest identifies a late report even without a base.
 		// Only complete pairs can reach source selection below.
@@ -72,6 +79,9 @@ func sourceRun(ctx context.Context, tx *sql.Tx, id string, revision int64, exclu
 			if excluded != nil {
 				excluded[event] = true
 			}
+			continue
+		}
+		if marked && strings.TrimSpace(source.Revision) == "" {
 			continue
 		}
 		if current == nil {

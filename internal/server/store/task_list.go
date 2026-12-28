@@ -21,6 +21,9 @@ func TaskList(db *sql.DB) func(context.Context, string) (rpc.TaskList, error) {
 		if w.identity.Revision == nil {
 			return rpc.TaskList{}, rpc.ErrPlanNotFound
 		}
+		if _, err := w.present(ctx, tx); err != nil {
+			return rpc.TaskList{}, err
+		}
 		result := rpc.TaskList{QueryIdentity: w.identity, Tasks: make([]rpc.TaskSummary, 0, len(w.tasks))}
 		for _, task := range w.tasks {
 			result.Tasks = append(result.Tasks, task.TaskSummary)

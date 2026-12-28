@@ -78,7 +78,7 @@ func validateTaskReview(ctx context.Context, tx *sql.Tx, w workflow, task taskSt
 		if !sameSource || current.EventID != report.RequestID || current.Report.Risk == "" {
 			return rpc.ErrStaleReview
 		}
-		return nil
+		return validateReviewDecision(ctx, tx, w.view, report.Decision, *report.Findings, true)
 	}
 	if sameSource && current.Report.Risk == report.Risk {
 		return fmt.Errorf("%w. Review already requested", rpc.ErrSessionPending)

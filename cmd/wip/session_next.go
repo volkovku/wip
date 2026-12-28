@@ -22,6 +22,9 @@ func sessionNext(ctx context.Context, op cli.Operation) error {
 	if result.TaskID != nil {
 		text += fmt.Sprintf("Details available via wip task-show %d --session-id %s\n", *result.TaskID, result.SessionID)
 	}
+	if result.ReviewTaskID != 0 {
+		text += fmt.Sprintf("[review] wip task-show %d --session-id %s\n", result.ReviewTaskID, result.SessionID)
+	}
 	var corrections strings.Builder
 	if result.Draft != nil {
 		fmt.Fprintf(&corrections, "Active revision %d · Draft revision %d %s\n", *result.Revision, result.Draft.Revision, result.Draft.Approval)

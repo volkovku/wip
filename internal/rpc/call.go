@@ -105,8 +105,11 @@ func matchesString(raw json.RawMessage, expected string) bool {
 }
 
 func call(ctx context.Context, endpoint, credential, method string, params any) (json.RawMessage, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
+	if method != "plan.wait" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+	}
 	requestID := uuid.New().String()
 	id, err := json.Marshal(requestID)
 	if err != nil {
