@@ -74,6 +74,7 @@ func TestPlanTranslation(t *testing.T) {
 		return &http.Response{StatusCode: status, Header: http.Header{"Location": {"https://example.invalid/"}},
 			Body: io.NopCloser(strings.NewReader(`[[["Привет, ","Hello "],["<img>\n\n","world\n\n"],["Задача","Private task"]],null,"en"]`))}, nil
 	})
+	configureTranslation(t, googleConfig)
 	view, err := dashboard.NewWithTransport(host, db, make(chan struct{}), provider)
 	if err != nil {
 		t.Fatal(err)
@@ -127,14 +128,25 @@ func TestPlanTranslation(t *testing.T) {
 	if calls != 0 {
 		t.Fatalf("provider contacted %d times before selection", calls)
 	}
+	status = http.StatusFound
+	if failure := send(request(selected, ""), 502); calls != 1 || strings.Contains(failure, "Hello world") {
+		t.Errorf("redirect or leaked text: calls=%d, failure=%q", calls, failure)
+	}
+	status = http.StatusOK
 	got := send(request(selected, ""), 200)
 	var translated string
 	if err := json.Unmarshal([]byte(got), &translated); err != nil || !strings.Contains(translated, "<h1>Привет, &lt;img&gt;</h1>") || strings.Contains(translated, "<img>") {
 		t.Errorf("unsafe or unexpected translation: %q", got)
 	}
-	status = http.StatusFound
-	if failure := send(request(selected, ""), 502); calls != 2 || strings.Contains(failure, "Hello world") {
-		t.Errorf("redirect or leaked text: calls=%d, failure=%q", calls, failure)
+	status = http.StatusTooManyRequests
+	r = request(selected, "")
+	r.Header.Del("Authorization")
+	send(r, 401)
+	r = request(selected, "")
+	r.Header.Set("Origin", "https://example.invalid")
+	send(r, 403)
+	if hit := send(request(selected, ""), 200); calls != 2 || hit != got {
+		t.Fatalf("cache miss or unsafe content: calls=%d", calls)
 	}
 }
 
@@ -177,6 +189,7 @@ func TestPlanTranslationRevisions(t *testing.T) {
 	edit("New goal")
 	const origin = "http://127.0.0.1:1234"
 	path := origin + "/dashboard/session/" + id + "/plan"
+	calls := 0
 	phrases := map[string]string{
 		"Hello world": "Привет, мир", "New goal": "Новая цель", "Keep this.": "Сохраните это.",
 		"Save the file.": "Сохраните файл.", "Read the document": "Прочтите документ",
@@ -186,6 +199,7 @@ func TestPlanTranslationRevisions(t *testing.T) {
 	}
 	provider := roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		defer r.Body.Close()
+		calls++
 		if err := r.ParseForm(); err != nil {
 			t.Fatal(err)
 		}
@@ -204,6 +218,7 @@ func TestPlanTranslationRevisions(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(raw)))}, nil
 	})
+	configureTranslation(t, googleConfig)
 	view, err := dashboard.NewWithTransport(strings.TrimPrefix(origin, "http://"), db, make(chan struct{}), provider)
 	if err != nil {
 		t.Fatal(err)
@@ -243,6 +258,23 @@ func TestPlanTranslationRevisions(t *testing.T) {
 	before := read()
 	want(translate("?revision=4"), "Поздняя правка", "Approval discarded")
 	want(previewPage(t, view, path), `data-revision="1"`, "Hello world", "Approval approved")
+	first := translate("?revision=1")
+	beforeReopen := calls
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = store.Open(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	view, err = dashboard.NewWithTransport(strings.TrimPrefix(origin, "http://"), db, nil, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repeated := translate("?revision=1"); repeated != first || calls != beforeReopen {
+		t.Fatal("translation did not survive database reopen")
+	}
 	want(translate("?revision=1"), "<h1>Привет, мир</h1>", "Approval approved", "Сохраните это.", "Сохраните файл.",
 		"- go test ./...", "Задача 3 Прочтите документ", "Откройте https://example.invalid/a.", "```go\nsecret()\n```",
 		"    hidden code", "``Run `private` now``", "ID 22ef5205-913e-47c2-b43d-3e656a74e841",
@@ -322,6 +354,7 @@ func TestPlanTranslationBatches(t *testing.T) {
 		}
 		return reply(200, string(data))
 	})
+	configureTranslation(t, googleConfig)
 	view, err := dashboard.NewWithTransport(strings.TrimPrefix(origin, "http://"), db, make(chan struct{}), provider)
 	if err != nil {
 		t.Fatal(err)

@@ -47,7 +47,7 @@ FROM sessions WHERE session_id=?`, id).Scan(&status.SessionID, &status.ProjectID
 	if err != nil {
 		return status, w, rpc.SessionNext{}, err
 	}
-	next, err := w.recommend(ctx, tx)
+	next, err := w.present(ctx, tx)
 	if err != nil {
 		return status, w, next, err
 	}
@@ -56,6 +56,7 @@ FROM sessions WHERE session_id=?`, id).Scan(&status.SessionID, &status.ProjectID
 	}
 	status.Workflow = rpc.Workflow{Revision: next.Revision, Approval: next.Approval, Stage: next.Action, Completed: next.Completed, Total: next.Total, Blocked: w.blocked, Reason: shortText(next.Reason), LatestReports: []rpc.CheckSummary{}}
 	status.Workflow.Draft = next.Draft
+	status.Workflow.ReviewTaskID = next.ReviewTaskID
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(event_id),0) FROM checkpoints WHERE session_id=?", id).Scan(&status.Workflow.CheckpointEventID); err != nil {
 		return status, w, next, err
 	}

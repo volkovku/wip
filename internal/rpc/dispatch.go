@@ -153,6 +153,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = stepFinish(ctx, params, sessions.FinishStep, started, id)
 	case "plan.reject":
 		reply.Result, reply.Error = planReject(ctx, params, sessions.RejectPlan, started, id)
+	case "plan.wait":
+		reply.Result, reply.Error = planWait(ctx, params, sessions.WaitPlan)
 	case "plan.approve":
 		reply.Result, reply.Error = planApprove(ctx, params, sessions.ApprovePlan, started, id)
 	case "plan.edit":
@@ -226,6 +228,9 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		if err := invocation.Finish(context.WithoutCancel(ctx), rejection, size); err != nil {
 			reply.Result = nil
 			reply.Error = &Error{CodeInternalError, "Could not record query"}
+			if err == ErrSessionNotFound {
+				reply.Error = &Error{CodeSessionNotFound, "Session not found"}
+			}
 		}
 	}
 	if reply.Result == nil && reply.Error == nil {

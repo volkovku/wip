@@ -1,4 +1,4 @@
-// Package dashboard serves the read-only browser interface on the RPC listener.
+// Package dashboard serves the browser interface on the RPC listener.
 package dashboard
 
 import (
@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/volkovku/wip/internal/password"
+	"github.com/volkovku/wip/internal/server/store"
 )
 
 // New loads browser access settings once. The host includes the listener port.
@@ -25,24 +26,28 @@ func NewWithTransport(host string, db *sql.DB, stopping <-chan struct{}, transpo
 	return &Dashboard{
 		host: host, db: db, password: verifier, stopping: stopping,
 		checks: make(chan struct{}, 2), streams: make(map[*subscription]struct{}),
-		transport: transport, translating: make(chan struct{}, 2),
+		provider: translationProvider(), transport: transport, translating: make(chan struct{}, 2),
+		pending: make(map[store.TranslationKey]*translationJob),
 	}, nil
 }
 
 type Dashboard struct {
-	host        string
-	transport   http.RoundTripper
-	translating chan struct{}
-	db          *sql.DB
-	password    *password.Verifier
-	checks      chan struct{}
-	stopping    <-chan struct{}
-	mu          sync.Mutex
-	streams     map[*subscription]struct{}
+	host          string
+	provider      string
+	transport     http.RoundTripper
+	translating   chan struct{}
+	translationMu sync.Mutex
+	pending       map[store.TranslationKey]*translationJob
+	db            *sql.DB
+	password      *password.Verifier
+	checks        chan struct{}
+	stopping      <-chan struct{}
+	mu            sync.Mutex
+	streams       map[*subscription]struct{}
 }
 
-// ServeHTTP serves dashboard pages, assets and live events. Only a numbered
-// plan preview accepts POST, for an explicit translation request.
+// ServeHTTP serves dashboard pages, assets and live events. Numbered plans
+// and session deletion confirmations accept explicit POST actions.
 func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	headers := w.Header()
 	headers.Set("Cache-Control", "no-store")
@@ -55,7 +60,9 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plan := strings.HasPrefix(r.URL.Path, "/dashboard/session/") && strings.HasSuffix(r.URL.Path, "/plan")
-	if r.Method != http.MethodGet && !(plan && r.Method == http.MethodPost) {
+	deletion := strings.HasPrefix(r.URL.Path, "/dashboard/session/") && strings.HasSuffix(r.URL.Path, "/delete")
+	approval := strings.HasPrefix(r.URL.Path, "/dashboard/session/") && strings.HasSuffix(r.URL.Path, "/plan/approve")
+	if r.Method != http.MethodGet && !((plan || deletion || approval) && r.Method == http.MethodPost) {
 		headers.Set("Allow", "GET")
 		http.Error(w, "GET required", http.StatusMethodNotAllowed)
 		return
@@ -66,6 +73,10 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case approval:
+		d.approve(w, r)
+	case deletion:
+		d.deleteSession(w, r)
 	case plan && r.Method == http.MethodPost:
 		d.translate(w, r)
 	case plan:
@@ -78,7 +89,7 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.index(w, r)
 	case r.URL.Path == "/dashboard/events":
 		d.events(w, r)
-	case r.URL.Path == "/dashboard/index.js", r.URL.Path == "/dashboard/style.css", r.URL.Path == "/dashboard/translate.js":
+	case r.URL.Path == "/dashboard/index.js", r.URL.Path == "/dashboard/style.css", r.URL.Path == "/dashboard/translate.js", r.URL.Path == "/dashboard/approval.js", r.URL.Path == "/dashboard/duration.js":
 		asset(w, r)
 	default:
 		http.NotFound(w, r)

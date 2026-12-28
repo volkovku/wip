@@ -43,6 +43,9 @@ func execute(op cli.Operation) error {
 	if op.Command == "password-set" {
 		return passwordSet(op)
 	}
+	if op.Command == "plan-wait" {
+		return planWait(context.Background(), op)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var state rpc.State

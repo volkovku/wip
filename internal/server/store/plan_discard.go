@@ -8,5 +8,5 @@ import (
 )
 
 func DiscardPlan(db *sql.DB, now func() time.Time) rpc.PlanDecider {
-	return decidePlan(db, now, "plan-discard", "plan-discarded", "discarded")
+	return decidePlan(db, now, "plan-discard", "plan-discarded", "discarded", nil)
 }

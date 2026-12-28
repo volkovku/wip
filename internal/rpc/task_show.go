@@ -56,6 +56,11 @@ func GetTaskShow(ctx context.Context, endpoint, credential, selector string, tas
 	}
 	var result TaskDetail
 	fields := object(raw)
+	if fields["review_task"] != nil {
+		for _, name := range []string{"review_task", "review_id", "finding", "review_target", "review_superseded"} {
+			delete(fields, name)
+		}
+	}
 	if fields["task_review"] != nil {
 		var review TaskReviewState
 		if json.Unmarshal(fields["task_review"], &review) != nil || review.EventID <= 0 {

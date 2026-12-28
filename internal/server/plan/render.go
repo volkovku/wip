@@ -71,17 +71,26 @@ func (def Definition) Render(revision rpc.PlanRevision, reason string) (string, 
 }
 
 type View struct {
+	Progress map[int64]*TaskProgress
 	Definition
 	rpc.PlanRevision
-	Reason  string
-	Russian bool
+	Reason     string
+	Russian    bool
+	CanApprove bool
+	Provider   string
 }
 
-// DecisionTag binds translation to the exact decision displayed by the
+// DecisionTag identifies the stored decision displayed by the
 // preview. Rejection reasons may change without creating a new revision.
 func (view View) DecisionTag() string {
 	state := fmt.Sprintf("%s %d %d %s %s", view.SessionID, view.Revision, view.ActiveRevision, view.Approval, view.Reason)
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(state)))
+}
+
+// TranslationTag also binds consent to the displayed provider. An owner may
+// change providers between requests without changing the original plan.
+func (view View) TranslationTag() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(view.DecisionTag()+" "+view.Provider)))
 }
 
 func (view View) Label(title string) string {
@@ -135,18 +144,25 @@ nav button[aria-pressed="true"] { background: #245c55; color: white; }
 nav button:focus-visible { outline: 3px solid #29746b; outline-offset: 3px; }
 nav button:disabled { opacity: .7; cursor: wait; }
 nav p { width: 100%; margin: 0; color: #435765; font-size: .9rem; }
+[data-progress]:not([hidden]) { display: inline-block; font-size: .9rem; font-weight: 600; color: #245c55; background: #e6eceb; padding: .12rem .6rem; border-radius: .35rem; font-variant-numeric: tabular-nums; }
 </style>
 <button type="button" id="original" aria-pressed="true">Original</button>
-<button type="button" id="russian" data-revision="{{.Revision}}" data-decision="{{.DecisionTag}}" lang="ru" aria-pressed="false" disabled>Русский</button>
+<button type="button" id="russian" data-provider="{{.Provider}}" data-revision="{{.Revision}}" data-decision="{{.TranslationTag}}" lang="ru" aria-pressed="false" disabled>Русский</button>
 <span id="translation-status" role="status"></span>
-<p>Selecting Russian sends plan text to Google Translate.</p>
+<script src="/dashboard/duration.js" data-session="{{.SessionID}}" defer></script>
+{{if eq .Provider "Google Translate"}}<p>Selecting Russian sends plan text to Google Translate unless a saved translation is available.</p>{{else if .Provider}}<p>LibreTranslate runs locally on this computer.</p>{{else}}<p>Translation unavailable. Check translation_provider in wip/config.json and restart the server.</p>{{end}}
 <script src="/dashboard/translate.js" defer></script>
+{{if .CanApprove}}<div role="group" aria-label="Plan approval">
+<p>Session {{.SessionID}} · Revision {{.Revision}} · Approval applies to the stored original.</p>
+<button type="button" id="approve-plan" data-revision="{{.Revision}}" data-approval="{{.DecisionTag}}">Approve plan</button>
+<span id="approval-message" role="alert"></span>
+<script src="/dashboard/approval.js" defer></script></div>{{end}}
 </nav>{{end}}<header><h1>{{.Goal}}</h1><p>Revision {{.Revision}} · Approval {{.Approval}}{{with .ActiveRevision}} · Active revision {{.}}{{end}}</p>{{with .Reason}}<h2>{{if $.Russian}}Запрошенные изменения{{else}}Requested changes{{end}}</h2><pre>{{.}}</pre>{{end}}</header>
 {{with .Context}}<pre>{{.}}</pre>{{end}}
 {{with .Unmapped}}<h2>Unmapped criteria</h2><p>Ask for explicit task IDs. Run plan-validate for numbered items, then use criterion-map with the reported revision before approval.</p><pre>{{.}}</pre>{{end}}
 {{range .Shared}}<h2>{{$.Label .Title}}</h2><pre>{{.Body}}</pre>{{end}}
 {{range .Tasks}}<section>
-<h2>{{if $.Russian}}Задача{{else}}Task{{end}} {{.ID}} {{.Summary}}</h2>
+<h2>{{if $.Russian}}Задача{{else}}Task{{end}} {{.ID}} {{.Summary}}</h2>{{if or $.Dashboard $.Russian}}{{$taskID := .ID}}{{with index $.Progress .ID}}<span data-progress="{{$taskID}}"{{with .Since}} data-since="{{.}}"{{end}}>{{.Text}}</span>{{else}}<span data-progress="{{$taskID}}" hidden></span>{{end}}{{end}}
  {{if .ImportedClosed}}<p>Closed by import from a legacy checkbox without check reports.</p>{{end}}
 {{with .Details}}<pre>{{.}}</pre>{{end}}
 {{with .Requires}}<h3>{{if $.Russian}}Требуется{{else}}Requires{{end}}</h3><ul>{{range .}}<li>{{if $.Russian}}Задача{{else}}Task{{end}} {{.}}</li>{{end}}</ul>{{end}}

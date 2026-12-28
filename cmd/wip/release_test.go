@@ -77,6 +77,9 @@ func TestReleaseWorkflow(t *testing.T) {
 	call("task-delete", "2")
 	call("plan-preview")
 	call("plan-approve", "--revision", "21")
+	if got := call("plan-wait", "--revision", "21"); got != id+" 21 approved" {
+		t.Fatal(got)
+	}
 	call("plan-draft")
 	if got := call("plan-show"); !strings.Contains(got, "Revision 21 (approved)\nDraft 22 (pending)") {
 		t.Fatal(got)

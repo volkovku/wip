@@ -15,8 +15,25 @@ document.addEventListener("click", event => {
 
 localize(document.querySelector('main'))
 const session = document.body.dataset.session
+// Turn numbered deep links into stable ID positions. Once Previous reaches
+// a full first page it should follow new activity again.
+function pinPage() {
+  const timeline = document.getElementById("timeline")
+  if (!timeline) return
+  const url = new URL(location.href)
+  if (timeline.dataset.top !== "0" && Number(url.searchParams.get("page")) > 1) {
+    url.searchParams.delete("page")
+    url.searchParams.set("at", timeline.dataset.top)
+  } else if (timeline.hasAttribute("data-latest") && url.searchParams.has("newer")) {
+    url.searchParams.delete("newer")
+  } else {
+    return
+  }
+  history.replaceState(null, "", url)
+}
+pinPage()
 document.addEventListener("change", event => {
-  if (event.target.id === "task-filter") event.target.form.requestSubmit()
+  if (event.target.id === "task-filter" || event.target.id === "page-size") event.target.form.requestSubmit()
 })
 
 const events = new EventSource('/dashboard/events' + (session ? '?session=' + session : ''))
@@ -26,6 +43,11 @@ let retry
 
 function update(main) {
   const previous = document.querySelector("main")
+  // An expanded task above the history can grow even on an older page.
+  const historyList = previous.querySelector("#timeline")
+  const reading = previous.querySelector("#prev-page") && historyList.getBoundingClientRect().top <= 0
+  const anchor = reading && Array.from(historyList.querySelectorAll("article[id]")).find(row => row.getBoundingClientRect().bottom > 0)
+  const top = anchor && anchor.getBoundingClientRect().top
   const focus = document.activeElement
   const focusedDetails = focus.closest("details")?.id
   const focusInMain = previous.contains(focus)
@@ -39,6 +61,11 @@ function update(main) {
     if (next && Array.from(next.options).some(option => option.value === select.value)) next.value = select.value
   }
   previous.replaceWith(main)
+  if (anchor) {
+    const row = document.getElementById(anchor.id)
+    if (row) scrollBy(0, row.getBoundingClientRect().top - top)
+  }
+  pinPage()
   if (!focusInMain) return
   if (focus.id) document.getElementById(focus.id)?.focus({preventScroll: true})
   if (focusedDetails && !focusedLink) document.getElementById(focusedDetails)?.querySelector("summary").focus({preventScroll: true})
@@ -58,6 +85,11 @@ async function refresh() {
     while (pending) {
       pending = false
       const response = await fetch(location.href, {cache: 'no-store'})
+      if (session && response.status === 404) {
+        events.close()
+        location.replace("/dashboard/")
+        return
+      }
       if (!response.ok) throw new Error()
       const page = new DOMParser().parseFromString(await response.text(), 'text/html')
       const main = page.querySelector('main')

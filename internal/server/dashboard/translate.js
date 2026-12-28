@@ -3,7 +3,6 @@ const russian = document.querySelector('#russian')
 const status = document.querySelector('#translation-status')
 const controls = document.querySelector('nav')
 const source = [...document.body.childNodes].filter(node => node !== controls)
-let translated
 let pending
 
 function show(nodes, translated) {
@@ -14,22 +13,18 @@ function show(nodes, translated) {
   document.body.lang = translated ? 'ru' : 'en'
   original.setAttribute('aria-pressed', String(!translated))
   russian.setAttribute('aria-pressed', String(translated))
-  status.textContent = translated ? 'Machine translation by Google Translate' : ''
+  status.textContent = translated ? 'Machine translation by ' + russian.dataset.provider : ''
 }
 
 original.addEventListener('click', () => {
   pending?.abort()
   pending = undefined
-  russian.disabled = false
+  russian.disabled = !russian.dataset.provider
   show(source, false)
 })
 
 russian.addEventListener('click', async () => {
   if (pending) return
-  if (translated) {
-    show(translated, true)
-    return
-  }
   const request = new AbortController()
   pending = request
   russian.disabled = true
@@ -43,7 +38,7 @@ russian.addEventListener('click', async () => {
     })
     if (pending !== request) return
     if (response.status === 409) {
-      status.textContent = 'Plan decision changed. Refresh the preview before translating.'
+      status.textContent = 'Plan decision or provider changed. Refresh the preview before translating.'
       return
     }
     if (!response.ok) throw new Error()
@@ -52,8 +47,7 @@ russian.addEventListener('click', async () => {
     if (pending !== request) return
     const preview = new DOMParser().parseFromString(html, 'text/html')
     if (!preview.querySelector('header h1')) throw new Error()
-    translated = [...preview.body.childNodes]
-    show(translated, true)
+    show([...preview.body.childNodes], true)
   } catch {
     if (pending === request) status.textContent = 'Translation unavailable. Try again.'
   } finally {
@@ -63,4 +57,4 @@ russian.addEventListener('click', async () => {
     }
   }
 })
-russian.disabled = false
+if (russian.dataset.provider) russian.disabled = false

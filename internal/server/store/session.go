@@ -11,6 +11,9 @@ import (
 )
 
 type Session struct {
+	Page             PageInfo
+	Tab              string
+	Progress         map[int64]*plan.TaskProgress
 	Corrections      []rpc.CorrectionState
 	ReviewSuperseded bool
 	Checkpoint       *rpc.CheckpointResult
@@ -30,10 +33,11 @@ type Session struct {
 }
 
 type SessionTask struct {
-	TaskReview  *rpc.TaskReviewState
-	Corrections []rpc.CorrectionState
-	Reports     []rpc.CheckSummary
-	Handoff     *rpc.Handoff
+	ReviewMarker *rpc.TaskSummary
+	TaskReview   *rpc.TaskReviewState
+	Corrections  []rpc.CorrectionState
+	Reports      []rpc.CheckSummary
+	Handoff      *rpc.Handoff
 	plan.Task
 	State, Holder string
 	BlockReason   *string
@@ -52,6 +56,15 @@ type Step struct {
 
 // ReadSession returns one coherent snapshot without tracking an invocation.
 func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, commands bool) (Session, error) {
+	tab := ""
+	if commands {
+		tab = "commands"
+	}
+	return ReadSessionPage(ctx, db, id, task, tab, HistoryPage{})
+}
+
+// ReadSessionPage shares the same task selector across all activity tabs.
+func ReadSessionPage(ctx context.Context, db *sql.DB, id string, task *int64, tab string, page HistoryPage) (Session, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return Session{}, err
@@ -61,7 +74,7 @@ func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, comman
 	if err != nil {
 		return Session{}, err
 	}
-	result := Session{Corrections: w.finalFindings.items, ReviewSuperseded: w.review != nil && !w.reviewCurrent, Status: status, Next: next, Filter: task, Reports: w.reports, Review: w.review}
+	result := Session{Tab: tab, Corrections: w.finalFindings.items, ReviewSuperseded: w.review != nil && !w.reviewCurrent, Status: status, Next: next, Filter: task, Reports: w.reports, Review: w.review}
 	if status.Workflow.CheckpointEventID > 0 {
 		checkpoint, err := latestCheckpoint(ctx, tx, id)
 		if err != nil {
@@ -74,17 +87,27 @@ func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, comman
 	}
 	taskIndex := make(map[int64]int)
 	if w.identity.Revision != nil {
+		result.Progress, err = taskProgress(ctx, tx, w)
+		if err != nil {
+			return Session{}, err
+		}
 		var def plan.Definition
 		if err := json.Unmarshal([]byte(w.view.definition), &def); err != nil {
 			return Session{}, err
 		}
 		result.Shared = def.Shared
+		planIndex := 0
 		for i, task := range w.tasks {
 			taskIndex[task.TaskID] = i
+			if task.ReviewTask {
+				result.Tasks = append(result.Tasks, SessionTask{Task: plan.Task{ID: task.TaskID, Summary: task.Summary, Details: task.reviewDetails}, State: task.Status, ReviewMarker: &task.TaskSummary})
+				continue
+			}
 			result.Tasks = append(result.Tasks, SessionTask{
-				Task: def.Tasks[i], State: task.Status, Holder: task.holder,
+				Task: def.Tasks[planIndex], State: task.Status, Holder: task.holder,
 				BlockReason: task.blockReason, Unmet: task.unmet, TaskReview: task.review, Corrections: task.corrections.items,
 			})
+			planIndex++
 		}
 		if err := result.readTaskChecks(ctx, tx, taskIndex); err != nil {
 			return Session{}, err
@@ -107,7 +130,9 @@ func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, comman
 		if finished.Valid {
 			step.Finished = time.UnixMicro(finished.Int64).UTC().Format(time.RFC3339Nano)
 		}
-		result.Steps = append(result.Steps, step)
+		if tab == "steps" && (task == nil || step.TaskID == *task) {
+			result.Steps = append(result.Steps, step)
+		}
 		if i, ok := taskIndex[step.TaskID]; ok {
 			result.Tasks[i].Steps = append(result.Tasks[i].Steps, step)
 		}
@@ -115,12 +140,17 @@ func ReadSession(ctx context.Context, db *sql.DB, id string, task *int64, comman
 	if err := rows.Err(); err != nil {
 		return Session{}, err
 	}
-	if commands {
+	if tab == "commands" {
 		log, err := readInvocations(ctx, tx, id, task, nil)
 		if err != nil {
 			return Session{}, err
 		}
+		log.Rows = pageRows(log.Rows, func(c Invocation) int64 { return c.ID }, page, &result.Page)
 		result.Commands = &log
+	} else if tab == "steps" {
+		result.Steps = pageRows(result.Steps, func(s Step) int64 { return s.ID }, page, &result.Page)
+	} else if err := result.readEventPage(ctx, tx, page); err != nil {
+		return Session{}, err
 	}
 	if err := result.readHistory(ctx, tx, taskIndex); err != nil {
 		return Session{}, err

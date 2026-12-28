@@ -2,13 +2,17 @@ package dashboard
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/volkovku/wip/internal/server/libre"
 	"github.com/volkovku/wip/internal/server/plan"
+	"github.com/volkovku/wip/internal/server/store"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
@@ -181,7 +185,7 @@ func codeRange(node ast.Node, body string) (int, int, bool) {
 	}
 }
 
-func (d *Dashboard) translatePlan(ctx context.Context, view *plan.View) error {
+func (d *Dashboard) translatePlan(ctx context.Context, view *plan.View, target string) error {
 	var p prose
 	p.add(&view.Goal)
 	p.add(&view.Reason)
@@ -201,43 +205,99 @@ func (d *Dashboard) translatePlan(ctx context.Context, view *plan.View) error {
 		p.add(&task.Details)
 		sections(task.Sections)
 	}
-	const maxBatches = 64
-	total := 0
-	for n := 0; len(p.words) > 0; n++ {
-		if n == maxBatches || ctx.Err() != nil {
-			return errors.New("translation limit reached")
+	if d.provider == "" {
+		return errors.New("invalid translation provider")
+	}
+	if len(p.words) == 0 {
+		return nil
+	}
+	source, err := json.Marshal([]any{view.Definition, view.Reason})
+	if err != nil {
+		return err
+	}
+	key := store.TranslationKey{SessionID: view.SessionID, Revision: view.Revision, Source: sha256.Sum256(source), From: "auto", To: target, Provider: d.provider, Format: 1}
+	if d.provider == localProvider {
+		key.From = "en"
+		if target == "en" {
+			key.From = "ru"
 		}
-		var batch strings.Builder
-		count := 0
-		for _, word := range p.words {
-			if count > 0 {
-				if batch.Len()+2+len(*word) > maxQueryBytes {
-					break
-				}
-				batch.WriteString("\n\n")
-			}
-			batch.WriteString(*word)
-			count++
-		}
-		translated, err := d.russian(ctx, batch.String())
-		if err != nil {
-			return err
-		}
-		total += len(translated)
-		result := strings.Split(translated, "\n\n")
-		if total > 8<<20 || len(result) != count {
-			return errors.New("incomplete translation")
-		}
-		for i, word := range p.words[:count] {
-			if strings.TrimSpace(result[i]) == "" {
-				return errors.New("incomplete translation")
-			}
-			*word = result[i]
-		}
-		p.words = p.words[count:]
+		// Keep the model identity in sync with scripts/libretranslate.lock.
+		key.Model = "LibreTranslate-1.11.0/Argos-1.12.1/models-1.9"
+		// Earlier local entries can contain sentences truncated by the engine.
+		key.Format = 2
+	}
+	words := make([]string, len(p.words))
+	for i, s := range p.words {
+		words[i] = *s
+	}
+	result, err := d.sharedTranslation(ctx, key, words)
+	if err != nil {
+		return err
+	}
+	for i, word := range result {
+		*p.words[i] = word
 	}
 	for i, field := range p.fields {
 		*field = strings.Join(p.parts[i], "")
 	}
 	return nil
+}
+
+func completeTranslation(result []string, count int) bool {
+	if len(result) != count {
+		return false
+	}
+	total := 0
+	for _, part := range result {
+		total += len(part)
+		if total > 8<<20 || strings.TrimSpace(part) == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func (d *Dashboard) fetchTranslation(ctx context.Context, target string, words []string) ([]string, error) {
+	const maxBatches = 64
+	if d.provider == localProvider {
+		size := 0
+		for _, word := range words {
+			size += len(word) + 2
+		}
+		if size > maxBatches*(maxQueryBytes+2) {
+			return nil, errors.New("translation limit reached")
+		}
+		return libre.Translate(ctx, target, words)
+	}
+	var result []string
+	total := 0
+	for n := 0; len(words) > 0; n++ {
+		if n == maxBatches || ctx.Err() != nil {
+			return nil, errors.New("translation limit reached")
+		}
+		var batch strings.Builder
+		count := 0
+		for _, word := range words {
+			if count > 0 {
+				if batch.Len()+2+len(word) > maxQueryBytes {
+					break
+				}
+				batch.WriteString("\n\n")
+			}
+			batch.WriteString(word)
+			count++
+		}
+		translated, err := d.russian(ctx, batch.String())
+		if err != nil {
+			return nil, err
+		}
+		total += len(translated)
+		parts := strings.Split(translated, "\n\n")
+		if total > 8<<20 || !completeTranslation(parts, count) {
+			return nil, errors.New("incomplete translation")
+		}
+		result = append(result, parts...)
+		words = words[count:]
+	}
+	return result, nil
 }

@@ -371,7 +371,7 @@ func TestAtomicUpgrade(t *testing.T) {
 	exec(t, db, insertStep, session, nil, "review", start, nil, nil, false)
 	closeStore(t, db)
 	db = openStore(t)
-	scalar(t, db, "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
+	scalar(t, db, "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
 	scalar(t, db, session, "SELECT session_id FROM steps WHERE finished_at IS NULL")
 	scalar(t, db, 0, "SELECT count(*) FROM events")
 }
@@ -382,7 +382,7 @@ func TestInitializedStore(t *testing.T) {
 	scalar(t, db, 0, "SELECT version_id FROM goose_db_version")
 	closeStore(t, db)
 	db = openStore(t)
-	scalar(t, db, "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
+	scalar(t, db, "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19", "SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)")
 }
 
 func TestIncompatibleStore(t *testing.T) {
@@ -502,7 +502,7 @@ func TestPlanUpgrade(t *testing.T) {
 	closeStore(t, db)
 	for range 2 {
 		db = openStore(t)
-		scalar(t, db, 17, "SELECT max(version_id) FROM goose_db_version")
+		scalar(t, db, 19, "SELECT max(version_id) FROM goose_db_version")
 		scalar(t, db, 1, "SELECT count(*) FROM tasks WHERE state='closed' AND task_id=3")
 		scalar(t, db, 2, "SELECT count(*) FROM steps WHERE task_id IN (3,4)")
 		scalar(t, db, 1, "SELECT count(*) FROM tasks")
@@ -523,7 +523,7 @@ func TestDecisionUpgrade(t *testing.T) {
 	closeStore(t, db)
 	for range 2 {
 		db = openStore(t)
-		scalar(t, db, 17, "SELECT max(version_id) FROM goose_db_version")
+		scalar(t, db, 19, "SELECT max(version_id) FROM goose_db_version")
 		scalar(t, db, 1, "SELECT count(*) FROM tasks WHERE state='closed' AND task_id=3")
 		scalar(t, db, 1, "SELECT count(*) FROM plans JOIN events USING(session_id,revision) WHERE kind='plan-imported' AND json_extract(definition,'$.Goal')='Goal'")
 		scalar(t, db, 2, "SELECT count(*) FROM steps WHERE task_id IN (3,4)")
@@ -567,7 +567,7 @@ func TestHandoffUpgrade(t *testing.T) {
 	exec(t, db, `INSERT INTO task_handoffs VALUES (1,?,3,'Ada','["old"]','[]','[]','[]')`, session)
 	closeStore(t, db)
 	db = openStore(t)
-	scalar(t, db, 17, "SELECT max(version_id) FROM goose_db_version")
+	scalar(t, db, 19, "SELECT max(version_id) FROM goose_db_version")
 	scalar(t, db, 1, `SELECT count(*) FROM task_handoffs WHERE reporter='Ada' AND done='["old"]'`)
 	scalar(t, db, 0, "SELECT count(*) FROM events")
 }
@@ -582,8 +582,37 @@ func TestCheckUpgrade(t *testing.T) {
 	closeStore(t, db)
 	for range 2 {
 		db = openStore(t)
-		scalar(t, db, 17, "SELECT max(version_id) FROM goose_db_version")
+		scalar(t, db, 19, "SELECT max(version_id) FROM goose_db_version")
 		scalar(t, db, 1, "SELECT count(*) FROM steps JOIN events USING(session_id,step_id,task_id) WHERE name='legacy' AND outcome='failed' AND kind='step-finished'")
+		closeStore(t, db)
+	}
+}
+
+func TestPlanTranslationUpgrade(t *testing.T) {
+	path := isolate(t, t.TempDir())
+	db := oldStore(t, path, 17)
+	addSession(t, db, session)
+	exec(t, db, "INSERT INTO plans VALUES (?,1,?)", session, `{"Goal":"Read","Tasks":[{"ID":1,"Summary":"Read"}]}`)
+	exec(t, db, insertInvocation, session, "plan-import", nil, nil, nil, start, start, 0, "server", "succeeded", nil, 30, false, false)
+	exec(t, db, "INSERT INTO events(session_id,invocation_id,recorded_at,kind,revision) VALUES (?,1,?,'plan-imported',1)", session, start)
+	exec(t, db, `CREATE TRIGGER fail_translation_upgrade BEFORE INSERT ON goose_db_version
+ WHEN NEW.version_id = 19 AND EXISTS (SELECT 1 FROM sqlite_schema WHERE name='plan_translations')
+ BEGIN SELECT RAISE(ABORT,'translation migration failure'); END`)
+	closeStore(t, db)
+	if failed, err := store.Open(t.Context()); failed != nil || err == nil || !strings.Contains(err.Error(), "translation migration failure") {
+		t.Fatalf("expected migration failure, got %v", err)
+	}
+	db = independentDB(t, path)
+	scalar(t, db, 17, "SELECT max(version_id) FROM goose_db_version")
+	scalar(t, db, 0, "SELECT count(*) FROM sqlite_schema WHERE name='plan_translations'")
+	scalar(t, db, 0, "SELECT count(*) FROM sqlite_schema WHERE name='delete_session_records'")
+	exec(t, db, "DROP TRIGGER fail_translation_upgrade")
+	closeStore(t, db)
+	for range 2 {
+		db = openStore(t)
+		scalar(t, db, 19, "SELECT max(version_id) FROM goose_db_version")
+		scalar(t, db, 0, "SELECT count(*) FROM plan_translations")
+		scalar(t, db, 1, `SELECT count(*) FROM plans JOIN events USING(session_id,revision) WHERE kind='plan-imported' AND json_extract(definition,'$.Goal')='Read'`)
 		closeStore(t, db)
 	}
 }

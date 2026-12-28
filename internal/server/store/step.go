@@ -91,6 +91,12 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 			}
 		}
 	}
+	if kind == "review-task-added" {
+		record := &rpc.ReviewActivityResult{StartResult: rpc.StartResult{SessionID: session, ProjectID: step.ProjectID}, TaskID: step.TaskID, Revision: *step.revision}
+		if err := saveActivity(ctx, tx, record, step.activity, event); err != nil {
+			return nil, err
+		}
+	}
 	if review, ok := payload.(*rpc.ReviewResult); ok {
 		if err := saveReview(ctx, tx, review, step.review, event); err != nil {
 			return nil, err

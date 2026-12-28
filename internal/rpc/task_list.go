@@ -12,9 +12,14 @@ type TaskList struct {
 	Tasks []TaskSummary `json:"tasks"`
 }
 type TaskSummary struct {
-	TaskID  int64  `json:"task_id"`
-	Status  string `json:"status"`
-	Summary string `json:"summary"`
+	ReviewSuperseded bool   `json:"review_superseded,omitempty"`
+	ReviewTask       bool   `json:"review_task,omitempty"`
+	ReviewID         int64  `json:"review_id,omitempty"`
+	Finding          int64  `json:"finding,omitempty"`
+	ReviewTarget     int64  `json:"review_target,omitempty"`
+	TaskID           int64  `json:"task_id"`
+	Status           string `json:"status"`
+	Summary          string `json:"summary"`
 }
 
 func GetTaskList(ctx context.Context, endpoint, credential, selector string) (TaskList, error) {
@@ -50,5 +55,20 @@ func taskList(ctx context.Context, fields map[string]json.RawMessage, methods Se
 	return queryResult(methods.TaskList(ctx, id))
 }
 func (task TaskSummary) valid() bool {
-	return task.TaskID > 0 && task.Summary != "" && (task.Status == "open" || task.Status == "closed" || task.Status == "active" || task.Status == "blocked")
+	if task.TaskID <= 0 || task.Summary == "" {
+		return false
+	}
+	if task.ReviewTask {
+		if task.ReviewID < 0 || task.Finding < 0 || task.ReviewTarget < 0 || task.ReviewTarget == task.TaskID || task.Status != "open" && task.Status != "closed" {
+			return false
+		}
+		if task.ReviewSuperseded {
+			return task.Status == "closed" && task.ReviewTarget > 0 && task.Finding == 0 && task.ReviewID == 0
+		}
+		return (task.Finding > 0 || task.Status == "closed") == (task.ReviewID > 0)
+	}
+	if task.ReviewID != 0 || task.Finding != 0 || task.ReviewTarget != 0 || task.ReviewSuperseded {
+		return false
+	}
+	return task.Status == "open" || task.Status == "closed" || task.Status == "active" || task.Status == "blocked"
 }

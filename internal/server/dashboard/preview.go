@@ -20,7 +20,11 @@ func (d *Dashboard) readPlan(w http.ResponseWriter, r *http.Request) (plan.View,
 		return plan.View{}, false
 	}
 	view, err := store.ReadPlanView(r.Context(), d.db, rpc.PlanSelector{SessionID: id, Revision: revision})
-	if errors.Is(err, rpc.ErrSessionNotFound) || errors.Is(err, rpc.ErrPlanNotFound) || errors.Is(err, rpc.ErrRevisionNotFound) {
+	if errors.Is(err, rpc.ErrSessionNotFound) {
+		missingSession(w)
+		return plan.View{}, false
+	}
+	if errors.Is(err, rpc.ErrPlanNotFound) || errors.Is(err, rpc.ErrRevisionNotFound) {
 		http.NotFound(w, r)
 		return plan.View{}, false
 	}
@@ -28,6 +32,7 @@ func (d *Dashboard) readPlan(w http.ResponseWriter, r *http.Request) (plan.View,
 		http.Error(w, "Cannot read plan", http.StatusServiceUnavailable)
 		return plan.View{}, false
 	}
+	view.Provider = d.provider
 	return view, true
 }
 

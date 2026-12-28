@@ -221,7 +221,6 @@ func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64,
 	if !allTasks && task == nil {
 		scope += " AND (event_id>? OR NOT " + hasVerifiedCheckpoint + ")"
 		args = append(args, sourceBoundary)
-		scope += ` AND event_id>coalesce((SELECT max(a.event_id) FROM review_activity a JOIN events e USING(event_id) WHERE a.session_id=?1 AND a.revision=?2 AND a.task_id IS NULL AND e.kind='correction-check'),0)`
 	}
 	if allTasks {
 		scope = `task_id IS NOT NULL AND event_id>coalesce((SELECT max(e.event_id) FROM events e WHERE e.session_id=check_reports.session_id AND e.kind='task-reopened' AND e.task_id=check_reports.task_id),0)`

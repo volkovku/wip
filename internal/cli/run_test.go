@@ -159,7 +159,7 @@ func TestCanonicalHelp(t *testing.T) {
 		"example-add", "example-delete", "example-edit", "example-list",
 		"password-clear", "password-set", "password-status",
 		"plan-approve", "plan-discard", "plan-draft", "plan-edit", "plan-export",
-		"plan-import", "plan-preview", "plan-reject", "plan-show", "plan-validate",
+		"plan-import", "plan-preview", "plan-reject", "plan-show", "plan-validate", "plan-wait",
 		"project-list",
 		"requirement-add", "requirement-delete", "requirement-edit", "requirement-list",
 		"server-start", "server-state", "server-stop",
@@ -445,4 +445,12 @@ func TestPasswordUsage(t *testing.T) {
 			t.Errorf("unsafe usage response for %q", args)
 		}
 	}
+}
+
+func TestPlanWaitFlags(t *testing.T) {
+	const session = "f0d7b154-18fe-4331-bbab-03787da029be"
+	checkUsageError(t, "plan-wait", "--session-id", session)
+	checkUsageError(t, "plan-wait", "--revision", "1")
+	checkUsageError(t, "plan-wait", "--session-id", session, "--revision", "0")
+	checkUsageError(t, "plan-wait", "--session-id", session, "--revision", "1", "--actor", "owner")
 }

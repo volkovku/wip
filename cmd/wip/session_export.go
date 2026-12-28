@@ -54,7 +54,7 @@ func sessionMarkdown(report rpc.SessionExport) string {
 		line("%s", report.Plan.Markdown)
 		text.WriteString("\n## Tasks\n\n")
 		for _, task := range report.Tasks {
-			line("#%d %s %s", task.TaskID, task.Status, task.Summary)
+			line("#%d %s %s", task.TaskID, task.Status, taskLabel(task.TaskSummary))
 			if task.Claim != nil {
 				line("Claimed by %s (step %d)", task.Claim.Actor, task.Claim.StepID)
 			}

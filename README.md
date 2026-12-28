@@ -1,6 +1,6 @@
 # wip — Work in progress
 
-`wip` keeps a local record of a project’s sessions, plans, progress and agent reports. A new agent can find the next action without reading the full history. A person can follow the same work in a [read-only dashboard](#follow-work-in-the-browser).
+`wip` keeps a local record of a project’s sessions, plans, progress and agent reports. A new agent can find the next action without reading the full history. A person can follow the same work in a [local dashboard](#follow-work-in-the-browser).
 
 Start with the [installation and recovery guide](docs/INSTALL.md) for a complete session from an empty database. See the [command reference](docs/WORKFLOW.md#session-commands) for flags and the [resume benchmark](docs/RESUME.md) for measured examples.
 
@@ -23,6 +23,7 @@ The [invocation log](docs/WORKFLOW.md#retrospective-analysis) separates command 
 With Go 1.27 or later, build from the repository root and check local help.
 
 ```sh
+bash scripts/prepare-libretranslate.sh
 CGO_ENABLED=0 go build ./cmd/wip
 ./wip --help
 ./wip session-start --help
@@ -39,7 +40,7 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip password-clear --help
 ```
 
-All thirteen help commands exit with code 0 and print usage to stdout. Root help lists 70 commands. Help and argument validation work offline without a server or a database.
+All thirteen help commands exit with code 0 and print usage to stdout. Root help lists 71 commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status
@@ -65,9 +66,13 @@ Expect `stopped`, the same loopback RPC URL on both starts, a JSON report with `
 
 Run `wip server-state` and replace `/rpc` in the reported URL with `/dashboard/`. For example, open `http://127.0.0.1:41873/dashboard/` when the endpoint is `http://127.0.0.1:41873/rpc`. The root path redirects there. Use the current port after a restart.
 
-Open **Full plan** to read the original. Choose **Русский** to send the displayed revision’s prose to Google Translate for a Russian machine translation. **Original** restores the source immediately. The translation lasts only in the open page. Approval always applies to the stored revision. Use `wip plan-preview` for a standalone offline copy. See the [browser workflow](docs/WORKFLOW.md#human-workflow) for the transfer and retry behavior.
+Open **Full plan** to read the original. Choose **Русский** to translate the displayed revision with [embedded LibreTranslate](docs/TRANSLATION.md) by default. The server owner can [opt in to Google Translate](docs/TRANSLATION.md#choose-a-translation-provider) for all sessions. **Original** restores the source immediately. The server saves successful translations in its [private database](docs/INSTALL.md#files-and-offline-backup) for reuse after reloads and restarts. Approval always applies to the stored revision. Use `wip plan-preview` for a standalone offline copy. See the [browser workflow](docs/WORKFLOW.md#human-workflow) for the transfer and retry behavior.
 
-**Anyone who can reach the loopback port can read the dashboard when the password file is absent.** Run `wip password-set` as the server user and enter the new password twice with echo off. For automation, redirect a single line from a private source into `wip password-set --stdin`. Sign in as `wip`.
+Use **Approve plan** on the current numbered **Full plan** page to approve its stored original. The agent can [wait for that revision](docs/WORKFLOW.md#plan-revisions) with `wip plan-wait --session-id "$session_id" --revision "$revision" --json`. A successful wait leads to `session-next` without submitting a second approval.
+
+Open **Session details** and choose **Delete session** to review the project, issue, UUID and state. **Delete permanently** removes the session and all its stored records. Worktrees, snapshots and exported files stay on disk.
+
+**Anyone who can reach the loopback port can view sessions, approve plans and delete sessions when the password file is absent.** Run `wip password-set` as the server user and enter the new password twice with echo off. For automation, redirect a single line from a private source into `wip password-set --stdin`. Sign in as `wip`.
 
 Use `wip password-status` to check the saved setting. For a legacy plaintext file or invalid verifier, startup and status fail until you replace it with `wip password-set` or remove protection with `wip password-clear`. To apply a change to a running instance, run `wip server-stop` then `wip server-start`. See the [password commands](docs/WORKFLOW.md#dashboard-password) and [browser workflow](docs/WORKFLOW.md#human-workflow).
 

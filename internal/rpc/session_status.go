@@ -47,6 +47,7 @@ type SessionMethods struct {
 	UnblockTask     TaskWriter
 	RejectPlan      PlanDecider
 	ApprovePlan     PlanDecider
+	WaitPlan        PlanWaiter
 	DraftPlan       PlanDrafter
 	DiscardPlan     PlanDecider
 	ReadPlan        PlanReader
@@ -64,6 +65,7 @@ type SessionMethods struct {
 var ErrSessionNotFound = errors.New("session not found")
 
 type Workflow struct {
+	ReviewTaskID      int64          `json:"review_task_id,omitempty"`
 	Draft             *PlanDraft     `json:"draft,omitempty"`
 	CheckpointEventID int64          `json:"checkpoint_event_id,omitempty"`
 	Revision          *int64         `json:"revision"`
@@ -255,6 +257,9 @@ func statusWorkflowValid(raw json.RawMessage) bool {
 	if jsonv2.Unmarshal(raw, &w, jsonv2.RejectUnknownMembers(true)) != nil || !validDraft(fields, w.Draft, w.Revision, w.Approval) {
 		return false
 	}
+	if !validReviewTaskID(fields, w.ReviewTaskID, w.Stage, w.Completed, w.Total) {
+		return false
+	}
 	if fields["checkpoint_event_id"] != nil {
 		var event int64
 		if json.Unmarshal(fields["checkpoint_event_id"], &event) != nil || event <= 0 {
@@ -268,5 +273,5 @@ func statusWorkflowValid(raw json.RawMessage) bool {
 	if w.LatestReports == nil || !validSummaries(fields["latest_reports"], w.LatestReports, nil) || fields["omitted_reports"] != nil && (w.OmittedReports <= 0 || w.ReportsHint != "session-history") || w.Revision == nil && (len(w.LatestReports) > 0 || w.OmittedReports != 0) || w.Reason == "" || w.Completed < 0 || w.Blocked < 0 || w.Completed > w.Total || w.Blocked > w.Total-w.Completed {
 		return false
 	}
-	return validDecision(w.Revision, w.Approval, w.Stage, w.Total, w.Completed) && (w.Stage != "draft-decision" || w.Draft != nil)
+	return validDecision(w.Revision, w.Approval, w.Stage, w.Total, w.Completed, w.ReviewTaskID) && (w.Stage != "draft-decision" || w.Draft != nil)
 }

@@ -14,7 +14,7 @@ var sessionMethods = map[string]bool{
 	"session.pause": true, "session.resume": true, "session.review": true, "session.finish": true,
 	"comment.add":  true,
 	"decision.add": true,
-	"plan.preview": false, "plan.export": false, "plan.import": true, "plan.reject": true, "plan.approve": true,
+	"plan.preview": false, "plan.wait": false, "plan.export": false, "plan.import": true, "plan.reject": true, "plan.approve": true,
 	"plan.edit":     true,
 	"plan.validate": false,
 	"plan.show":     false,

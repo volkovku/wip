@@ -6,6 +6,7 @@
   <title>{{.Next.Goal}} · wip</title>
   <link rel="stylesheet" href="/dashboard/style.css">
   <script defer src="/dashboard/index.js"></script>
+  <script defer src="/dashboard/duration.js"></script>
 </head>
 <body data-session="{{.Status.SessionID}}">
   <header>
@@ -42,6 +43,7 @@
         <dt>Activity</dt><dd>{{template "time" .Status.LastActivityAt}}</dd>
         {{with .Status.FinishedAt}}<dt>Finished</dt><dd>{{template "time" .}}</dd>{{end}}
       </dl>
+      <a class="danger" href="/dashboard/session/{{.Status.SessionID}}/delete">Delete session</a>
     </details>
     <div class="columns">
       <section>
@@ -49,7 +51,13 @@
         {{if .Shared}}<details id="shared"><summary>Shared requirements and checks</summary>{{range .Shared}}{{template "section" .}}{{end}}</details>{{end}}
         {{range .Tasks}}
         <details id="task-{{.ID}}">
-          <summary><span>#{{.ID}} {{.Summary}}</span><span class="state {{.State}}">{{if eq .State "active"}}Active{{else if eq .State "blocked"}}Blocked{{else if eq .State "closed"}}Closed{{else}}Open{{end}}</span></summary>
+          <summary><span>#{{.ID}} {{if .ReviewMarker}}[review] {{end}}{{.Summary}}</span>{{$taskID := .ID}}{{with index $.Progress .ID}}<span data-progress="{{$taskID}}" class="state {{.State}}"{{with .Since}} data-since="{{.}}"{{end}}>{{.Text}}</span>{{end}}</summary>
+          {{with .ReviewMarker}}
+          {{with .ReviewTarget}}<p>Task #{{.}}</p>{{end}}
+          {{with .ReviewID}}<p>Decision #{{.}}</p>{{end}}
+          {{with .Finding}}<p>Finding #{{.}}</p>{{end}}
+          {{if .ReviewSuperseded}}<p>Superseded by reopening</p>{{end}}
+          {{end}}
           {{with .Holder}}<p>Claimed by {{.}}</p>{{end}}
           {{with .BlockReason}}<p>{{.}}</p>{{end}}
           {{range .Unmet}}<p>Requires #{{.}}</p>{{end}}
@@ -59,7 +67,7 @@
           {{with .Corrections}}{{template "corrections" .}}{{end}}
           {{with .TaskReview}}<h3>Task review · event #{{.EventID}}</h3>{{template "taskReview" .Report}}{{end}}
           {{if .Reports}}<h3>Agent reports</h3>{{range .Reports}}{{template "check" .}}{{end}}{{end}}
-          {{range .Steps}}{{template "step" .}}{{end}}
+          {{range .Steps}}<article>{{template "step" .}}</article>{{end}}
           {{with .Handoff}}
           <h3>Latest handoff · {{.Reporter}}</h3>
           {{range .Done}}<p>Done · {{.}}</p>{{end}}
@@ -76,33 +84,39 @@
         {{if .ReviewSuperseded}}<p>Superseded review</p>{{end}}
         {{with .Corrections}}{{template "corrections" .}}{{end}}
         {{with .Review}}{{template "review" .}}{{else}}<p>No review recorded</p>{{end}}
-        {{if .Steps}}
-        <h2>Steps</h2>
-        {{range .Steps}}
-        {{template "step" .}}
-        {{end}}
-        {{end}}
       </aside>
     </div>
-    <section id="timeline">
+    <section id="timeline" data-top="{{.Page.Top}}"{{if and (eq .Page.First 1) (eq .Page.Last .Page.Size)}} data-latest{{end}}>
       <nav class="history">
-        <a id="timeline-link" href="?task={{if .Filter}}{{.Filter}}{{end}}#timeline" {{if not .Commands}}aria-current="page"{{end}}>Timeline</a>
-        <a id="commands-link" href="?view=commands&amp;task={{if .Filter}}{{.Filter}}{{end}}#timeline" {{if .Commands}}aria-current="page"{{end}}>Commands</a>
+        <a id="timeline-link" href="?task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}#timeline" {{if not .Tab}}aria-current="page"{{end}}>Timeline</a>
+        <a id="commands-link" href="?view=commands&amp;task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}#timeline" {{if .Commands}}aria-current="page"{{end}}>Commands</a>
+        <a id="steps-link" href="?view=steps&amp;task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}#timeline" {{if eq .Tab "steps"}}aria-current="page"{{end}}>Steps</a>
       </nav>
       <form method="get" action="/dashboard/session/{{.Status.SessionID}}#timeline">
-        {{if .Commands}}<input type="hidden" name="view" value="commands">{{end}}
+        {{with .Tab}}<input type="hidden" name="view" value="{{.}}">{{end}}
         <label for="task-filter">Task</label>
         <select id="task-filter" name="task">
           <option value="">All tasks</option>
           {{range .TaskIDs}}<option value="{{.}}" {{if eq . $.SelectedTask}}selected{{end}}>#{{.}}</option>{{end}}
         </select>
+        <label for="page-size">Per page</label>
+        <select id="page-size" name="size">
+          {{range .Sizes}}<option value="{{.}}" {{if eq . $.Page.Size}}selected{{end}}>{{.}}</option>{{end}}
+        </select>
         <button id="filter">Filter</button>
       </form>
-      {{if .Commands}}{{template "commands" .Commands}}{{else}}
+      <nav class="pagination" aria-label="Activity pages">
+        <span>{{.Page.First}}–{{.Page.Last}} of {{.Page.Total}}</span>
+        {{if .Page.Previous}}<a id="prev-page" href="?{{with .Tab}}view={{.}}&amp;{{end}}task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}&amp;newer={{.Page.Previous}}#timeline">Previous</a>{{else}}<span aria-disabled="true">Previous</span>{{end}}
+        {{if .Page.Next}}<a id="next-page" href="?{{with .Tab}}view={{.}}&amp;{{end}}task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}&amp;older={{.Page.Next}}#timeline">Next</a>{{else}}<span aria-disabled="true">Next</span>{{end}}
+      </nav>
+      {{if .Commands}}{{template "commands" .Commands}}{{else if eq .Tab "steps"}}
+      {{range .Steps}}<article id="step-{{.ID}}">{{template "step" .}}</article>{{else}}<p>No steps</p>{{end}}
+      {{else}}
       {{range .Events}}
       <article id="event-{{.ID}}">
         <strong>{{eventLabel .Kind}}</strong> · {{if .Observed}}Observed {{end}}{{template "time" .Time}}
-        <p>{{with .Actor}}{{.}} · {{end}}{{with .Revision}}Revision {{.}} · {{end}}{{with .TaskID}}Task #{{.}} · {{end}}{{with .StepID}}Step #{{.}} · {{end}}{{with .Outcome}}{{.}} · {{end}}<a href="?view=commands&amp;task={{if $.Filter}}{{$.Filter}}{{end}}#call-{{.InvocationID}}">Call #{{.InvocationID}}</a></p>
+        <p>{{with .Actor}}{{.}} · {{end}}{{with .Revision}}Revision {{.}} · {{end}}{{with .TaskID}}Task #{{.}} · {{end}}{{with .StepID}}Step #{{.}} · {{end}}{{with .Outcome}}{{.}} · {{end}}<a href="?view=commands&amp;task={{if $.Filter}}{{$.Filter}}{{end}}&amp;size={{$.Page.Size}}&amp;at={{.InvocationID}}#call-{{.InvocationID}}">Call #{{.InvocationID}}</a></p>
         {{with .Text}}<p>{{.}}</p>{{end}}
         {{with .Reason}}<p>{{.}}</p>{{end}}
         {{with .Review}}{{template "review" .}}{{end}}
@@ -142,12 +156,10 @@
 {{end}}
 {{define "check"}}<p>{{with .CriterionID}}Criterion #{{.}} · {{end}}{{.Name}} · {{.Outcome}} · {{.Reporter}} · {{template "time" .FinishedAt}}</p>{{end}}
 {{define "step"}}
-<article>
   <strong>#{{.ID}} {{.Name}}</strong> · {{.Outcome}}
   {{with .TaskID}}<p>Task #{{.}}</p>{{end}}
   <p>Started {{template "time" .Started}}</p>
   {{if .Finished}}<p>{{if .Observed}}Observed{{else}}Finished{{end}} {{template "time" .Finished}}</p>{{end}}
-</article>
 {{end}}
 {{define "commands"}}
 <p>Tracking is partial. Recorded calls include successful workflow changes, all task claims, blocks, unblocks, handoffs, task and session checks, history queries and reads of session status, next action, task lists and task details. Totals omit unknown measurements.</p>

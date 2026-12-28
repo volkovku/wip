@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -51,10 +52,11 @@ func originalPreview(t *testing.T, page string) string {
 	t.Helper()
 	before, controls, ok := strings.Cut(page, `<nav aria-label="Plan language">`)
 	_, after, closed := strings.Cut(controls, "</nav>")
-	if !ok || !closed || !strings.Contains(controls, "Google Translate") {
+	if !ok || !closed || !strings.Contains(controls, "LibreTranslate") {
 		t.Fatal("missing preview language controls")
 	}
-	return before + after
+	// Dashboard-only task progress is live. Compare all stored plan text unchanged.
+	return before + regexp.MustCompile(`<span data-progress="[0-9]+"[^>]*>[^<]+</span>`).ReplaceAllString(after, "")
 }
 
 func dashboardPage(t *testing.T, url string, want int, parts ...string) string {

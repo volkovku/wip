@@ -36,7 +36,7 @@ func buildBinary(t *testing.T, variable string) (string, string, string, error) 
 	home := t.TempDir()
 	scope := "@wip.test." + rand.Text()
 	binary := filepath.Join(home, "wip")
-	build := exec.Command("go", "build", "-trimpath", "-ldflags", "-X github.com/volkovku/wip/internal/server/bootstrap."+variable+"="+scope, "-o", binary, ".")
+	build := exec.Command("go", "build", "-tags=wiptest", "-trimpath", "-ldflags", "-X github.com/volkovku/wip/internal/server/bootstrap."+variable+"="+scope, "-o", binary, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build wip: %v: %s", err, out)
 	}
@@ -86,7 +86,7 @@ func TestServerReadiness(t *testing.T) {
 	}
 	defer db.Close()
 	var versions string
-	if err := db.QueryRow("SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)").Scan(&versions); err != nil || versions != "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17" {
+	if err := db.QueryRow("SELECT group_concat(version_id) FROM (SELECT version_id FROM goose_db_version ORDER BY id)").Scan(&versions); err != nil || versions != "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19" {
 		t.Fatalf("migrations: %q, %v", versions, err)
 	}
 	record, err := os.ReadFile(filepath.Join(runtime, "wip", "server.json"))

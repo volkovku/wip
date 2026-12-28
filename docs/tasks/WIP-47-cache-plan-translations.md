@@ -10,4 +10,6 @@ Save successful translations in the server's private SQLite database. A reader w
 - Share one translation across concurrent requests for the same input. Closing one tab must not cancel the other tab's result. Store only complete, validated text. Exercise HTTP 429, cancellation, partial responses and corrupt entries. Keep the original readable and allow an explicit retry.
 - Test the [database migration](../STACK.md#persistence) on fresh and populated stores, including rollback on failure. Document retention, backup and upgrade behavior.
 
+See the [storage format](../STACK.md#persistence) and [upgrade and backup guidance](../INSTALL.md#files-and-offline-backup).
+
 [Implementation plan](../TASKS.md) · [Browser workflow](../WORKFLOW.md#read-a-plan-in-russian)

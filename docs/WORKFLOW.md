@@ -8,7 +8,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 Use `wip --help` for the command list and `wip <command> --help` for flags. The [installation guide](INSTALL.md) includes a complete example. Use the [discovery commands](#finding-a-session) to find a UUID, then pass it as `--session-id` to every [session command](#session-commands). Only `session-start` creates a session. It requires `--project-id`, `--issue`, `--branch` and `--working-tree`.
 
-All 70 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
+All 71 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
 
 ## Command names
 
@@ -40,7 +40,7 @@ Run these commands offline as the server user with the same absolute `XDG_CONFIG
 
 - `wip password-set` prompts twice on stderr with echo off. Press Enter to submit each line or Ctrl+C to cancel. For automation, redirect one line into `wip password-set --stdin` and close the input. Supply 1–4096 bytes of nonblank UTF-8 without control characters. Spaces count. One optional LF or CRLF terminator on redirected input does not count.
 - `wip password-status` reports the saved configuration for the next start. A legacy plaintext file or malformed verifier prevents startup and status. Run `wip password-set` to replace it explicitly.
-- `wip password-clear` removes the private file immediately, even if its contents are invalid. It succeeds when the file is absent. Anyone who can reach the loopback port can read the dashboard after an unprotected start.
+- `wip password-clear` removes the private file immediately, even if its contents are invalid. It succeeds when the file is absent. Anyone who can reach the loopback port can read sessions, approve plans and delete sessions after an unprotected start.
 
 With `--json`, each command reports the resulting setting as `{"enabled":true}` or `{"enabled":false}`. A running server retains its original setting even on a repeated start. Run `wip server-stop` then `wip server-start` to apply changes. Sign in as `wip` when protection is enabled.
 
@@ -249,6 +249,7 @@ Read `evidence` in event order. A current task check can still support a closed 
 | `plan-preview [--revision <n>]` | `plan.preview` | Full plan with its revision and approval state |
 | `plan-show [--revision <n>]` | `plan.show` | Goal, description, shared requirements and session checks |
 | `plan-approve --revision <n> [--actor <name>]` | `plan.approve` | Record approval of the previewed revision |
+| `plan-wait --revision <n>` | `plan.wait` | Wait for a decision on exactly this session and revision |
 | `plan-reject --revision <n> --reason <text> [--actor <name>]` | `plan.reject` | Record the rejection and requested changes against that revision |
 
 Run `wip plan-show --session-id "$session_id"` to read the scope used by `session-next` and `task-show`. Before the first approval, the command shows the current pending or rejected plan. After approval, it shows the approved scope and identifies any outstanding draft by revision and approval state. A session without a plan returns an error.
@@ -274,6 +275,16 @@ Run `wip plan-validate --session-id "$session_id" --json` to see the latest visi
 If a draft removes a task with an unfinished step on the approved plan, validation identifies the task and exits with code 1. Finish the step and validate the same revision again. Approval checks for open steps again because work can start after validation.
 
 Use the reported `revision` with `plan-preview --revision` and `plan-approve --revision`. A later edit supersedes that revision. Validation reports readiness independently of approval and leaves workflow state intact.
+
+To wait for approval in the dashboard, Codex shares the numbered **Full plan** link under `/dashboard/session/<session_id>/plan?revision=<revision>` on the current server. Run one command for the same UUID and revision.
+
+```sh
+wip plan-wait --session-id "$session_id" --revision "$revision" --json
+```
+
+The process keeps stdout empty while the plan is undecided. An active approval returns immediately. Exit code 0 prints one JSON object with the matching `session_id`, numeric `revision` and `"decision":"approved"`. In text mode these values appear on a single line. Check all three before running `wip session-next --session-id "$session_id"`. Do not run `plan-approve` again.
+
+Rejection, discard, supersession, deletion or a connection failure exits nonzero. Read stderr for the reason and any rejection feedback. An interrupted wait grants no approval. After restarting the server, repeat the same wait to recover a stored decision.
 
 Run `wip plan-validate plan.md --session-id "$session_id" --json` to see which checks and criteria the server would require. When a task omits its prerequisite list, validation and import inherit that list from the draft if one exists, or from the current plan. The server records each attempt in the command log. Validation leaves the plan, approval, progress, activity and workflow history intact. Import repeats the checks against the session at that time. Both commands check that a draft preview and export will fit the response limit after discard.
 
@@ -401,6 +412,7 @@ wip plan-approve --revision 2 --session-id "$session_id"
 | CLI command | JSON-RPC method | Result |
 | --- | --- | --- |
 | `task-add --summary <text> [--details <text>] [--requires <task_id>]` | `task.add` | Append a task and return its stable ID |
+| `task-add --review-task --summary <text> [--details <text>] [--review-id <event> --finding <n>]` | `task.add` | Track a [review round or correction](#review-tasks) on the approved revision |
 | `task-edit 3 [--summary <text>] [--details <text>]` | `task.edit` | Update the supplied fields, requiring at least one |
 | `task-delete 3` | `task.delete` | Remove an inactive task from the plan while retaining its ID and history |
 | `task-move 3 --position <n>` | `task.move` | Move task 3 to a one-based position without renumbering tasks |
@@ -408,7 +420,7 @@ wip plan-approve --revision 2 --session-id "$session_id"
 | `dependency-remove 3 --requires 2` | `dependency.remove` | Remove that prerequisite |
 | `dependency-list 3` | `dependency.list` | List direct prerequisites and their current states |
 
-Use `--session-id` on every command. With no existing plan, `task-add` takes the goal from the issue and creates revision 1. If the goal contains unsafe control characters, use `plan-edit` with a safe goal first. The original issue stays intact. Later tasks append to the current plan. A summary is one nonblank line. Omit a field to preserve it or use `--details=` to clear details. Task positions start at 1. Removing the last task leaves an empty pending revision. Its export has a `<!-- wip: no tasks -->` marker for re-import into an existing plan. The next task gets a new ID above every previous task ID.
+Use `--session-id` on every command. With no existing plan, ordinary `task-add` takes the goal from the issue and creates revision 1. If the goal contains unsafe control characters, use `plan-edit` with a safe goal first. The original issue stays intact. Later tasks append to the current plan. A summary is one nonblank line. Omit a field to preserve it or use `--details=` to clear details. Task positions start at 1. Removing the last task leaves an empty pending revision. Its export has a `<!-- wip: no tasks -->` marker for re-import into an existing plan. The next task gets a new ID above every previous task ID.
 
 Use `task-add --summary "Resize dialog" --requires 1 --session-id "$session_id"` to append a task and its prerequisite in one revision. The prerequisite must exist in the current proposal, including a task added earlier in the same draft. The command returns the new task ID and includes the prerequisite as `requires` in JSON. Use `dependency-add` to add further prerequisites.
 
@@ -658,6 +670,33 @@ After final corrections, submit fresh reports for every required session check o
 
 For both review types, use the source from the last successful correction check until the next decision. If the files change again, save a verified checkpoint and run the required checks on that snapshot. Saving a checkpoint for the same source keeps this rule in effect. Late suite reports for a different source remain in history and cannot authorize approval.
 
+### Review tasks
+
+Use `task-add --review-task` to show a round or correction in progress while keeping the approved plan, its preview and export, and any pending draft intact. New requirements and acceptance criteria still need a revised plan and approval. Omit `--requires`. Review tasks follow the existing review and correction order.
+
+For an early round, first submit the `task-review` request for the completed task. Add the round when `session-next` shows `task-review` with actor `reviewer`. For a final round, add it when `session-next` shows `review`. Give each round a distinct summary.
+
+```sh
+wip task-add --session-id "$session_id" --review-task --summary "Review #1" \
+  --details "Check selection after resize"
+```
+
+Submit the independent reviewer’s decision with the usual `task-review` or `session-review`. Both decisions close the round. For a revision using review tasks, include both source identifiers on every required session check and decision. A pass with either identifier missing or blank stays in history. Run and report the check with the complete pair before review. Use an empty findings array for approval. If an earlier final approval omitted the source or included findings, the first marked round supersedes that approval. Submit a fresh final review before closing the session. A clean round needs no fixes. Reopening the original task before its first reply closes the pending early round as superseded.
+
+For `changes_requested`, submit one `correction-add` batch as above. Then add the fixes in batch order. Supply the decision event ID and each original finding number. For example, a batch can address finding 2 before finding 1.
+
+```sh
+wip task-add --session-id "$session_id" --review-task --summary "Restore focus after resize" \
+  --review-id "$decision_id" --finding 2
+wip task-add --session-id "$session_id" --review-task --summary "Handle an empty list" \
+  --review-id "$decision_id" --finding 1
+wip task-list --session-id "$session_id"
+```
+
+Use `correction-check` once per attempt. A failed check leaves its fix open. A passing check closes the fix without an implementation claim, `task-check` or `task-done`. For the next round, make the fresh early request or repeat final checks on the corrected source, then add `Review #2`. Later slices remain blocked until early approval. After the last early or final correction passes, repeat all required session checks and obtain fresh final approval, even when the source pair has not changed.
+
+`task-list`, `task-show`, the dashboard and `session-export` mark these entries with `[review]` or JSON `review_task: true`. `review_target` identifies the original task for an early review. `review_id` identifies the decision, and `finding` identifies its correction. `session-next` returns the relevant `review_task_id` alongside the ordinary action and target. After an interrupted write, consult `task-list` before retrying. Duplicate rounds and fixes return the existing task ID in the diagnostic and leave progress unchanged.
+
 ## Decisions and evidence
 
 The server uses the same decision for `session-next` and the stage in `session-status`. Each query reads the active plan and any outstanding draft. Paused and finished sessions remain readable.
@@ -777,14 +816,22 @@ Open the [local dashboard](../README.md#follow-work-in-the-browser) and follow a
 
 Expand **Session details** for the issue, worktree and timestamps. Expand a task for its requirements, criteria, examples, checks, attempts and latest handoff. The page shows the current recommendation and distinguishes plan approval from review. The session panel and task details show current agent reports. The timeline includes each attempt and its evidence. The session panel shows the latest review for the current revision. The timeline preserves earlier reviews and findings. Times use the browser's local zone with the exact UTC instant available on hover.
 
-Select **Full plan** to open the latest revision in a new tab. Pick a numbered revision to keep that selection when a new plan arrives. Use **Timeline** to follow events in recorded order. Select a task to filter events and switch to **Commands** to inspect recorded calls and totals for the same task. Refresh the browser to see newly logged reads. Browsing leaves session records and invocation counts unchanged.
+Task badges on the session page and in **Full plan** show current progress by stable task ID. A timer starts with the first recorded task step. Overlapping steps and checks count once. Pauses, blocks and gaps between attempts add no time. While an earlier task awaits review, later tasks keep their claims and their timers stop until approval or supersession. A completed task keeps its total, for example `Closed · 2m 00s`. Reopening it and working another 15 seconds brings the total to `2m 15s`. Timers update locally each second, including on a numbered plan. A new task in an open draft gains its badge on approval. If a later revision removes a completed task, its final time stays visible in earlier revisions that contain it. The saved plan and CLI preview remain unchanged.
+
+Select **Full plan** to open the latest revision in a new tab. Pick a numbered revision to keep that selection when a new plan arrives. The default **Timeline** tab shows workflow events. **Commands** shows recorded calls and totals. **Steps** shows session and task attempts, their timestamps, outcomes and observed interruptions. Select a task to filter all three tabs. For example, `?task=3&view=steps` opens task 3’s steps. Select **All tasks** to include session-wide steps again. Each expanded task also keeps its own step details. Refresh the browser to see newly logged reads. Browsing leaves session records and invocation counts unchanged.
+
+All three tabs show the newest matching IDs first. Use **Per page** to choose 20, 50 (the default), 100, 250 or 500 entries. Command totals cover all matching calls. Changing the tab, task or page size returns to the newest entries. The first page updates as new records arrive. On older pages, **Previous** and **Next** follow record IDs so the same entries stay in view when the total increases. Bookmark the current URL to return to that position. The CLI history and session exports keep their original order.
+
+On the current pending **Full plan** page, confirm the session UUID and revision before choosing **Approve plan**. The action applies to the stored original, including when you are reading its translation. A stale page cannot approve another revision. Refresh to see the current decision. Loading, translating or refreshing a plan leaves approval unchanged.
+
+To remove a session in any state, open **Session details** and choose **Delete session**. Check the project, issue, UUID and current state. **Cancel** returns without changing anything. **Delete permanently** removes all plan revisions, tasks, steps, checkpoints, reviews, reports, cached translations, events and command records for that UUID. Files on disk stay in place. If the session or its command log changed, review the updated confirmation before trying again. An empty project disappears from the index and `project-list`. Other open session tabs return to the index on refresh.
 
 ### Read a plan in Russian
 
 The preview opens in **Original**. To share a fixed revision, use the current server endpoint and replace `/rpc` with `/dashboard/session/<session_id>/plan?revision=<revision>`. Numbered links work for pending, approved, rejected, superseded and discarded revisions, including finished sessions.
 
-Choose **Русский** to send the displayed revision’s prose to Google Translate at `https://translate.google.com`. This includes the goal, context, task summaries and descriptions, requirements, criteria and requested changes. Examples, checks and Markdown code stay local. The server separates recognizable paths, URLs and identifiers from prose. Review the text before sending it. Plain text can contain sensitive information.
+Check the provider shown before choosing **Русский**. The server defaults to local LibreTranslate for all sessions. The owner can [select Google Translate](TRANSLATION.md#choose-a-translation-provider) in `wip/config.json` and restart the server. When Google is selected and no matching translation is saved, choosing Russian sends the displayed revision’s prose to Google Translate at `https://translate.google.com`. This includes the goal, context, task summaries and descriptions, requirements, criteria and requested changes. Examples, checks and Markdown code stay local. The server separates recognizable paths, URLs and identifiers from prose. Review the text before sending it. Plain text can contain sensitive information.
 
-If the approval state or requested changes differ from the open preview, the server stops before sending text. Refresh the preview and read the updated decision before choosing Russian again.
+If the provider, approval state or requested changes differ from the open preview, the server stops before sending text. Refresh the preview and read the updated decision before choosing Russian again.
 
-The machine translation has the same task order, IDs, dependencies and approval context. Check the original when a phrase is ambiguous, especially around code. **Original** cancels a pending request and restores the source. Switching back to Russian reuses a completed translation in that page. Reloading starts with the original. A network failure, [request limit](ARCHITECTURE.md#browser-access) or incomplete response leaves the original visible. Choose **Русский** again to retry. The service can change or become unavailable. Use `plan-preview` to save a standalone original for offline reading. Translation leaves approvals, exports and command counts unchanged.
+The machine translation has the same task order, IDs, dependencies and approval context. Check the original when a phrase is ambiguous, especially around code. **Original** cancels a pending request and restores the source. Reloading always starts with the original. Selecting Russian again asks the server to check the decision and reuse a saved translation. The private database keeps successful translations without an expiry date, including across tabs and server restarts. Approving unchanged prose reuses the saved result. New revisions and changed feedback need a matching translation. Two tabs can share a request and closing one does not cancel the other. A network failure, [request limit](ARCHITECTURE.md#browser-access) or incomplete response leaves the original visible. If a single sentence exceeds the [local model limits](TRANSLATION.md#choose-a-translation-provider), split it into shorter sentences in the source plan. Choose **Русский** again to retry. The service can change or become unavailable. Use `plan-preview` to save a standalone original for offline reading. Translation leaves approvals, exports and command counts unchanged.

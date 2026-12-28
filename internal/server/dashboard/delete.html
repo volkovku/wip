@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Delete session · wip</title>
+  <link rel="stylesheet" href="/dashboard/style.css">
+</head>
+<body>
+  <dialog open aria-labelledby="delete-title">
+    <h1 id="delete-title">Delete session?</h1>
+    {{if .Changed}}<p role="alert">This session changed. Check its current details and confirm again.</p>{{end}}
+    <dl>
+      <dt>Project</dt><dd>{{.ProjectID}}</dd>
+      <dt>Issue</dt><dd>{{.Issue}}</dd>
+      <dt>Session</dt><dd><code>{{.SessionID}}</code></dd>
+      <dt>State</dt><dd>{{.State}}</dd>
+    </dl>
+    <p>This permanently removes all plans, tasks, steps, checkpoints, reports, history and the command log. Worktrees, snapshots and exported files stay on disk.</p>
+    <form method="post" action="/dashboard/session/{{.SessionID}}/delete">
+      <input type="hidden" name="confirmation" value="{{.Confirmation}}">
+      <a href="/dashboard/session/{{.SessionID}}" autofocus>Cancel</a>
+      <button class="danger">Delete permanently</button>
+    </form>
+  </dialog>
+</body>
+</html>

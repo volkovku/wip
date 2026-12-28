@@ -13,8 +13,9 @@ import (
 )
 
 type taskState struct {
-	review      *rpc.TaskReviewState
-	corrections findingState
+	reviewDetails string
+	review        *rpc.TaskReviewState
+	corrections   findingState
 	rpc.TaskSummary
 	version     int64
 	holder      string
@@ -143,15 +144,30 @@ WHERE item.type='object' AND (?=0 OR json_extract(item.value,'$.ID')=? OR ?) ORD
 		if err != nil {
 			return w, err
 		}
+		marked, err := view.hasReviewTasks(ctx, tx)
+		if err != nil {
+			return w, err
+		}
+		// Marked rounds require fresh final evidence after early fixes too,
+		// even when the reported source stays the same.
+		var lastCorrection int64
+		err = tx.QueryRowContext(ctx, `SELECT coalesce(max(event_id),0) FROM events
+ WHERE session_id=? AND revision=? AND kind='correction-check' AND (task_id IS NULL OR ?)`, id, view.Revision, marked).Scan(&lastCorrection)
+		if err != nil {
+			return w, err
+		}
 		// Choose the latest report per name only after discarding late events.
 		seen := map[string]bool{}
 		err = readChecks(ctx, tx, id, view.Revision, nil, false, w.sourceBoundary, func(eventID, _ int64, summary rpc.CheckSummary, source rpc.Source) {
 			name := plan.CheckName(summary.Name)
-			if excluded[eventID] || seen[name] {
+			if eventID <= lastCorrection || excluded[eventID] || seen[name] {
 				return
 			}
 			seen[name] = true
 			w.reports = append(w.reports, summary)
+			if marked && w.source == nil {
+				return
+			}
 			if w.source == nil || eventID > w.sourceBoundary && source == *w.source {
 				w.applicable = append(w.applicable, summary)
 				w.applicableEvents = append(w.applicableEvents, eventID)
@@ -161,8 +177,16 @@ WHERE item.type='object' AND (?=0 OR json_extract(item.value,'$.ID')=? OR ?) ORD
 			return w, err
 		}
 		w.review, event, err = latestReview(ctx, tx, id, view.Revision)
+		if err != nil {
+			return w, err
+		}
 		w.reviewEvent = event
 		w.reviewCurrent = w.review != nil && !excluded[event] && event > w.sourceBoundary && matchesSource(w.review, w.source)
+		// The first marked round can follow a legacy approval. Keep the report
+		// in history but apply the same completion rules as for new decisions.
+		if marked && w.reviewCurrent && w.review.Decision == "approved" {
+			w.reviewCurrent = event > lastCorrection && w.review.SourceRevision != nil && len(w.review.Findings) == 0
+		}
 	}
 	if selected != 0 && len(w.tasks) > 0 {
 		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? AND (revision IS NULL OR revision<=?) OR revision=? AND kind IN ('plan-imported','plan-edited','plan-approved','plan-rejected','task-added','task-edited','task-moved','task-deleted','dependency-added','dependency-removed','check-added','check-edited','check-deleted','requirement-added','requirement-edited','requirement-deleted','example-added','example-edited','example-deleted','criterion-added','criterion-mapped','criterion-edited','criterion-deleted'))`, id, selected, view.Revision, view.Revision).Scan(&w.tasks[0].version)

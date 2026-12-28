@@ -252,3 +252,39 @@ article p, article strong {
 .counts dd {
   margin: 0;
 }
+
+dialog {
+  max-width: min(34rem, 85vw);
+  color: inherit;
+  border: 1px solid #becdc9;
+  border-radius: .6rem;
+  padding: 1.5rem;
+}
+
+dialog form {
+  justify-content: space-between;
+}
+
+dialog [role="alert"], a.danger {
+  color: #962e2e;
+  font-weight: 600;
+}
+
+button.danger {
+  background: #962e2e;
+  border-color: #962e2e;
+}
+
+[data-progress] {
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+}
+
+.pagination {
+  margin-bottom: .85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pagination [aria-disabled] {
+  color: #647576;
+}

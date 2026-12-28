@@ -11,6 +11,8 @@ Use embedded LibreTranslate by default for all dashboard sessions. Use Google Tr
 - Never send text to Google when LibreTranslate is selected. An invalid provider, missing model or local failure must leave the original readable and report the problem without switching providers.
 - Preserve the [single-executable build](../STACK.md#build-and-distribution). Pin and verify bundled artifacts, document their licenses and redistribution requirements, and report installed size, any runtime extraction and first translation latency. Update installation and privacy guidance for both modes.
 
+See the [configuration guide](../TRANSLATION.md#choose-a-translation-provider) and [offline release checks](../TRANSLATION.md).
+
 Next, verify cache isolation across providers, models and language directions in [WIP-47](WIP-47-cache-plan-translations.md).
 
 [Implementation plan](../TASKS.md) · [Browser workflow](../WORKFLOW.md#read-a-plan-in-russian)

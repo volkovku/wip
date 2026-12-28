@@ -10,7 +10,7 @@ import (
 	"github.com/volkovku/wip/internal/server/plan"
 )
 
-func decidePlan(db *sql.DB, now func() time.Time, command, kind, approval string) rpc.PlanDecider {
+func decidePlan(db *sql.DB, now func() time.Time, command, kind, approval string, decisionTag *string) rpc.PlanDecider {
 	return func(ctx context.Context, params rpc.PlanDecisionParams, started time.Time, id json.RawMessage) (json.RawMessage, error) {
 		return transition(ctx, db, now, started, id, params.SessionID, command, kind, func(tx *sql.Tx, scope *transitionScope, at int64) (any, error) {
 			current, err := loadPlan(ctx, tx, rpc.PlanSelector{SessionID: params.SessionID})
@@ -29,6 +29,12 @@ func decidePlan(db *sql.DB, now func() time.Time, command, kind, approval string
 			}
 			if params.Revision < current.Revision || approval == "discarded" && current.ActiveRevision == 0 || current.wasDraft && current.Approval == "approved" {
 				return nil, rpc.ErrStaleRevision
+			}
+			if decisionTag != nil {
+				displayed := plan.View{PlanRevision: current.PlanRevision, Reason: current.reason}
+				if current.Approval != "pending" || displayed.DecisionTag() != *decisionTag {
+					return nil, rpc.ErrStaleRevision
+				}
 			}
 			var def plan.Definition
 			if err := json.Unmarshal([]byte(current.definition), &def); err != nil {

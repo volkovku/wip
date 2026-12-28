@@ -40,6 +40,9 @@ func translationFixture(t *testing.T, markdown string, provider http.RoundTrippe
 		t.Fatal(err)
 	}
 	const host = "127.0.0.1:1234"
+	if provider != nil {
+		configureTranslation(t, googleConfig)
+	}
 	view, err := dashboard.NewWithTransport(host, db, make(chan struct{}), provider)
 	if err != nil {
 		t.Fatal(err)

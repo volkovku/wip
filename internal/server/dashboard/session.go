@@ -44,18 +44,19 @@ func selector(query url.Values, name string) (*int64, bool) {
 func (d *Dashboard) session(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/dashboard/session/")
 	query, err := url.ParseQuery(r.URL.RawQuery)
-	commands := query.Get("view") == "commands" && len(query["view"]) == 1
-	if commands {
+	tab := query.Get("view")
+	if (tab == "commands" || tab == "steps") && len(query["view"]) == 1 {
 		query.Del("view")
 	}
+	page, validPage := historyPage(query)
 	task, ok := selector(query, "task")
-	if err != nil || !ok || !validSessionID(id) {
+	if err != nil || !validPage || !ok || !validSessionID(id) {
 		http.Error(w, "invalid session ID", http.StatusBadRequest)
 		return
 	}
-	view, err := store.ReadSession(r.Context(), d.db, id, task, commands)
+	view, err := store.ReadSessionPage(r.Context(), d.db, id, task, tab, page)
 	if errors.Is(err, rpc.ErrSessionNotFound) {
-		http.NotFound(w, r)
+		missingSession(w)
 		return
 	}
 	if err != nil {
@@ -63,7 +64,10 @@ func (d *Dashboard) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	sessionPage.Execute(w, view)
+	sessionPage.Execute(w, struct {
+		store.Session
+		Sizes []int
+	}{view, pageSizes})
 }
 
 func eventLabel(kind string) string {

@@ -18,15 +18,8 @@ func (d *Dashboard) events(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid stream selector", http.StatusBadRequest)
 		return
 	}
-	stream := &subscription{id, make(chan struct{}, 1)}
-	d.mu.Lock()
-	d.streams[stream] = struct{}{}
-	d.mu.Unlock()
-	defer func() {
-		d.mu.Lock()
-		delete(d.streams, stream)
-		d.mu.Unlock()
-	}()
+	changed, unsubscribe := d.Subscribe(id)
+	defer unsubscribe()
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	controller := http.NewResponseController(w)
@@ -43,10 +36,23 @@ func (d *Dashboard) events(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-r.Context().Done():
 			return
-		case <-stream.changed:
+		case <-changed:
 			message = "data: refresh\n\n"
 		case <-time.After(3 * time.Second):
 			message = ": keepalive\n\n"
 		}
+	}
+}
+
+// Subscribe shares the post-commit notifications used by SSE and plan.wait.
+func (d *Dashboard) Subscribe(id string) (<-chan struct{}, func()) {
+	stream := &subscription{id, make(chan struct{}, 1)}
+	d.mu.Lock()
+	d.streams[stream] = struct{}{}
+	d.mu.Unlock()
+	return stream.changed, func() {
+		d.mu.Lock()
+		delete(d.streams, stream)
+		d.mu.Unlock()
 	}
 }

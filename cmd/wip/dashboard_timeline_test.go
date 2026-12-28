@@ -86,7 +86,7 @@ func TestDashboardTimeline(t *testing.T) {
 	}
 	history := dashboardPage(t, url+"?task=3", 200, "Task started", "Step finished", "Ada", "failed", "interrupted")
 	_, history, _ = strings.Cut(history, `id="timeline"`)
-	if strings.Contains(history, "Plan imported") || strings.Count(history, "Task started") != 2 || strings.Index(history, "failed") > strings.Index(history, "interrupted") {
+	if strings.Contains(history, "Plan imported") || strings.Count(history, "Task started") != 2 || strings.Index(history, "failed") < strings.Index(history, "interrupted") {
 		t.Fatal(history)
 	}
 	dashboardPage(t, url+"?task="+maxID, 200, "No events")

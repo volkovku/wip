@@ -100,7 +100,15 @@ func validDraft(fields map[string]json.RawMessage, draft *PlanDraft, revision *i
 	return draft != nil && revision != nil && approval != nil && *approval == "approved" && draft.Revision > *revision && (draft.Approval == "pending" && draft.Reason == "" || draft.Approval == "rejected" && draft.Reason != "")
 }
 
-func validDecision(revision *int64, approval *string, action string, total, completed int) bool {
+func validReviewTaskID(fields map[string]json.RawMessage, id int64, action string, completed, total int) bool {
+	if fields["review_task_id"] == nil {
+		return id == 0
+	}
+	delete(fields, "review_task_id")
+	return id > 0 && completed < total && (action == "review" || action == "verify" || action == "task-review" || action == "correct")
+}
+
+func validDecision(revision *int64, approval *string, action string, total, completed int, reviewTaskID int64) bool {
 	if revision == nil {
 		return approval == nil && total == 0 && completed == 0 && (action == "import" || action == "finished" || action == "session-resume")
 	}
@@ -114,12 +122,14 @@ func validDecision(revision *int64, approval *string, action string, total, comp
 		return *approval == "pending"
 	case "correct":
 		if *approval == "approved" {
-			return completed == total || completed > 0
+			return completed == total || completed > 0 || reviewTaskID > 0
 		}
 		return *approval == "rejected"
 	case "task-review":
 		return *approval == "approved" && completed > 0
-	case "verify", "review", "session-finish", "step-finish", "draft-decision":
+	case "verify", "review":
+		return *approval == "approved" && (completed == total || reviewTaskID > 0 && completed+1 == total)
+	case "session-finish", "step-finish", "draft-decision":
 		return *approval == "approved" && completed == total
 	case "blocked":
 		return *approval == "approved"

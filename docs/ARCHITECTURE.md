@@ -14,7 +14,7 @@ The CLI validates arguments, sends requests and formats responses. Only the serv
 
 The [dashboard password commands](WORKFLOW.md#dashboard-password) manage one local configuration file offline. They skip service discovery, RPC, SQLite and session tracking.
 
-- Agents retrieve issues, manage source code, run checks and report outcomes. The dashboard contacts Google Translate only when a reader explicitly requests a Russian translation.
+- Agents retrieve issues, manage source code, run checks and report outcomes. The dashboard runs [LibreTranslate](TRANSLATION.md) locally unless the owner has selected Google and a reader explicitly requests a Russian translation.
 - Treat URLs, branch names, worktree paths and evidence references as data. The CLI, server and dashboard never follow supplied URLs, preview remote content, consult Git or inspect worktrees. A missing directory or an unreachable URL has no effect on a session.
 - The CLI can read a file explicitly supplied for import and send its contents. The server never opens a client-supplied path. A command in a plan or report is text and is never executed by `wip`.
 
@@ -51,9 +51,13 @@ The dashboard limits concurrent Argon2id checks to two per server. Waiting reque
 
 The index follows all sessions. The session page subscribes to `/dashboard/events?session=<uuid>` and refreshes on connection, reconnection and each committed change to that session. An index stream omits the selector. Notifications carry no session content. A slow stream can coalesce updates. The database snapshot ends before rendering or waiting on the network. The dashboard reads stored records directly through the server and skips invocation tracking.
 
-The [language control](WORKFLOW.md#read-a-plan-in-russian) posts to the displayed plan’s numbered URL with the exact local origin, `X-Wip-Translate: ru`, a decision digest in `X-Wip-Decision` and an empty body. The digest covers the session, revision, active revision, approval and reason. A changed decision returns HTTP 409 before contacting the fixed HTTPS endpoint. The server sends prose in a fresh form request without dashboard credentials, session metadata or browser headers. It rejects redirects and renders the complete result through the escaped plan template. Only the open page keeps the translation. No workflow event or invocation is recorded.
+Approval requires a same-origin empty POST to `/dashboard/session/<uuid>/plan/approve?revision=<n>` with `X-Wip-Approve` set to the displayed decision digest. Approval binds to the stored original independently of the translation provider. The server verifies that the proposal is current and pending under the writer lock. It invokes the same validation, draft activation and history transition as `plan-approve`, with actor `dashboard`. A stale page or duplicate returns HTTP 409.
 
-At most two translations run per server. Each uses up to 64 sequential batches of 4,000 UTF-8 bytes before form encoding. The server allows 12 seconds per request and 45 seconds overall, with 1 MiB per provider response and 8 MiB of translated text in total. Cancellation or shutdown ends pending requests. Missing or incomplete translations fail as a unit. The browser never retries automatically.
+Session deletion uses a confirmation page under `/dashboard/session/<uuid>/delete`. GET only renders a preview. An explicit same-origin form POST includes the UUID, latest event and invocation IDs and running invocation count. Under the writer lock the store compares these with current values. A mismatch returns HTTP 409 with a new confirmation. On success a single SQLite statement deletes the session and its cached translations and triggers cleanup of dependent rows and the last empty project. Events remain append-only while their session exists. Notifications follow commit.
+
+The [language control](WORKFLOW.md#read-a-plan-in-russian) posts to the displayed plan’s numbered URL with the exact local origin, `X-Wip-Translate: ru`, a decision digest in `X-Wip-Decision` and an empty body. The digest covers the provider, session, revision, active revision, approval and reason. A changed decision or provider returns HTTP 409 before translation. The server reads [provider configuration](TRANSLATION.md#choose-a-translation-provider) at startup. LibreTranslate runs offline. Only in Google mode does the server send prose to the fixed HTTPS endpoint in a fresh form request without dashboard credentials, session metadata or browser headers. It rejects redirects and renders the complete result through the escaped plan template. A second decision check prevents stale replies from replacing updated feedback. No workflow event or invocation is recorded.
+
+The server shares each operation among readers of the same input. It cancels the worker when the final reader leaves. Cache hits do not occupy either of the two provider slots. No database transaction spans provider work. Google requests use up to 64 sequential batches of 4,000 UTF-8 bytes before form encoding. Each Google batch allows 12 seconds and a 1 MiB response. Both providers allow 45 seconds overall and 8 MiB of translated text in total. Cancellation or shutdown ends pending requests. Missing or incomplete translations fail as a unit. The browser never retries automatically.
 
 ## HTTP JSON-RPC
 
@@ -85,6 +89,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `plan-preview` | `plan.preview` | `session_id`, optional integer `revision` |
 | `plan-show` | `plan.show` | `session_id`, optional integer `revision` |
 | `plan-approve` | `plan.approve` | `session_id`, integer `revision`, optional `actor` |
+| `plan-wait` | `plan.wait` | `session_id`, positive integer `revision` |
 | `plan-reject` | `plan.reject` | `session_id`, integer `revision`, `reason`, optional `actor` |
 | `task-start` | `task.start` | `session_id`, integer `task_id`, optional `actor` and `if_version` |
 | `task-done` | `task.done` | `session_id`, integer `task_id`, optional `actor` and `if_version` |
@@ -105,7 +110,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `session-resume` | `session.resume` | `session_id`, optional `actor` |
 | `session-review` | `session.review` | `session_id`, `report` |
 | `session-finish` | `session.finish` | `session_id` |
-| `task-add` | `task.add` | `session_id`, `summary`, optional `details` and integer `requires` |
+| `task-add` | `task.add` | `session_id`, `summary`, optional `details`. For a plan task, optional integer `requires`. For a review task, `review_task: true` and optional integer pair `review_id`, `finding` |
 | `task-edit` | `task.edit` | `session_id`, `task_id`, at least one of `summary` and `details` |
 | `task-delete` | `task.delete` | `session_id`, `task_id` |
 | `task-move` | `task.move` | `session_id`, `task_id`, one-based `position` |
@@ -237,6 +242,8 @@ Imports, decisions and views include canonical `session_id`, unchanged `project_
 
 Decision writes check the latest visible revision of an open session in the same immediate transaction as the event and invocation. Each `plan-approved`, `plan-rejected` or `plan-discarded` event stores the revision, actor and UTC microsecond timestamp. Rejection stores its reason in the event. Views read the definition and latest decision in one query ordered by event ID. The preview includes current feedback as text. Export carries the state in its comment. Draft results include `active_revision`. A superseded revision returns -32015 and directs the caller to preview the latest revision.
 
+Authenticated `plan.wait` subscribes to post-commit notifications for its session before reading the selected and current plans. Each wakeup rereads SQLite and releases its transaction before waiting. A pending wait has no RPC write deadline. Cancellation or server shutdown removes its subscription. A completed result contains `session_id`, `revision`, `decision` and a `reason` on rejection. The decision can be `approved`, `rejected`, `discarded` or `superseded`. An approved base remains active until a different revision replaces it. Removing a session wakes its waiters with the session-not-found error.
+
 Plan errors use -32006 for invalid Markdown, -32007 for no plan, -32008 for a missing revision, -32009 for duplicate IDs, -32010 for active task removal, -32011 for a retired ID, -32012 for a repeated legacy import, -32013 for oversized views and -32014 for a legacy ID conflicting with an existing task. Unknown sessions use -32001 and finished sessions reject imports with -32005.
 
 ## Agent queries
@@ -289,6 +296,10 @@ Only the latest checkpoint in the current revision supplies the session blocker.
 
 Schema 16 records early reviews and corrections. A task review reply identifies the request event and its source. A correction batch identifies the review event, with one-based finding numbers local to that review. The approved plan remains intact. A focused check for a correction has its own scope. After a final correction, required session checks must pass again.
 
+An explicit [review task](WORKFLOW.md#review-tasks) records a `review-task-added` event and its metadata in `review_activity` in the same transaction. The ID allocator includes drafts. Reserving the ID in `tasks` and `retired_tasks` keeps it out of future plan imports and implementation claims. The response carries the approved revision, `task_id` and `review_task: true`. Corrections also carry `review_id` and `finding`.
+
+The server evaluates ordinary workflow eligibility first and then adds review tasks to the progress view. Early rounds follow the reviewed task. Final rounds follow all plan tasks. Decisions and correction checks determine progress in event order, even after restart. A pending round can receive its own decision. A superseded early round carries `review_superseded: true`. The current revision's review tasks remain visible while a draft is pending.
+
 The server derives the current source in event order within each plan revision. A verified checkpoint fixes it until a different verified checkpoint or successful correction check changes it. The server excludes reports for other digests before selecting the latest result per check name. A return to a previous digest starts a fresh set of checks and requires a fresh approval. Repeated checkpoints for the same pair preserve results. History retains the original events.
 
 The server checks approval, task completion, outstanding findings and passing session checks before accepting final approval. Once the source is known, the required session reports and final approval must identify the same base commit and digest. An early approval cannot satisfy the final review requirement. The server derives the [next action](WORKFLOW.md#decisions-and-evidence) from these records. Finish repeats the checks and requires an approved final review and no open steps. Outstanding work returns -32026. Recording the finish and its event is atomic.
@@ -299,7 +310,7 @@ The authenticated dispatcher records each attributable attempt, including reject
 
 The dashboard and `session.history` share the event and invocation queries. Plain history reads workflow events in event ID order. With `commands=true`, the invocation query filters both rows and totals to IDs strictly below the lookup's own invocation ID. The lookup is retrospective and appears in later logs. Calls after finish and retrospective calls count once in the separate totals.
 
-The server records one row per invocation in a separate SQLite `command_invocations` table for [retrospective analysis](WORKFLOW.md#retrospective-analysis). Capture the successful creation of a session and every authenticated command targeting that session. Use the same dispatcher for the CLI and direct RPC clients. Exclude server lifecycle calls, discovery, browser traffic and requests that cannot be attributed to an existing or newly created session.
+The server records one row per invocation in a separate SQLite `command_invocations` table for [retrospective analysis](WORKFLOW.md#retrospective-analysis). Capture the successful creation of a session and every authenticated command targeting that session. Use the same dispatcher for the CLI and direct RPC clients. Exclude server lifecycle calls, discovery, dashboard browsing and requests that cannot be attributed to an existing or newly created session.
 
 | Field | Meaning |
 | --- | --- |

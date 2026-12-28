@@ -37,6 +37,9 @@ func RecordReview(db *sql.DB, now func() time.Time) rpc.ReviewWriter {
 			if w.source != nil && !matchesSource(params.Report, w.source) {
 				return nil, rpc.ErrStaleSource
 			}
+			if err := validateReviewDecision(ctx, tx, view, params.Report.Decision, params.Report.Findings, params.Report.SourceRevision != nil); err != nil {
+				return nil, err
+			}
 			scope.invocation = params.InvocationID
 			scope.actor = &params.Report.Reporter
 			scope.revision = &view.Revision
