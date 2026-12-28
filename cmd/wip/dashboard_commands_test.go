@@ -66,5 +66,6 @@ func TestDashboardCommands(t *testing.T) {
 	}
 	run("session-status", "--session-id", id)
 	dashboardPage(t, url+"?view=commands", 200, "9 calls", "After finish", "session-status", "Finished")
+	dashboardPage(t, url+"/plan?revision=1", 200, "Approval approved", `data-revision="1"`, "Русский")
 	run("server-stop")
 }

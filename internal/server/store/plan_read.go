@@ -72,20 +72,26 @@ func loadWorkflowPlan(ctx context.Context, tx *sql.Tx, session string) (planView
 	return active, draft, err
 }
 
+func ReadPlanView(ctx context.Context, db *sql.DB, selector rpc.PlanSelector) (plan.View, error) {
+	view, err := loadPlan(ctx, db, selector)
+	result := plan.View{PlanRevision: view.PlanRevision, Reason: view.reason}
+	if err != nil {
+		return result, err
+	}
+	if err := json.Unmarshal([]byte(view.definition), &result.Definition); err != nil {
+		return result, err
+	}
+	err = loadDependencies(ctx, db, view.SessionID, view.Revision, &result.Definition)
+	return result, err
+}
+
 func ReadPlan(db *sql.DB) rpc.PlanReader {
 	return func(ctx context.Context, selector rpc.PlanSelector) (rpc.PlanRevision, string, string, error) {
-		view, err := loadPlan(ctx, db, selector)
+		view, err := ReadPlanView(ctx, db, selector)
 		if err != nil {
 			return view.PlanRevision, "", "", err
 		}
-		var def plan.Definition
-		if err := json.Unmarshal([]byte(view.definition), &def); err != nil {
-			return view.PlanRevision, "", "", err
-		}
-		if err := loadDependencies(ctx, db, view.SessionID, view.Revision, &def); err != nil {
-			return view.PlanRevision, "", "", err
-		}
-		markdown, html, err := def.Render(view.PlanRevision, view.reason)
+		markdown, html, err := view.Definition.Render(view.PlanRevision, view.Reason)
 		return view.PlanRevision, markdown, html, err
 	}
 }

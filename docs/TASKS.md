@@ -36,6 +36,12 @@ Task IDs stay fixed. Open a task for its acceptance criteria. Each command appea
 - [x] [WIP-09 — Show progress in a local browser](tasks/WIP-09-web-dashboard.md)
 - [x] [WIP-23 — Manage the dashboard password locally](tasks/WIP-23-dashboard-password.md)
   - `password-set`, `password-status`, `password-clear`
+- [ ] [WIP-50 — Delete a session from the dashboard](tasks/WIP-50-delete-session.md)
+- [ ] [WIP-51 — Approve a plan in the dashboard and wait for approval in the CLI](tasks/WIP-51-dashboard-approval.md)
+  - `plan-wait` waits for a decision on a specific session and revision.
+- [ ] [WIP-52 — Show live and final task durations beside the status in the dashboard](tasks/WIP-52-task-duration.md)
+- [ ] [WIP-53 — Move Steps into a dashboard tab alongside Timeline and Commands](tasks/WIP-53-steps-tab.md)
+- [ ] [WIP-54 — Show newest entries first and paginate Timeline, Commands and Steps](tasks/WIP-54-dashboard-pagination.md)
 
 ## 3. Finish work with evidence
 
@@ -82,6 +88,8 @@ These changes extend the [current workflow](WORKFLOW.md). Priorities indicate de
   - Link corrective work to findings and repeat verification and review.
 - [x] [WIP-31 — Block later tasks during early review and corrections](tasks/WIP-31-early-review-block.md)
   - Enforce the review required by `session-next` in `task-start` and `task-done`.
+- [ ] [WIP-49 — Add review tasks without revising the approved plan](tasks/WIP-49-review-tasks.md)
+  - Mark review rounds and in-scope fixes in the task list without requesting plan approval again.
 
 ### P2 Plan migration
 
@@ -139,3 +147,11 @@ Require `--session-id` and test the CLI and authenticated RPC methods with isola
   - Add `criterion-map` to resolve unmapped criteria without editing a Markdown export.
 - [x] [WIP-43 — Add a task and its prerequisite in one revision](tasks/WIP-43-task-add-requires.md)
   - Extend `task-add` with `--requires <task_id>` to enforce sequential work.
+
+## 9. Read a plan in Russian
+
+- [x] [WIP-44 — Translate a dashboard goal on request](tasks/WIP-44-translate-goal.md)
+- [x] [WIP-45 — Translate a selected plan revision](tasks/WIP-45-translate-revision.md)
+- [x] [WIP-46 — Handle long plans and translation failures](tasks/WIP-46-translation-recovery.md)
+- [ ] [WIP-48 — Select Google Translate or embedded LibreTranslate in configuration](tasks/WIP-48-embed-libretranslate.md)
+- [ ] [WIP-47 — Cache plan translations across visits and restarts](tasks/WIP-47-cache-plan-translations.md)

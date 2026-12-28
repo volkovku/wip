@@ -47,6 +47,16 @@ The second link stays highlighted while visible.
 ## Task 5 Review the result
 `
 
+func originalPreview(t *testing.T, page string) string {
+	t.Helper()
+	before, controls, ok := strings.Cut(page, `<nav aria-label="Plan language">`)
+	_, after, closed := strings.Cut(controls, "</nav>")
+	if !ok || !closed || !strings.Contains(controls, "Google Translate") {
+		t.Fatal("missing preview language controls")
+	}
+	return before + after
+}
+
 func dashboardPage(t *testing.T, url string, want int, parts ...string) string {
 	t.Helper()
 	client := &http.Client{Timeout: 5 * time.Second}

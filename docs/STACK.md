@@ -4,7 +4,7 @@ These are the implementation choices for the first release of `wip`. The [archit
 
 ## Build and distribution
 
-Target Linux first. Keep platform-specific paths and service ownership isolated so macOS and Windows can follow. Build one executable from `cmd/wip` with Go 1.27 or later and `CGO_ENABLED=0`. Use `embed` for migrations, templates, CSS and JavaScript. The application works without Git and without external network access.
+Target Linux first. Keep platform-specific paths and service ownership isolated so macOS and Windows can follow. Build one executable from `cmd/wip` with Go 1.27 or later and `CGO_ENABLED=0`. Use `embed` for migrations, templates, CSS and JavaScript. The application works without Git. Only [Russian translation](WORKFLOW.md#read-a-plan-in-russian) requires external network access.
 
 Add dependencies as the code starts using them. Record the selected module versions in `go.mod` and keep `go.sum` in version control. The Go toolchain builds the application and its web assets together.
 
@@ -48,3 +48,5 @@ Goose normally commits each migration separately. The store runs the pending Up 
 Render the HTML preview and the dashboard from the same stored plan revision. Treat imported plan text and command output as untrusted template data. The browser uses embedded assets and the native `EventSource` API. The first release needs no frontend framework or separate asset build.
 
 Display supplied URLs and evidence references as inert text. Prevent Markdown images, embeds and link previews from causing external requests. Store [agent reports](WORKFLOW.md#decisions-and-evidence) in SQLite with their scope and timestamps.
+
+For Russian translation, use Goldmark source ranges to keep code local. Batch prose with blank lines and send it by HTTPS form POST through `net/http`. Check the returned source and segment boundaries before rendering. The Google Translate response format can change. Keep the original available on any failure.

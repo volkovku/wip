@@ -14,7 +14,7 @@ The CLI validates arguments, sends requests and formats responses. Only the serv
 
 The [dashboard password commands](WORKFLOW.md#dashboard-password) manage one local configuration file offline. They skip service discovery, RPC, SQLite and session tracking.
 
-- Agents own all external work. They retrieve issues, manage source code, run checks and report outcomes.
+- Agents retrieve issues, manage source code, run checks and report outcomes. The dashboard contacts Google Translate only when a reader explicitly requests a Russian translation.
 - Treat URLs, branch names, worktree paths and evidence references as data. The CLI, server and dashboard never follow supplied URLs, preview remote content, consult Git or inspect worktrees. A missing directory or an unreachable URL has no effect on a session.
 - The CLI can read a file explicitly supplied for import and send its contents. The server never opens a client-supplied path. A command in a plan or report is text and is never executed by `wip`.
 
@@ -50,6 +50,10 @@ The CLI writes only a single PHC record `$argon2id$v=19$m=19456,t=2,p=1$<salt>$<
 The dashboard limits concurrent Argon2id checks to two per server. Waiting requests honor cancellation. Compare hashes in constant time and release capacity before rendering or streaming.
 
 The index follows all sessions. The session page subscribes to `/dashboard/events?session=<uuid>` and refreshes on connection, reconnection and each committed change to that session. An index stream omits the selector. Notifications carry no session content. A slow stream can coalesce updates. The database snapshot ends before rendering or waiting on the network. The dashboard reads stored records directly through the server and skips invocation tracking.
+
+The [language control](WORKFLOW.md#read-a-plan-in-russian) posts to the displayed plan’s numbered URL with the exact local origin, `X-Wip-Translate: ru`, a decision digest in `X-Wip-Decision` and an empty body. The digest covers the session, revision, active revision, approval and reason. A changed decision returns HTTP 409 before contacting the fixed HTTPS endpoint. The server sends prose in a fresh form request without dashboard credentials, session metadata or browser headers. It rejects redirects and renders the complete result through the escaped plan template. Only the open page keeps the translation. No workflow event or invocation is recorded.
+
+At most two translations run per server. Each uses up to 64 sequential batches of 4,000 UTF-8 bytes before form encoding. The server allows 12 seconds per request and 45 seconds overall, with 1 MiB per provider response and 8 MiB of translated text in total. Cancellation or shutdown ends pending requests. Missing or incomplete translations fail as a unit. The browser never retries automatically.
 
 ## HTTP JSON-RPC
 

@@ -778,3 +778,13 @@ Open the [local dashboard](../README.md#follow-work-in-the-browser) and follow a
 Expand **Session details** for the issue, worktree and timestamps. Expand a task for its requirements, criteria, examples, checks, attempts and latest handoff. The page shows the current recommendation and distinguishes plan approval from review. The session panel and task details show current agent reports. The timeline includes each attempt and its evidence. The session panel shows the latest review for the current revision. The timeline preserves earlier reviews and findings. Times use the browser's local zone with the exact UTC instant available on hover.
 
 Select **Full plan** to open the latest revision in a new tab. Pick a numbered revision to keep that selection when a new plan arrives. Use **Timeline** to follow events in recorded order. Select a task to filter events and switch to **Commands** to inspect recorded calls and totals for the same task. Refresh the browser to see newly logged reads. Browsing leaves session records and invocation counts unchanged.
+
+### Read a plan in Russian
+
+The preview opens in **Original**. To share a fixed revision, use the current server endpoint and replace `/rpc` with `/dashboard/session/<session_id>/plan?revision=<revision>`. Numbered links work for pending, approved, rejected, superseded and discarded revisions, including finished sessions.
+
+Choose **Русский** to send the displayed revision’s prose to Google Translate at `https://translate.google.com`. This includes the goal, context, task summaries and descriptions, requirements, criteria and requested changes. Examples, checks and Markdown code stay local. The server separates recognizable paths, URLs and identifiers from prose. Review the text before sending it. Plain text can contain sensitive information.
+
+If the approval state or requested changes differ from the open preview, the server stops before sending text. Refresh the preview and read the updated decision before choosing Russian again.
+
+The machine translation has the same task order, IDs, dependencies and approval context. Check the original when a phrase is ambiguous, especially around code. **Original** cancels a pending request and restores the source. Switching back to Russian reuses a completed translation in that page. Reloading starts with the original. A network failure, [request limit](ARCHITECTURE.md#browser-access) or incomplete response leaves the original visible. Choose **Русский** again to retry. The service can change or become unavailable. Use `plan-preview` to save a standalone original for offline reading. Translation leaves approvals, exports and command counts unchanged.

@@ -47,7 +47,7 @@ func TestDashboardTimeline(t *testing.T) {
 			path += "?revision=" + revision
 			args = append(args, "--revision", revision)
 		}
-		if got := dashboardPage(t, path, 200, parts...); got != run(args...) || strings.Contains(got, "<img") {
+		if got := dashboardPage(t, path, 200, parts...); originalPreview(t, got) != run(args...) || strings.Contains(got, "<img") {
 			t.Fatal("preview differs from CLI")
 		}
 	}
@@ -61,6 +61,9 @@ func TestDashboardTimeline(t *testing.T) {
 	run("step-start", trap.URL, "--session-id", id)
 	write("# Second\n## Task " + maxID + " Keep\n")
 	preview("1", "First", "Retire")
+	if got := run("plan-export", "--session-id", id, "--revision", "1"); !strings.Contains(got, "# First\n") || !strings.Contains(got, "![image]("+trap.URL+")") {
+		t.Fatal("historical export lost source content")
+	}
 	preview("", "Second", "Approval pending")
 	dashboardPage(t, plan+"?revision=3", 404)
 	dashboardPage(t, plan+"?revision=1&revision=2", 400)

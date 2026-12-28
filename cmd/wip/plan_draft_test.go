@@ -77,7 +77,7 @@ func TestPlanDraftRecovery(t *testing.T) {
 	if !strings.Contains(preview, "Active revision 1") || !strings.Contains(preview, "Revision 3 · Approval pending") || !strings.Contains(preview, "Updated") {
 		t.Fatal(preview)
 	}
-	if got := dashboardPage(t, url+"/plan?revision=latest", 200); got != preview {
+	if got := dashboardPage(t, url+"/plan?revision=latest", 200); originalPreview(t, got) != preview {
 		t.Fatal(got)
 	}
 	if got := c.run("plan-export"); !strings.Contains(got, "revision 3, approval pending, active revision 1") || !strings.Contains(got, "Updated") {

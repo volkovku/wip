@@ -106,7 +106,7 @@ func TestPlanEditDraft(t *testing.T) {
 	checkActive()
 	dashboardPage(t, url, 200, "Plan 1 approved", "Draft 4 pending", "1 of 2 complete")
 	preview := c.run("plan-preview")
-	if got := dashboardPage(t, url+"/plan?revision=latest", 200, "Preserve selection", "Keep &lt;link&gt; visible.\nOnly on resize."); got != preview {
+	if got := dashboardPage(t, url+"/plan?revision=latest", 200, "Preserve selection", "Keep &lt;link&gt; visible.\nOnly on resize."); originalPreview(t, got) != preview {
 		t.Fatal(got)
 	}
 	const edited = "# Preserve selection\nKeep <link> visible.\nOnly on resize.\n\n## Requirement 2\nKeep the target\n\n## Task 4 First\n\n## Task 9 Second\n\n### Requires\n- 4\n"

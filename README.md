@@ -65,6 +65,8 @@ Expect `stopped`, the same loopback RPC URL on both starts, a JSON report with `
 
 Run `wip server-state` and replace `/rpc` in the reported URL with `/dashboard/`. For example, open `http://127.0.0.1:41873/dashboard/` when the endpoint is `http://127.0.0.1:41873/rpc`. The root path redirects there. Use the current port after a restart.
 
+Open **Full plan** to read the original. Choose **Русский** to send the displayed revision’s prose to Google Translate for a Russian machine translation. **Original** restores the source immediately. The translation lasts only in the open page. Approval always applies to the stored revision. Use `wip plan-preview` for a standalone offline copy. See the [browser workflow](docs/WORKFLOW.md#human-workflow) for the transfer and retry behavior.
+
 **Anyone who can reach the loopback port can read the dashboard when the password file is absent.** Run `wip password-set` as the server user and enter the new password twice with echo off. For automation, redirect a single line from a private source into `wip password-set --stdin`. Sign in as `wip`.
 
 Use `wip password-status` to check the saved setting. For a legacy plaintext file or invalid verifier, startup and status fail until you replace it with `wip password-set` or remove protection with `wip password-clear`. To apply a change to a running instance, run `wip server-stop` then `wip server-start`. See the [password commands](docs/WORKFLOW.md#dashboard-password) and [browser workflow](docs/WORKFLOW.md#human-workflow).
