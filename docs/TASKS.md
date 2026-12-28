@@ -121,3 +121,21 @@ Use the existing [plan revisions](WORKFLOW.md#plan-revisions) and [command namin
   - Add `example-add`, `example-edit`, `example-delete` and `example-list`.
 - [x] [WIP-39 — Validate a stored plan without a file](tasks/WIP-39-stored-plan-validation.md)
   - Extend `plan-validate` and verify the full workflow from session creation through final review and completion.
+
+## 8. Hand off work and migrate checklists through the CLI
+
+Require `--session-id` and test the CLI and authenticated RPC methods with isolated sessions. Cover text and `--json` output. Follow the [storage boundary](ARCHITECTURE.md#storage-boundary) and [command tracking](ARCHITECTURE.md#command-tracking) rules. Reads and failed edits leave workflow state unchanged. Document each command in the [workflow](WORKFLOW.md) when implemented.
+
+### P1 Handoff and archival
+
+- [ ] [WIP-40 — Show the active plan scope in one query](tasks/WIP-40-plan-show.md)
+  - Add `plan-show` for the goal, description, shared requirements and session checks.
+- [ ] [WIP-41 — Export a session with its plan, progress and review evidence](tasks/WIP-41-session-export.md)
+  - Add `session-export` to preserve a handoff after a worktree is removed.
+
+### P2 Checklist migration and task ordering
+
+- [ ] [WIP-42 — Assign imported criteria to tasks through the CLI](tasks/WIP-42-criterion-map.md)
+  - Add `criterion-map` to resolve unmapped criteria without editing a Markdown export.
+- [ ] [WIP-43 — Add a task and its prerequisite in one revision](tasks/WIP-43-task-add-requires.md)
+  - Extend `task-add` with `--requires <task_id>` to enforce sequential work.
