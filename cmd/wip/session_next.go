@@ -22,6 +22,9 @@ func sessionNext(ctx context.Context, op cli.Operation) error {
 	if result.TaskID != nil {
 		text += fmt.Sprintf("Details available via wip task-show %d --session-id %s\n", *result.TaskID, result.SessionID)
 	}
+	if task := result.DeliveryTask; task != nil {
+		text += fmt.Sprintf("#%d %s %s\n", task.TaskID, task.Status, taskLabel(*task))
+	}
 	if result.ReviewTaskID != 0 {
 		text += fmt.Sprintf("[review] wip task-show %d --session-id %s\n", result.ReviewTaskID, result.SessionID)
 	}

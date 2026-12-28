@@ -27,6 +27,12 @@ func sessionReview(ctx context.Context, op cli.Operation) error {
 			return localInputError{errors.New("invalid review report")}
 		}
 	}
+	if op.Delivery != "" {
+		if op.Review.Delivery != "" {
+			return localInputError{errors.New("supply the destination once")}
+		}
+		op.Review.Delivery = op.Delivery
+	}
 	result, err := bootstrap.ReviewSession(ctx, rpc.ReviewParams{SessionID: op.SessionID, Report: op.Review})
 	if err != nil {
 		return stepError(err)

@@ -40,7 +40,7 @@ func rejectedOperation(cmd *cobra.Command, args []string) Operation {
 		case "session-id":
 			selectors++
 			op.SessionID = value
-		case "task-id":
+		case "task-id", "delivery-task":
 			taskFlags++
 			if id, err := positiveID(value); err == nil {
 				op.TaskID = &id

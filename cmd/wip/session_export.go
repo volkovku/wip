@@ -42,7 +42,9 @@ func sessionMarkdown(report rpc.SessionExport) string {
 	line("Worktree %s", report.WorkingTree)
 	line("State %s", report.State)
 	line("Progress %d/%d", report.Next.Completed, report.Next.Total)
-	line("Next %s (%s) %s", report.Next.Action, report.Next.Actor, report.Next.Reason)
+	if report.Next.DeliveryTask == nil {
+		line("Next %s (%s) %s", report.Next.Action, report.Next.Actor, report.Next.Reason)
+	}
 	if draft := report.Next.Draft; draft != nil {
 		line("Draft %d %s %s", draft.Revision, draft.Approval, draft.Reason)
 	}
@@ -55,6 +57,15 @@ func sessionMarkdown(report rpc.SessionExport) string {
 		text.WriteString("\n## Tasks\n\n")
 		for _, task := range report.Tasks {
 			line("#%d %s %s", task.TaskID, task.Status, taskLabel(task.TaskSummary))
+			if d := task.Delivery; d != nil {
+				line("Destination %s", d.Destination)
+				if d.StepID != 0 {
+					line("Step %d · started %s", d.StepID, d.StartedAt)
+					if d.FinishedAt != "" {
+						line("Finished %s", d.FinishedAt)
+					}
+				}
+			}
 			if task.Claim != nil {
 				line("Claimed by %s (step %d)", task.Claim.Actor, task.Claim.StepID)
 			}
@@ -76,6 +87,9 @@ func sessionMarkdown(report rpc.SessionExport) string {
 				}
 			}
 		}
+	}
+	if report.Next.DeliveryTask != nil {
+		line("Next %s (%s) %s", report.Next.Action, report.Next.Actor, report.Next.Reason)
 	}
 	if len(report.Decisions) > 0 {
 		text.WriteString("\n## Decisions\n\n")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/volkovku/wip/internal/cli"
 	"github.com/volkovku/wip/internal/rpc"
@@ -24,6 +25,20 @@ func taskList(ctx context.Context, op cli.Operation) error {
 
 func taskLabel(task rpc.TaskSummary) string {
 	text := cli.TerminalText(task.Summary)
+	if d := task.Delivery; d != nil {
+		text = fmt.Sprintf("[delivery] %s · review #%d", text, d.ReviewID)
+		if d.StepID != 0 {
+			elapsed := time.Duration(d.ElapsedUS) * time.Microsecond
+			if task.Status == "active" {
+				text += " · started " + d.StartedAt
+			}
+			text += fmt.Sprintf(" · %s · %s", cli.TerminalText(d.Actor), elapsed.Truncate(time.Second))
+			if d.Outcome != "" {
+				text += " · " + d.Outcome
+			}
+		}
+		return text
+	}
 	if !task.ReviewTask {
 		return text
 	}

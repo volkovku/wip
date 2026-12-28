@@ -56,6 +56,9 @@ func GetTaskShow(ctx context.Context, endpoint, credential, selector string, tas
 	}
 	var result TaskDetail
 	fields := object(raw)
+	if fields["delivery"] != nil {
+		delete(fields, "delivery")
+	}
 	if fields["review_task"] != nil {
 		for _, name := range []string{"review_task", "review_id", "finding", "review_target", "review_superseded"} {
 			delete(fields, name)

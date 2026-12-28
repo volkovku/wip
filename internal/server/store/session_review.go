@@ -31,6 +31,9 @@ func RecordReview(db *sql.DB, now func() time.Time) rpc.ReviewWriter {
 			if err := w.requireReady(ctx, tx, true); err != nil {
 				return nil, err
 			}
+			if err := w.checkDeliveryReview(ctx, tx, params.Report); err != nil {
+				return nil, err
+			}
 			if err := requireBase(ctx, tx, params.SessionID, params.Report.SourceRevision); err != nil {
 				return nil, err
 			}
@@ -56,7 +59,10 @@ func saveReview(ctx context.Context, tx *sql.Tx, result *rpc.ReviewResult, repor
 	}
 	result.EventID = event
 	_, err = tx.ExecContext(ctx, "INSERT INTO session_reviews(event_id,session_id,revision,report) VALUES(?,?,?,?)", event, result.SessionID, result.Revision, string(data))
-	return err
+	if err != nil || report.Delivery == "" {
+		return err
+	}
+	return addDelivery(ctx, tx, result)
 }
 
 func matchesSource(report *rpc.ReviewReport, source *rpc.Source) bool {

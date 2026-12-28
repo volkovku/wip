@@ -102,13 +102,13 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `task-handoff` | `task.handoff` | `session_id`, integer `task_id`, `report`, optional `if_version` |
 | `task-check` | `task.check` | `session_id`, integer `task_id`, `report`, optional `if_version` |
 | `session-history` | `session.history` | `session_id`, optional integer `task_id` and boolean `commands` |
-| `step-start` | `step.start` | `session_id`, `name`, optional integer `task_id` |
+| `step-start` | `step.start` | `session_id`, `name`, optional integer `task_id` or integer `delivery_task` with `actor` |
 | `step-finish` | `step.finish` | `session_id`, integer `step_id`, `outcome` |
 | `comment-add` | `comment.add` | `session_id`, `text`, optional integer `task_id` and `actor` |
 | `decision-add` | `decision.add` | `session_id`, `text`, optional integer `task_id`, `actor` and `reason` |
 | `session-pause` | `session.pause` | `session_id`, optional `actor` and `reason` |
 | `session-resume` | `session.resume` | `session_id`, optional `actor` |
-| `session-review` | `session.review` | `session_id`, `report` |
+| `session-review` | `session.review` | `session_id`, `report` with optional `delivery` label |
 | `session-finish` | `session.finish` | `session_id` |
 | `task-add` | `task.add` | `session_id`, `summary`, optional `details`. For a plan task, optional integer `requires`. For a review task, `review_task: true` and optional integer pair `review_id`, `finding` |
 | `task-edit` | `task.edit` | `session_id`, `task_id`, at least one of `summary` and `details` |
@@ -299,6 +299,8 @@ Schema 16 records early reviews and corrections. A task review reply identifies 
 An explicit [review task](WORKFLOW.md#review-tasks) records a `review-task-added` event and its metadata in `review_activity` in the same transaction. The ID allocator includes drafts. Reserving the ID in `tasks` and `retired_tasks` keeps it out of future plan imports and implementation claims. The response carries the approved revision, `task_id` and `review_task: true`. Corrections also carry `review_id` and `finding`.
 
 The server evaluates ordinary workflow eligibility first and then adds review tasks to the progress view. Early rounds follow the reviewed task. Final rounds follow all plan tasks. Decisions and correction checks determine progress in event order, even after restart. A pending round can receive its own decision. A superseded early round carries `review_superseded: true`. The current revision's review tasks remain visible while a draft is pending.
+
+A [delivery review](WORKFLOW.md#worktree-delivery) reserves two task IDs in the decision transaction. Each `delivery-task-added` event links a task to the decision in `review_activity`. The usual steps and their events supply actor, UTC times and outcomes. Only a matching `delivery_task` can start these steps. The server checks the current source, review and ordering at start and again before a successful finish. It treats the destination as text.
 
 The server derives the current source in event order within each plan revision. A verified checkpoint fixes it until a different verified checkpoint or successful correction check changes it. The server excludes reports for other digests before selecting the latest result per check name. A return to a previous digest starts a fresh set of checks and requires a fresh approval. Repeated checkpoints for the same pair preserve results. History retains the original events.
 

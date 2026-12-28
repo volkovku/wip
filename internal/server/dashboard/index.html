@@ -4,45 +4,61 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Projects · wip</title>
+  <link rel="stylesheet" href="/dashboard/tabler.min.css">
   <link rel="stylesheet" href="/dashboard/style.css">
   <script defer src="/dashboard/index.js"></script>
 </head>
-<body>
-  <header>
-    <strong>wip</strong>
-    <span role="status">Connecting</span>
+<body class="wip-ui">
+  <header class="navbar">
+    <div class="container-fluid">
+      <strong class="navbar-brand">wip</strong>
+      <span class="badge bg-secondary-lt" role="status">Connecting</span>
+    </div>
   </header>
-  <h1>Projects</h1>
-  <main>
+  <main class="container-fluid page-body">
+    <h1>Projects</h1>
     {{if .}}
     <fieldset id="projects" hidden>
-      <legend>Projects</legend>
+      <legend class="visually-hidden">Filter by project</legend>
       {{range .}}
-      <label><input type="checkbox" id="project-{{key .ID}}" value="{{key .ID}}"> {{.ID}} ({{len .Sessions}})</label>
+      <label class="btn btn-outline-primary gap-2">
+        <input type="checkbox" id="project-{{key .ID}}" value="{{key .ID}}">
+        <span>{{.ID}} ({{len .Sessions}})</span>
+      </label>
       {{end}}
-      <button type="button" id="clear-projects">Clear selection</button>
+      <button type="button" class="btn" id="clear-projects">Clear selection</button>
     </fieldset>
     {{end}}
     {{range .}}
-    <section data-project="{{key .ID}}">
-      <h2>{{.ID}} ({{len .Sessions}})</h2>
-      <ul>
+    <section class="card mt-3" data-project="{{key .ID}}">
+      <div class="card-header">
+        <h2 class="card-title">{{.ID}} ({{len .Sessions}})</h2>
+      </div>
+      <ul class="list-group list-group-flush">
         {{range .Sessions}}
-        <li>
-          <h3>{{.Issue}}</h3>
-          <span class="state">{{.State}}</span>
-          <span>{{.Branch}}</span>
-          <time datetime="{{.Activity}}" title="{{.Activity}}">{{.Activity}}</time>
-          <div class="session-actions">
-            <code><a href="/dashboard/session/{{.ID}}">{{.ID}}</a></code>
-            <a class="danger" href="/dashboard/session/{{.ID}}/delete">Delete session</a>
+        <li class="list-group-item">
+          <div class="row align-items-center g-2">
+            <div class="col-12 col-md">
+              <h3 class="mb-1">{{.Issue}}</h3>
+              <code><a href="/dashboard/session/{{.ID}}">{{.ID}}</a></code>
+            </div>
+            <div class="col-12 col-md-2 text-secondary project-branch">{{.Branch}}</div>
+            <div class="col-auto">
+              <span class="badge {{if eq .State "Open"}}bg-green-lt{{else if eq .State "Paused"}}bg-yellow-lt{{else}}bg-secondary-lt{{end}}">{{.State}}</span>
+            </div>
+            <div class="col-auto text-secondary ms-auto">
+              <time datetime="{{.Activity}}" title="{{.Activity}}">{{.Activity}}</time>
+            </div>
+            <div class="col-12 col-sm-auto text-end">
+              <a class="btn btn-ghost-danger" href="/dashboard/session/{{.ID}}/delete">Delete session</a>
+            </div>
           </div>
         </li>
         {{end}}
       </ul>
     </section>
     {{else}}
-    <p>Run <code>wip session-start --help</code> to start a session.</p>
+    <div class="card"><div class="card-body">Run <code>wip session-start --help</code> to start a session.</div></div>
     {{end}}
   </main>
 </body>

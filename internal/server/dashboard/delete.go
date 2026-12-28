@@ -20,7 +20,21 @@ var deletePage = template.Must(template.New("delete").Parse(deleteHTML))
 func missingSession(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)
-	w.Write([]byte(`<!doctype html><title>Session unavailable</title><p>This session no longer exists. <a href="/dashboard/">Return to projects</a></p>`))
+	w.Write([]byte(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Session unavailable</title>
+  <link rel="stylesheet" href="/dashboard/tabler.min.css">
+  <link rel="stylesheet" href="/dashboard/style.css">
+</head>
+<body class="wip-ui">
+  <main class="container-fluid page-body">
+    <div class="alert alert-info">This session no longer exists. <a href="/dashboard/">Return to projects</a></div>
+  </main>
+</body>
+</html>`))
 }
 
 func (d *Dashboard) deleteSession(w http.ResponseWriter, r *http.Request) {

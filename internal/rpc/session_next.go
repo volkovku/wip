@@ -13,6 +13,7 @@ type QueryIdentity struct {
 	Approval *string `json:"approval"`
 }
 type SessionNext struct {
+	DeliveryTask *TaskSummary      `json:"delivery_task,omitempty"`
 	ReviewTaskID int64             `json:"review_task_id,omitempty"`
 	Draft        *PlanDraft        `json:"draft,omitempty"`
 	Corrections  []CorrectionState `json:"corrections,omitempty"`
@@ -47,7 +48,8 @@ func GetSessionNext(ctx context.Context, endpoint, credential, selector string) 
 
 func (result SessionNext) validNext(raw json.RawMessage, id string) bool {
 	fields := object(raw)
-	if !validReviewTaskID(fields, result.ReviewTaskID, result.Action, result.Completed, result.Total) {
+	if !validReviewTaskID(fields, result.ReviewTaskID, result.Action, result.Completed, result.Total) ||
+		!validDeliveryTask(fields, result.DeliveryTask, result.Action, result.Completed, result.Total) {
 		return false
 	}
 	if !validDraft(fields, result.Draft, result.Revision, result.Approval) || !validCorrections(fields, result.Corrections, result.Revision) || len(fields) != 12 || !requiredValues(fields, "completed", "total") || fields["revision"] == nil || fields["approval"] == nil || fields["task_id"] == nil || fields["summary"] == nil {
@@ -56,7 +58,7 @@ func (result SessionNext) validNext(raw json.RawMessage, id string) bool {
 	if !result.valid(id) || result.Completed < 0 || result.Total < result.Completed || !ValidActor(result.Actor) || result.Reason == "" {
 		return false
 	}
-	if !validDecision(result.Revision, result.Approval, result.Action, result.Total, result.Completed, result.ReviewTaskID) || !result.validTask() || result.Action == "draft-decision" && result.Draft == nil {
+	if !validDecision(result.Revision, result.Approval, result.Action, result.Total, result.Completed, result.ReviewTaskID, result.DeliveryTask) || !result.validTask() || result.Action == "draft-decision" && result.Draft == nil {
 		return false
 	}
 	return true

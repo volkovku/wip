@@ -17,6 +17,15 @@ func taskShow(ctx context.Context, op cli.Operation) error {
 	}
 	var text strings.Builder
 	fmt.Fprintf(&text, "#%d %s\nStatus %s\nVersion %d\n", task.TaskID, taskLabel(task.TaskSummary), task.Status, task.Version)
+	if d := task.Delivery; d != nil {
+		fmt.Fprintln(&text, "Destination", cli.TerminalText(d.Destination))
+		if d.StepID != 0 {
+			fmt.Fprintf(&text, "Step %d · started %s\n", d.StepID, d.StartedAt)
+			if d.FinishedAt != "" {
+				fmt.Fprintln(&text, "Finished", d.FinishedAt)
+			}
+		}
+	}
 	if task.BlockReason != nil {
 		fmt.Fprintln(&text, "Block", cli.TerminalText(*task.BlockReason))
 	}

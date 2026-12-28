@@ -47,7 +47,7 @@ func TestDashboardTimeline(t *testing.T) {
 			path += "?revision=" + revision
 			args = append(args, "--revision", revision)
 		}
-		if got := dashboardPage(t, path, 200, parts...); originalPreview(t, got) != run(args...) || strings.Contains(got, "<img") {
+		if got := dashboardPage(t, path, 200, parts...); previewContent(t, originalPreview(t, got)) != previewContent(t, run(args...)) || strings.Contains(got, "<img") {
 			t.Fatal("preview differs from CLI")
 		}
 	}

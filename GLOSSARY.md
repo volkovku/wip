@@ -80,6 +80,8 @@ _Avoid describing an agent's result as “verified by wip.”_
 
 **Review task** — A marked entry in the task list for one review round or a correction of an existing finding. It has a stable task ID on the approved revision. Review decisions and correction checks update its progress. See [review tasks](docs/WORKFLOW.md#review-tasks).
 
+**Delivery** — Optional worktree transfer and destination testing tracked after a clean final review. The agent performs both stages externally. See [worktree delivery](docs/WORKFLOW.md#worktree-delivery).
+
 **Correction** — Work on an existing review finding, identified by the review event and the finding's position in that review. The agent records where the problem occurs, what triggers it and which check demonstrates the fix.
 
 **Reopening** — Returning a completed task to open work under its existing ID. The worker must provide fresh evidence. Earlier attempts remain in history.

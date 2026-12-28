@@ -89,7 +89,7 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.index(w, r)
 	case r.URL.Path == "/dashboard/events":
 		d.events(w, r)
-	case r.URL.Path == "/dashboard/index.js", r.URL.Path == "/dashboard/style.css", r.URL.Path == "/dashboard/translate.js", r.URL.Path == "/dashboard/approval.js", r.URL.Path == "/dashboard/duration.js":
+	case r.URL.Path == "/dashboard/index.js", r.URL.Path == "/dashboard/style.css", r.URL.Path == "/dashboard/tabler.min.css", r.URL.Path == "/dashboard/translate.js", r.URL.Path == "/dashboard/approval.js", r.URL.Path == "/dashboard/duration.js":
 		asset(w, r)
 	default:
 		http.NotFound(w, r)

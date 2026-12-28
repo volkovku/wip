@@ -62,6 +62,9 @@ func TestDashboardDeleteSession(t *testing.T) {
 	}
 	dashboardPage(t, page, 200, "Delete session", "/dashboard/session/"+first+"/delete")
 	dialog := dashboardPage(t, target, 200, first, "reader", "Duplicate &lt;issue&gt;", "open", "Cancel", "Delete permanently", "command log")
+	if !strings.Contains(dialog, `href="/dashboard/tabler.min.css"`) || !strings.Contains(dialog, "container-fluid") || !strings.Contains(dialog, "btn-danger") {
+		t.Fatal("missing fluid Tabler confirmation")
+	}
 	token := deletionToken(t, dialog)
 	// Returning via Cancel and reloading the confirmation leave both sessions untouched.
 	dashboardPage(t, page, 200)

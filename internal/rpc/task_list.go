@@ -11,15 +11,27 @@ type TaskList struct {
 	QueryIdentity
 	Tasks []TaskSummary `json:"tasks"`
 }
+type Delivery struct {
+	ReviewID    int64  `json:"review_id"`
+	Destination string `json:"destination"`
+	StepID      int64  `json:"step_id,omitempty"`
+	Actor       string `json:"actor,omitempty"`
+	StartedAt   string `json:"started_at,omitempty"`
+	FinishedAt  string `json:"finished_at,omitempty"`
+	Outcome     string `json:"outcome,omitempty"`
+	ElapsedUS   int64  `json:"elapsed_us"`
+}
+
 type TaskSummary struct {
-	ReviewSuperseded bool   `json:"review_superseded,omitempty"`
-	ReviewTask       bool   `json:"review_task,omitempty"`
-	ReviewID         int64  `json:"review_id,omitempty"`
-	Finding          int64  `json:"finding,omitempty"`
-	ReviewTarget     int64  `json:"review_target,omitempty"`
-	TaskID           int64  `json:"task_id"`
-	Status           string `json:"status"`
-	Summary          string `json:"summary"`
+	Delivery         *Delivery `json:"delivery,omitempty"`
+	ReviewSuperseded bool      `json:"review_superseded,omitempty"`
+	ReviewTask       bool      `json:"review_task,omitempty"`
+	ReviewID         int64     `json:"review_id,omitempty"`
+	Finding          int64     `json:"finding,omitempty"`
+	ReviewTarget     int64     `json:"review_target,omitempty"`
+	TaskID           int64     `json:"task_id"`
+	Status           string    `json:"status"`
+	Summary          string    `json:"summary"`
 }
 
 func GetTaskList(ctx context.Context, endpoint, credential, selector string) (TaskList, error) {
@@ -57,6 +69,25 @@ func taskList(ctx context.Context, fields map[string]json.RawMessage, methods Se
 func (task TaskSummary) valid() bool {
 	if task.TaskID <= 0 || task.Summary == "" {
 		return false
+	}
+	if d := task.Delivery; d != nil {
+		if task.ReviewTask || task.ReviewID != 0 || task.Finding != 0 || task.ReviewTarget != 0 || task.ReviewSuperseded || d.ReviewID <= 0 || !ValidActor(d.Destination) || d.ElapsedUS < 0 {
+			return false
+		}
+		if d.StepID == 0 {
+			return (task.Status == "open" || task.Status == "blocked") && d.Actor == "" && d.StartedAt == "" && d.FinishedAt == "" && d.Outcome == "" && d.ElapsedUS == 0
+		}
+		if d.StepID < 0 || !ValidActor(d.Actor) {
+			return false
+		}
+		if _, ok := parseStamp(d.StartedAt); !ok {
+			return false
+		}
+		if task.Status == "active" {
+			return d.Outcome == "" && d.FinishedAt == ""
+		}
+		_, ok := parseStamp(d.FinishedAt)
+		return ok && ValidOutcome(d.Outcome) && (task.Status == "closed" && d.Outcome == "succeeded" || task.Status == "open" && d.Outcome != "succeeded")
 	}
 	if task.ReviewTask {
 		if task.ReviewID < 0 || task.Finding < 0 || task.ReviewTarget < 0 || task.ReviewTarget == task.TaskID || task.Status != "open" && task.Status != "closed" {

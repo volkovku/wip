@@ -22,7 +22,7 @@ Add dependencies as the code starts using them. Record the selected module versi
 | Storage | `database/sql`, [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) | Explicit SQL and transactions with a driver that supports builds without CGO |
 | Schema | [Goose v3](https://pkg.go.dev/github.com/pressly/goose/v3), `embed.FS` | Versioned SQL migrations shipped in the binary |
 | Plans | [Goldmark](https://pkg.go.dev/github.com/yuin/goldmark) | Parse Markdown into a syntax tree and validate the plan structure on import |
-| Browser | `net/http`, `html/template`, CSS and vanilla JavaScript | Render pages on the server and update them through Server-Sent Events (SSE) |
+| Browser | `net/http`, `html/template`, [Tabler CSS 1.8.6](https://github.com/tabler/tabler) ([MIT license](../internal/server/dashboard/Tabler-LICENSE)) and vanilla JavaScript | Render pages on the server and update them through Server-Sent Events (SSE) |
 | Tests | `testing`, `net/http/httptest` | Exercise commands, JSON-RPC exchanges, real SQLite files and HTTP handlers with synthetic session data |
 
 ## Process boundaries
@@ -46,7 +46,7 @@ The private `plan_translations` table stores ordered JSON text fragments and a c
 
 ## Plans and evidence
 
-Render the HTML preview and the dashboard from the same stored plan revision. Treat imported plan text and command output as untrusted template data. The browser uses embedded assets and the native `EventSource` API. The first release needs no frontend framework or separate asset build.
+Render the HTML preview and the dashboard from the same stored plan revision. Treat imported plan text and command output as untrusted template data. The browser uses embedded assets and the native `EventSource` API. The dashboard embeds `dist/css/tabler.min.css` from `@tabler/core@1.8.6` and its license. It serves the stylesheet under the same access policy as the pages. Building the executable requires no frontend toolchain.
 
 Display supplied URLs and evidence references as inert text. Prevent Markdown images, embeds and link previews from causing external requests. Store [agent reports](WORKFLOW.md#decisions-and-evidence) in SQLite with their scope and timestamps.
 

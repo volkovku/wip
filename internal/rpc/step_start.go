@@ -12,9 +12,11 @@ import (
 )
 
 type StepStartParams struct {
-	SessionID string `json:"session_id"`
-	Name      string `json:"name"`
-	TaskID    *int64 `json:"task_id,omitempty"`
+	DeliveryTask *int64 `json:"delivery_task,omitempty"`
+	Actor        string `json:"actor,omitempty"`
+	SessionID    string `json:"session_id"`
+	Name         string `json:"name"`
+	TaskID       *int64 `json:"task_id,omitempty"`
 }
 
 type StepIdentity struct {
@@ -40,10 +42,16 @@ func ValidStepName(name string) bool {
 
 func StartStep(ctx context.Context, endpoint, credential string, params StepStartParams) (StepStartResult, error) {
 	id, err := uuid.Parse(params.SessionID)
-	if err != nil || !ValidStepName(params.Name) || params.TaskID != nil && *params.TaskID <= 0 {
+	if err != nil || !ValidStepName(params.Name) || params.TaskID != nil && *params.TaskID <= 0 ||
+		params.DeliveryTask != nil && (*params.DeliveryTask <= 0 || params.TaskID != nil || !ValidActor(params.Actor)) ||
+		params.DeliveryTask == nil && params.Actor != "" {
 		return StepStartResult{}, errors.New("invalid step parameters")
 	}
-	return callStepStart(ctx, endpoint, credential, "step.start", params, id.String(), params.TaskID)
+	task := params.TaskID
+	if params.DeliveryTask != nil {
+		task = params.DeliveryTask
+	}
+	return callStepStart(ctx, endpoint, credential, "step.start", params, id.String(), task)
 }
 
 func callStepStart(ctx context.Context, endpoint, credential, method string, params any, session string, taskID *int64) (StepStartResult, error) {
@@ -65,7 +73,7 @@ func callStepStart(ctx context.Context, endpoint, credential, method string, par
 
 func stepStart(ctx context.Context, fields map[string]json.RawMessage, start StepStarter, started time.Time, id json.RawMessage) (json.RawMessage, *Error) {
 	var params StepStartParams
-	if len(fields) != 2 && len(fields) != 3 || jsonv2.Unmarshal(fields["session_id"], &params.SessionID) != nil ||
+	if jsonv2.Unmarshal(fields["session_id"], &params.SessionID) != nil ||
 		jsonv2.Unmarshal(fields["name"], &params.Name) != nil || !ValidStepName(params.Name) {
 		return nil, &Error{CodeInvalidParams, "Invalid params"}
 	}
@@ -74,10 +82,17 @@ func stepStart(ctx context.Context, fields map[string]json.RawMessage, start Ste
 		return nil, &Error{CodeInvalidParams, "Invalid params"}
 	}
 	params.SessionID = selector.String()
-	if len(fields) == 3 {
+	if len(fields) == 4 {
+		params.DeliveryTask = positiveID(fields["delivery_task"])
+		if params.DeliveryTask == nil || jsonv2.Unmarshal(fields["actor"], &params.Actor) != nil || !ValidActor(params.Actor) {
+			return nil, &Error{CodeInvalidParams, "Invalid params"}
+		}
+	} else if len(fields) == 3 {
 		if jsonv2.Unmarshal(fields["task_id"], &params.TaskID) != nil || params.TaskID == nil || *params.TaskID <= 0 {
 			return nil, &Error{CodeInvalidParams, "Invalid params"}
 		}
+	} else if len(fields) != 2 {
+		return nil, &Error{CodeInvalidParams, "Invalid params"}
 	}
 	if start == nil {
 		return nil, &Error{CodeMethodNotFound, "Method not found"}

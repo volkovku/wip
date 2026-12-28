@@ -55,8 +55,19 @@ func originalPreview(t *testing.T, page string) string {
 	if !ok || !closed || !strings.Contains(controls, "LibreTranslate") {
 		t.Fatal("missing preview language controls")
 	}
-	// Dashboard-only task progress is live. Compare all stored plan text unchanged.
+	// The dashboard adds controls and live progress to the original plan.
 	return before + regexp.MustCompile(`<span data-progress="[0-9]+"[^>]*>[^<]+</span>`).ReplaceAllString(after, "")
+}
+
+func previewContent(t *testing.T, page string) string {
+	t.Helper()
+	// Compare the entire plan and title independently of its stylesheet.
+	start, _, found := strings.Cut(page, "</title>")
+	_, body, ok := strings.Cut(page, "<header>")
+	if !found || !ok {
+		t.Fatal("missing plan title or header")
+	}
+	return start + "</title><header>" + body
 }
 
 func dashboardPage(t *testing.T, url string, want int, parts ...string) string {
@@ -114,7 +125,7 @@ func TestDashboardSession(t *testing.T) {
 	other := start("Other issue")
 	url := base + "session/" + id
 	dashboardPage(t, base, 200, "/dashboard/session/"+id)
-	dashboardPage(t, url, 200, "Original issue", "0 of 0 complete", "Import a plan", "No check reports", "No review recorded", "/missing", "ader", id)
+	dashboardPage(t, url, 200, `href="/dashboard/tabler.min.css"`, "container-fluid", "nav-tabs", "Original issue", "0 of 0 complete", "Import a plan", "No check reports", "No review recorded", "/missing", "ader", id)
 	dashboardPage(t, base+"session/"+other, 200, "Other issue")
 	dashboardPage(t, base+"session/invalid", 400)
 	dashboardPage(t, base+"session/51a935b3-1f24-4832-92e4-712ce2504917", 404)

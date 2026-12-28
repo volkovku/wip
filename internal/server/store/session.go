@@ -33,6 +33,7 @@ type Session struct {
 }
 
 type SessionTask struct {
+	Delivery     *rpc.Delivery
 	ReviewMarker *rpc.TaskSummary
 	TaskReview   *rpc.TaskReviewState
 	Corrections  []rpc.CorrectionState
@@ -99,6 +100,10 @@ func ReadSessionPage(ctx context.Context, db *sql.DB, id string, task *int64, ta
 		planIndex := 0
 		for i, task := range w.tasks {
 			taskIndex[task.TaskID] = i
+			if task.Delivery != nil {
+				result.Tasks = append(result.Tasks, SessionTask{Task: plan.Task{ID: task.TaskID, Summary: task.Summary}, State: task.Status, Delivery: task.Delivery, Unmet: task.unmet})
+				continue
+			}
 			if task.ReviewTask {
 				result.Tasks = append(result.Tasks, SessionTask{Task: plan.Task{ID: task.TaskID, Summary: task.Summary, Details: task.reviewDetails}, State: task.Status, ReviewMarker: &task.TaskSummary})
 				continue

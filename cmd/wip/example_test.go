@@ -118,7 +118,7 @@ func TestExamplePresentation(t *testing.T) {
 	base := strings.TrimSuffix(strings.TrimSpace(output(t, c.cmd("server-start"))), "/rpc")
 	url := base + "/dashboard/session/" + c.id
 	preview := c.run("plan-preview")
-	if got := dashboardPage(t, url+"/plan", 200); originalPreview(t, got) != preview {
+	if got := dashboardPage(t, url+"/plan", 200); previewContent(t, originalPreview(t, got)) != previewContent(t, preview) {
 		t.Fatal("dashboard preview differs from CLI")
 	}
 	page := dashboardPage(t, url, 200)

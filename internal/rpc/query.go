@@ -37,6 +37,12 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	var actor *string
 	if strings.HasPrefix(method, "check.") || strings.HasPrefix(method, "dependency.") || strings.HasPrefix(method, "requirement.") || strings.HasPrefix(method, "example.") || strings.HasPrefix(method, "criterion.") || strings.HasPrefix(method, "task.") || method == "session.history" || method == "step.start" || method == "comment.add" || method == "decision.add" {
 		task = queryTaskID(fields)
+		if method == "step.start" && fields["delivery_task"] != nil {
+			task = nil
+			if fields["task_id"] == nil {
+				task = positiveID(fields["delivery_task"])
+			}
+		}
 	}
 	if method == "plan.approve" || method == "plan.reject" || method == "plan.discard" {
 		actor = taskActor(fields)
@@ -45,7 +51,7 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 			actor = &owner
 		}
 	}
-	if method == "session.pause" || method == "session.resume" || method == "session.finish" || method == "decision.add" || method == "comment.add" || method == "task.start" || method == "task.done" || method == "task.reopen" || method == "task.block" || method == "task.unblock" {
+	if method == "step.start" || method == "session.pause" || method == "session.resume" || method == "session.finish" || method == "decision.add" || method == "comment.add" || method == "task.start" || method == "task.done" || method == "task.reopen" || method == "task.block" || method == "task.unblock" {
 		actor = taskActor(fields)
 	}
 	switch method {
@@ -108,7 +114,26 @@ func validReviewTaskID(fields map[string]json.RawMessage, id int64, action strin
 	return id > 0 && completed < total && (action == "review" || action == "verify" || action == "task-review" || action == "correct")
 }
 
-func validDecision(revision *int64, approval *string, action string, total, completed int, reviewTaskID int64) bool {
+func validDeliveryTask(fields map[string]json.RawMessage, task *TaskSummary, action string, completed, total int) bool {
+	if fields["delivery_task"] == nil {
+		return task == nil && action != "step-start"
+	}
+	delete(fields, "delivery_task")
+	if task == nil || task.Delivery == nil || !task.valid() || completed >= total {
+		return false
+	}
+	switch action {
+	case "step-start":
+		return task.Status == "open"
+	case "step-finish":
+		return task.Status == "active"
+	case "session-resume", "draft-decision", "verify", "blocked", "task-review", "correct":
+		return task.Status == "active" || task.Status == "open"
+	}
+	return false
+}
+
+func validDecision(revision *int64, approval *string, action string, total, completed int, reviewTaskID int64, delivery *TaskSummary) bool {
 	if revision == nil {
 		return approval == nil && total == 0 && completed == 0 && (action == "import" || action == "finished" || action == "session-resume")
 	}
@@ -128,8 +153,10 @@ func validDecision(revision *int64, approval *string, action string, total, comp
 	case "task-review":
 		return *approval == "approved" && completed > 0
 	case "verify", "review":
-		return *approval == "approved" && (completed == total || reviewTaskID > 0 && completed+1 == total)
-	case "session-finish", "step-finish", "draft-decision":
+		return *approval == "approved" && (completed == total || reviewTaskID > 0 && completed+1 == total || action == "verify" && delivery != nil)
+	case "step-start", "step-finish", "draft-decision":
+		return *approval == "approved" && (completed == total || delivery != nil)
+	case "session-finish":
 		return *approval == "approved" && completed == total
 	case "blocked":
 		return *approval == "approved"

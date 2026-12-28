@@ -75,6 +75,17 @@ func TestPlanStepTracking(t *testing.T) {
 	}
 }
 
+func TestDeliveryCommandHistory(t *testing.T) {
+	server, _ := stepServer(t, func() time.Time { return time.UnixMicro(stepEpoch) })
+	const start = `{"session_id":"` + stepSession + `","name":"Apply changes","delivery_task":3`
+	sendStep(server, "step.start", start+`}`)
+	sendStep(server, "step.start", start+`,"task_id":1}`)
+	rows := trackedCalls(t, server, querySession).Rows
+	if len(rows) != 2 || rows[0].TaskID == nil || *rows[0].TaskID != 3 || rows[1].TaskID != nil {
+		t.Fatal(rows)
+	}
+}
+
 func TestFiveTaskCalls(t *testing.T) {
 	now := time.UnixMicro(stepEpoch)
 	server, _ := stepServer(t, func() time.Time { now = now.Add(2 * time.Millisecond); return now })

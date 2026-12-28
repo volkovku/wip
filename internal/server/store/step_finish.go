@@ -31,6 +31,11 @@ func FinishStep(db *sql.DB, now func() time.Time) rpc.StepFinisher {
 			if err != nil {
 				return nil, err
 			}
+			if step.TaskID != nil && params.Outcome == "succeeded" {
+				if err := checkDeliveryFinish(ctx, tx, step); err != nil {
+					return nil, err
+				}
+			}
 			return rpc.StepFinishResult{StepIdentity: step.StepIdentity, FinishedAt: time.UnixMicro(at).UTC().Format(time.RFC3339Nano), Outcome: params.Outcome, FinishObserved: observed}, nil
 		})
 	}

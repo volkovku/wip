@@ -16,6 +16,7 @@ type Source struct {
 	Digest   string `json:"source_digest"`
 }
 type ReviewReport struct {
+	Delivery       string   `json:"delivery,omitempty"`
 	SourceRevision *string  `json:"source_revision,omitempty"`
 	SourceDigest   *string  `json:"source_digest,omitempty"`
 	Reporter       string   `json:"reporter"`
@@ -44,6 +45,9 @@ func ParseReview(raw []byte) (*ReviewReport, error) {
 		return nil, ErrProtocol
 	}
 	fields := object(raw)
+	if fields["delivery"] != nil && !ValidActor(report.Delivery) {
+		return nil, ErrProtocol
+	}
 	if fields["source_revision"] != nil || fields["source_digest"] != nil {
 		if report.SourceRevision == nil || report.SourceDigest == nil || !checkpointText(*report.SourceRevision) || !checkpointText(*report.SourceDigest) {
 			return nil, ErrProtocol

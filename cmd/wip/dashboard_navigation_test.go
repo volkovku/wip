@@ -21,12 +21,12 @@ func TestDashboardPlanNavigation(t *testing.T) {
 	link := regexp.MustCompile(`<a href="([^"]+)">(Projects|Session)</a>`)
 	check := func(revision, state string) {
 		t.Helper()
-		if preview := c.run("plan-preview", "--revision", "1"); link.MatchString(preview) || strings.Contains(preview, "/dashboard/") {
+		if preview := c.run("plan-preview", "--revision", "1"); link.MatchString(preview) || strings.Contains(preview, "/dashboard/") || !strings.Contains(preview, "<style>") {
 			t.Fatal("offline preview exposed dashboard navigation")
 		}
 		timeline := dashboardPage(t, origin+session, 200, "Timeline")
 		commands := dashboardPage(t, origin+session+"?view=commands", 200, "Commands")
-		page := dashboardPage(t, plan+"?revision="+revision, 200, "Approval "+state, "Stored original", "Original", "Русский")
+		page := dashboardPage(t, plan+"?revision="+revision, 200, "Approval "+state, `href="/dashboard/tabler.min.css"`, "container-fluid", "Stored original", "Original", "Русский")
 		links := link.FindAllStringSubmatch(page, -1)
 		if len(links) != 2 || links[0][2] != "Projects" || links[1][2] != "Session" ||
 			links[0][1] != "/dashboard/" || links[1][1] != session || strings.Index(page, links[1][0]) > strings.Index(page, `id="original"`) {

@@ -4,24 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Delete session · wip</title>
+  <link rel="stylesheet" href="/dashboard/tabler.min.css">
   <link rel="stylesheet" href="/dashboard/style.css">
 </head>
-<body>
-  <dialog open aria-labelledby="delete-title">
-    <h1 id="delete-title">Delete session?</h1>
-    {{if .Changed}}<p role="alert">This session changed. Check its current details and confirm again.</p>{{end}}
-    <dl>
-      <dt>Project</dt><dd>{{.ProjectID}}</dd>
-      <dt>Issue</dt><dd>{{.Issue}}</dd>
-      <dt>Session</dt><dd><code>{{.SessionID}}</code></dd>
-      <dt>State</dt><dd>{{.State}}</dd>
-    </dl>
-    <p>This permanently removes all plans, tasks, steps, checkpoints, reports, history and the command log. Worktrees, snapshots and exported files stay on disk.</p>
-    <form method="post" action="/dashboard/session/{{.SessionID}}/delete">
-      <input type="hidden" name="confirmation" value="{{.Confirmation}}">
-      <a href="/dashboard/session/{{.SessionID}}" autofocus>Cancel</a>
-      <button class="danger">Delete permanently</button>
-    </form>
-  </dialog>
+<body class="wip-ui">
+  <main class="container-fluid page-body">
+    <dialog open class="card" aria-labelledby="delete-title">
+      <div class="card-header">
+        <h1 id="delete-title" class="mb-0">Delete session?</h1>
+      </div>
+      <div class="card-body">
+        {{if .Changed}}<p class="alert alert-warning" role="alert">This session changed. Check its current details and confirm again.</p>{{end}}
+        <dl class="row">
+          <dt class="col-sm-2">Project</dt><dd class="col-sm-10">{{.ProjectID}}</dd>
+          <dt class="col-sm-2">Issue</dt><dd class="col-sm-10">{{.Issue}}</dd>
+          <dt class="col-sm-2">Session</dt><dd class="col-sm-10"><code>{{.SessionID}}</code></dd>
+          <dt class="col-sm-2">State</dt><dd class="col-sm-10">{{.State}}</dd>
+        </dl>
+        <p class="alert alert-danger mb-0">This permanently removes all plans, tasks, steps, checkpoints, reports, history and the command log. Worktrees, snapshots and exported files stay on disk.</p>
+      </div>
+      <form class="card-footer d-flex flex-wrap gap-2" method="post" action="/dashboard/session/{{.SessionID}}/delete">
+        <input type="hidden" name="confirmation" value="{{.Confirmation}}">
+        <a class="btn" href="/dashboard/session/{{.SessionID}}" autofocus>Cancel</a>
+        <button class="btn btn-danger" type="submit">Delete permanently</button>
+      </form>
+    </dialog>
+  </main>
 </body>
 </html>

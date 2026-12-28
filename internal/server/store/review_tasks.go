@@ -20,7 +20,7 @@ type reviewEntry struct {
 	Finding  int64  `json:"finding,omitempty"`
 }
 
-const reviewTasksExistSQL = `EXISTS(SELECT 1 FROM events WHERE session_id=?1 AND revision=?2 AND kind='review-task-added')`
+const reviewTasksExistSQL = `EXISTS(SELECT 1 FROM events WHERE session_id=?1 AND revision=?2 AND kind IN ('review-task-added','delivery-task-added'))`
 
 func (view planView) hasReviewTasks(ctx context.Context, tx *sql.Tx) (bool, error) {
 	var marked bool
@@ -99,18 +99,23 @@ func addReviewTask(ctx context.Context, tx *sql.Tx, scope *transitionScope, p rp
 	}
 	result.PlanRevision = w.view.PlanRevision
 	result.ReviewTask = true
-	// Reserve the identifier permanently, including against a future explicit
-	// plan-import. Only reports, never the tasks table, determine its progress.
-	if _, err = tx.ExecContext(ctx, "INSERT INTO tasks(session_id,task_id,state) VALUES (?,?,'closed')", p.SessionID, result.TaskID); err != nil {
-		return result, err
-	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO retired_tasks(session_id,task_id) VALUES (?,?)", p.SessionID, result.TaskID); err != nil {
+	if err := reserveMarker(ctx, tx, p.SessionID, result.TaskID); err != nil {
 		return result, err
 	}
 	scope.TaskID = &result.TaskID
 	scope.revision = &result.Revision
 	scope.activity, err = json.Marshal(entry)
 	return result, err
+}
+
+// Reserve the identifier permanently. Only reports, never the tasks table,
+// determine the progress of work outside the plan.
+func reserveMarker(ctx context.Context, tx *sql.Tx, session string, task int64) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO tasks(session_id,task_id,state) VALUES (?,?,'closed')", session, task); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO retired_tasks(session_id,task_id) VALUES (?,?)", session, task)
+	return err
 }
 
 // Only an existing correction batch can supply a fix. Its order may differ
@@ -242,7 +247,7 @@ func (w *workflow) present(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, er
 		return next, err
 	}
 	tasks, err := reviewTasks(ctx, tx, w.view)
-	if err != nil || len(tasks) == 0 {
+	if err != nil || len(tasks) == 0 && len(w.delivery) == 0 {
 		return next, err
 	}
 	byTarget := map[int64][]taskState{}
@@ -261,6 +266,18 @@ func (w *workflow) present(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, er
 		ordered = append(ordered, byTarget[t.TaskID]...)
 	}
 	w.tasks = append(ordered, byTarget[0]...)
+	for _, task := range w.delivery {
+		w.tasks = append(w.tasks, task)
+		next.Total++
+		if task.Status == "closed" {
+			next.Completed++
+		} else if task.Status == "blocked" {
+			w.blocked++
+		} else if next.DeliveryTask == nil {
+			// A pause, draft, blocker or invalidated check can suspend delivery.
+			next.DeliveryTask = &task.TaskSummary
+		}
+	}
 	return next, nil
 }
 

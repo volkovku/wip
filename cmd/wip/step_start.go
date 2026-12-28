@@ -13,7 +13,7 @@ import (
 )
 
 func stepStart(ctx context.Context, op cli.Operation) error {
-	result, err := bootstrap.StartStep(ctx, rpc.StepStartParams{SessionID: op.SessionID, Name: op.Name, TaskID: op.TaskID})
+	result, err := bootstrap.StartStep(ctx, rpc.StepStartParams{SessionID: op.SessionID, Name: op.Name, TaskID: op.TaskID, DeliveryTask: op.DeliveryTask, Actor: op.Actor})
 	return writeStepStart(op.JSON, result, err)
 }
 

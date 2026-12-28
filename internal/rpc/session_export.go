@@ -152,7 +152,7 @@ func (r SessionExport) valid(raw json.RawMessage, id string) bool {
 			closed++
 		}
 	}
-	if closed != next.Completed || next.TaskID != nil && !seen[*next.TaskID] {
+	if closed != next.Completed || next.TaskID != nil && !seen[*next.TaskID] || next.DeliveryTask != nil && !seen[next.DeliveryTask.TaskID] {
 		return false
 	}
 	var items []json.RawMessage

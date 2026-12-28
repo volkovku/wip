@@ -168,7 +168,7 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 		return false
 	}
 	switch event.Kind {
-	case "review-task-added":
+	case "review-task-added", "delivery-task-added":
 		return event.TaskID != nil && event.Revision != nil && event.StepID == nil && event.Actor == ""
 	case "task-check", "session-verify":
 		report, err := ParseCheck(fields["check_report"])

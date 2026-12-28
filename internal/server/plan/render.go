@@ -126,7 +126,10 @@ var preview = template.Must(template.New("plan").Parse(`<!doctype html>
 <head>
 <meta charset="utf-8">
 <title>{{.Goal}}</title>
-<style>
+{{if .Dashboard}}<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/dashboard/tabler.min.css">
+<link rel="stylesheet" href="/dashboard/style.css">
+{{else}}<style>
 body { max-width: 52rem; margin: 3rem auto; padding: 0 1.5rem; color: #17283d; font: 1rem/1.6 system-ui, sans-serif; overflow-wrap: anywhere; }
 header { border-bottom: 2px solid #29746b; }
 section { margin: 2rem 0; border-top: 1px solid #cbd6db; }
@@ -134,31 +137,32 @@ pre { white-space: pre-wrap; font: inherit; }
 pre.examples { white-space: pre; overflow-x: auto; font-family: monospace; }
 h3 { color: #245c55; }
 </style>
-</head>
-<body>
+{{end}}</head>
+<body{{if .Dashboard}} class="wip-ui wip-plan container-fluid"{{end}}>
 {{if .Dashboard}}<nav aria-label="Plan language">
-<style>
-nav { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
-nav .breadcrumbs { width: 100%; }
-nav button { font: inherit; padding: .25rem .9rem; color: #245c55; background: white; border: 1px solid #29746b; border-radius: .4rem; cursor: pointer; }
-nav button[aria-pressed="true"] { background: #245c55; color: white; }
-nav a:focus-visible, nav button:focus-visible { outline: 3px solid #29746b; outline-offset: 3px; }
-nav button:disabled { opacity: .7; cursor: wait; }
-nav p { width: 100%; margin: 0; color: #435765; font-size: .9rem; }
-[data-progress]:not([hidden]) { display: inline-block; font-size: .9rem; font-weight: 600; color: #245c55; background: #e6eceb; padding: .12rem .6rem; border-radius: .35rem; font-variant-numeric: tabular-nums; }
-</style>
-<div class="breadcrumbs"><a href="/dashboard/">Projects</a> / <a href="/dashboard/session/{{.SessionID}}">Session</a></div>
-<button type="button" id="original" aria-pressed="true">Original</button>
-<button type="button" id="russian" data-provider="{{.Provider}}" data-revision="{{.Revision}}" data-decision="{{.TranslationTag}}" lang="ru" aria-pressed="false" disabled>Русский</button>
-<span id="translation-status" role="status"></span>
-<script src="/dashboard/duration.js" data-session="{{.SessionID}}" defer></script>
-{{if eq .Provider "Google Translate"}}<p>Selecting Russian sends plan text to Google Translate unless a saved translation is available.</p>{{else if .Provider}}<p>LibreTranslate runs locally on this computer.</p>{{else}}<p>Translation unavailable. Check translation_provider in wip/config.json and restart the server.</p>{{end}}
-<script src="/dashboard/translate.js" defer></script>
-{{if .CanApprove}}<div role="group" aria-label="Plan approval">
-<p>Session {{.SessionID}} · Revision {{.Revision}} · Approval applies to the stored original.</p>
-<button type="button" id="approve-plan" data-revision="{{.Revision}}" data-approval="{{.DecisionTag}}">Approve plan</button>
-<span id="approval-message" role="alert"></span>
-<script src="/dashboard/approval.js" defer></script></div>{{end}}
+  <div class="d-flex align-items-center gap-2 mb-3">
+    <a href="/dashboard/">Projects</a> / <a href="/dashboard/session/{{.SessionID}}">Session</a>
+  </div>
+  <div class="card mb-3">
+    <div class="card-body d-flex flex-wrap gap-3 justify-content-between align-items-center">
+      <div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <button type="button" class="btn" id="original" aria-pressed="true">Original</button>
+          <button type="button" class="btn" id="russian" data-provider="{{.Provider}}" data-revision="{{.Revision}}" data-decision="{{.TranslationTag}}" lang="ru" aria-pressed="false" disabled>Русский</button>
+          <span id="translation-status" role="status"></span>
+        </div>
+        {{if eq .Provider "Google Translate"}}<p class="text-secondary mt-2 mb-0">Selecting Russian sends plan text to Google Translate unless a saved translation is available.</p>{{else if .Provider}}<p class="text-secondary mt-2 mb-0">LibreTranslate runs locally on this computer.</p>{{else}}<p class="text-secondary mt-2 mb-0">Translation unavailable. Check translation_provider in wip/config.json and restart the server.</p>{{end}}
+      </div>
+      {{if .CanApprove}}<div class="d-flex flex-wrap align-items-center gap-3" role="group" aria-label="Plan approval">
+        <p class="mb-0">Session <code>{{.SessionID}}</code> · Revision {{.Revision}} · Approval applies to the stored original.</p>
+        <button type="button" class="btn btn-primary" id="approve-plan" data-revision="{{.Revision}}" data-approval="{{.DecisionTag}}">Approve plan</button>
+        <span id="approval-message" role="alert"></span>
+        <script src="/dashboard/approval.js" defer></script>
+      </div>{{end}}
+    </div>
+  </div>
+  <script src="/dashboard/duration.js" data-session="{{.SessionID}}" defer></script>
+  <script src="/dashboard/translate.js" defer></script>
 </nav>{{end}}<header><h1>{{.Goal}}</h1><p>Revision {{.Revision}} · Approval {{.Approval}}{{with .ActiveRevision}} · Active revision {{.}}{{end}}</p>{{with .Reason}}<h2>{{if $.Russian}}Запрошенные изменения{{else}}Requested changes{{end}}</h2><pre>{{.}}</pre>{{end}}</header>
 {{with .Context}}<pre>{{.}}</pre>{{end}}
 {{with .Unmapped}}<h2>Unmapped criteria</h2><p>Ask for explicit task IDs. Run plan-validate for numbered items, then use criterion-map with the reported revision before approval.</p><pre>{{.}}</pre>{{end}}

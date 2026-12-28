@@ -31,8 +31,11 @@ type workStep struct {
 
 // A named step can outlive task completion. Its remaining lifetime cannot
 // count toward the next attempt, even if the task later reopens.
-func (clock *workClock) endAttempt(closed *int64) {
+func (clock *workClock) endAttempt(closed *int64, includeRunning bool) {
 	for _, step := range clock.attempt {
+		if !includeRunning && !step.end.Valid {
+			continue
+		}
 		clock.points = append(clock.points, boundary{at: step.start, steps: 1})
 		end := step.end
 		if closed != nil && (!end.Valid || end.Int64 > *closed) {
@@ -49,7 +52,19 @@ func (clock *workClock) progress(state string, global []boundary, now time.Time)
 	if !clock.recorded {
 		return plan.Progress(state, false, 0, false, now)
 	}
-	clock.endAttempt(nil)
+	elapsed, last, active := clock.elapsed(global, true)
+	running := active && state != "closed" && state != "blocked"
+	if running {
+		elapsed += max(0, now.UnixMicro()-last)
+	}
+	return plan.Progress(state, true, elapsed, running, now)
+}
+
+// The dashboard includes live steps. Stored delivery totals include only
+// completed attempts so repeated reads of the same history stay identical.
+func (clock workClock) elapsed(global []boundary, includeRunning bool) (int64, int64, bool) {
+	clock.points = slices.Clone(clock.points)
+	clock.endAttempt(nil, includeRunning)
 	points := append(clock.points, global...)
 	slices.SortFunc(points, func(a, b boundary) int { return cmp.Compare(a.at, b.at) })
 	var elapsed, last int64
@@ -62,23 +77,26 @@ func (clock *workClock) progress(state string, global []boundary, now time.Time)
 		steps += p.steps
 		blocks += p.blocks
 	}
-	running := steps > 0 && blocks == 0 && state != "closed" && state != "blocked"
-	if running {
-		elapsed += max(0, now.UnixMicro()-last)
+	return elapsed, last, steps > 0 && blocks == 0
+}
+
+type taskClocks struct {
+	clocks map[int64]*workClock
+	global []boundary
+	closed map[int64]bool
+}
+
+func (c *taskClocks) clock(id int64) *workClock {
+	if c.clocks[id] == nil {
+		c.clocks[id] = new(workClock)
 	}
-	return plan.Progress(state, true, elapsed, running, now)
+	return c.clocks[id]
 }
 
 // Read all task intervals independently of the selected history tab, filter
 // and page. Event IDs delimit attempts even when recorded timestamps tie.
-func taskProgress(ctx context.Context, tx *sql.Tx, w workflow) (map[int64]*plan.TaskProgress, error) {
-	clocks := make(map[int64]*workClock)
-	clock := func(id int64) *workClock {
-		if clocks[id] == nil {
-			clocks[id] = new(workClock)
-		}
-		return clocks[id]
-	}
+func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClocks, error) {
+	clocks := &taskClocks{clocks: make(map[int64]*workClock), closed: make(map[int64]bool)}
 	// A non-draft revision takes effect on its first event, even before
 	// approval. Drafts take effect only at approval. Only a change of
 	// effective revision clears the previous checkpoint blocker.
@@ -116,18 +134,16 @@ func taskProgress(ctx context.Context, tx *sql.Tx, w workflow) (map[int64]*plan.
  WHERE e.session_id=?1 AND e.kind IN
  ('step-started','task-check','task-blocked','task-unblocked','task-completed','task-reopened',
  'session-paused','session-resumed','checkpoint-set')
- ORDER BY 2`, w.view.SessionID)
+ ORDER BY 2`, session)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var global []boundary
 	var activation int64
 	var held bool
-	closed := map[int64]bool{}
 	dependents := map[int64][]int64{}
 	hold := func(id, at int64, delta int) {
-		c := clock(id)
+		c := clocks.clock(id)
 		c.points = append(c.points, boundary{at: at, blocks: delta})
 	}
 	// A pending review blocks all later tasks in that revision, even if a
@@ -151,17 +167,17 @@ func taskProgress(ctx context.Context, tx *sql.Tx, w workflow) (map[int64]*plan.
 		switch kind {
 		case "imported-closed":
 			// Checked items have no completion event in the original import.
-			closed[id] = true
+			clocks.closed[id] = true
 		case "step-started", "task-check":
 			if id != 0 && start.Valid {
-				c := clock(id)
+				c := clocks.clock(id)
 				c.recorded = true
 				c.attempt = append(c.attempt, workStep{start.Int64, end})
 			}
 		case "session-paused":
-			global = append(global, boundary{at: at, blocks: 1})
+			clocks.global = append(clocks.global, boundary{at: at, blocks: 1})
 		case "session-resumed":
-			global = append(global, boundary{at: at, blocks: -1})
+			clocks.global = append(clocks.global, boundary{at: at, blocks: -1})
 		case "task-blocked":
 			hold(id, at, 1)
 		case "task-unblocked":
@@ -186,10 +202,10 @@ func taskProgress(ctx context.Context, tx *sql.Tx, w workflow) (map[int64]*plan.
 			releaseReview(id, at)
 			delta := 1
 			if kind == "task-completed" {
-				clock(id).endAttempt(&at)
+				clocks.clock(id).endAttempt(&at, true)
 				delta = -1
 			}
-			closed[id] = kind == "task-completed"
+			clocks.closed[id] = kind == "task-completed"
 			for _, dep := range dependents[id] {
 				hold(dep, at, delta)
 			}
@@ -200,7 +216,7 @@ func taskProgress(ctx context.Context, tx *sql.Tx, w workflow) (map[int64]*plan.
 					releaseReview(task, at)
 				}
 				for prior, successors := range dependents {
-					if !closed[prior] {
+					if !clocks.closed[prior] {
 						for _, dep := range successors {
 							hold(dep, at, -1)
 						}
@@ -211,7 +227,7 @@ func taskProgress(ctx context.Context, tx *sql.Tx, w workflow) (map[int64]*plan.
 			}
 			if dependent != 0 {
 				dependents[prerequisite] = append(dependents[prerequisite], dependent)
-				if !closed[prerequisite] {
+				if !clocks.closed[prerequisite] {
 					hold(dependent, at, 1)
 				}
 			}
@@ -222,22 +238,34 @@ func taskProgress(ctx context.Context, tx *sql.Tx, w workflow) (map[int64]*plan.
 			if held {
 				delta = 1
 			}
-			global = append(global, boundary{at: at, blocks: delta})
+			clocks.global = append(clocks.global, boundary{at: at, blocks: delta})
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	return clocks, nil
+}
+
+func taskProgress(ctx context.Context, tx *sql.Tx, w workflow) (map[int64]*plan.TaskProgress, error) {
+	c := w.clocks
+	if c == nil {
+		var err error
+		c, err = readTaskClocks(ctx, tx, w.view.SessionID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	result := make(map[int64]*plan.TaskProgress, len(w.tasks))
 	now := time.Now()
 	for _, task := range w.tasks {
-		result[task.TaskID] = clock(task.TaskID).progress(task.Status, global, now)
+		result[task.TaskID] = c.clock(task.TaskID).progress(task.Status, c.global, now)
 	}
 	// A numbered plan can still display a task retired after completion.
 	// Keep its final total by stable ID. Each view renders its own task list.
-	for id, done := range closed {
+	for id, done := range c.closed {
 		if done && result[id] == nil {
-			result[id] = clock(id).progress("closed", global, now)
+			result[id] = c.clock(id).progress("closed", c.global, now)
 		}
 	}
 	return result, nil

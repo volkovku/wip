@@ -20,6 +20,9 @@ func StartStep(db *sql.DB, now func() time.Time) rpc.StepStarter {
 			if paused {
 				return nil, rpc.ErrSessionPaused
 			}
+			if params.DeliveryTask != nil {
+				return startDelivery(ctx, tx, step, at, params)
+			}
 			step.TaskID = params.TaskID
 			return openStep(ctx, tx, step, at, params.Name)
 		})
@@ -40,6 +43,10 @@ func openStep(ctx context.Context, tx *sql.Tx, step *transitionScope, at int64, 
 			return rpc.StepStartResult{}, rpc.ErrScopeClosed
 		}
 	}
+	return insertStep(ctx, tx, step, at, name)
+}
+
+func insertStep(ctx context.Context, tx *sql.Tx, step *transitionScope, at int64, name string) (rpc.StepStartResult, error) {
 	err := tx.QueryRowContext(ctx, `INSERT INTO steps(session_id,task_id,name,started_at) VALUES (?,?,?,?) RETURNING step_id`, step.SessionID, step.TaskID, name, at).Scan(&step.StepID)
 	if err != nil {
 		return rpc.StepStartResult{}, err

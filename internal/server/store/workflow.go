@@ -31,6 +31,8 @@ func (task taskState) eligible() bool {
 }
 
 type workflow struct {
+	clocks            *taskClocks
+	delivery          []taskState
 	draft             *rpc.PlanDraft
 	source            *rpc.Source
 	sourceBoundary    int64
@@ -187,6 +189,16 @@ WHERE item.type='object' AND (?=0 OR json_extract(item.value,'$.ID')=? OR ?) ORD
 		if marked && w.reviewCurrent && w.review.Decision == "approved" {
 			w.reviewCurrent = event > lastCorrection && w.review.SourceRevision != nil && len(w.review.Findings) == 0
 		}
+		if w.reviewCurrent && w.review.Delivery != "" {
+			w.clocks, err = readTaskClocks(ctx, tx, id)
+			if err != nil {
+				return w, err
+			}
+			w.delivery, err = deliveryTasks(ctx, tx, w.view, w.reviewEvent, w.review.Delivery, w.clocks)
+			if err != nil {
+				return w, err
+			}
+		}
 	}
 	if selected != 0 && len(w.tasks) > 0 {
 		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? AND (revision IS NULL OR revision<=?) OR revision=? AND kind IN ('plan-imported','plan-edited','plan-approved','plan-rejected','task-added','task-edited','task-moved','task-deleted','dependency-added','dependency-removed','check-added','check-edited','check-deleted','requirement-added','requirement-edited','requirement-deleted','example-added','example-edited','example-deleted','criterion-added','criterion-mapped','criterion-edited','criterion-deleted'))`, id, selected, view.Revision, view.Revision).Scan(&w.tasks[0].version)
@@ -249,6 +261,9 @@ func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, e
 					result.Action = "draft-decision"
 					result.Actor = "owner"
 					result.Reason = fmt.Sprintf("Resolve draft revision %d before closing the session", w.draft.Revision)
+					return result, nil
+				}
+				if w.recommendDelivery(&result) {
 					return result, nil
 				}
 				result.Action = "session-finish"

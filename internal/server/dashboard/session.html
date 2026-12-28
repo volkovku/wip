@@ -4,113 +4,139 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Next.Goal}} · wip</title>
+  <link rel="stylesheet" href="/dashboard/tabler.min.css">
   <link rel="stylesheet" href="/dashboard/style.css">
   <script defer src="/dashboard/index.js"></script>
   <script defer src="/dashboard/duration.js"></script>
 </head>
-<body data-session="{{.Status.SessionID}}">
-  <header>
-    <nav><strong>wip</strong> / <a href="/dashboard/">Projects</a> / <span>{{.Status.ProjectID}}</span></nav>
-    <span role="status">Connecting</span>
+<body class="wip-ui" data-session="{{.Status.SessionID}}">
+  <header class="navbar">
+    <div class="container-fluid gap-2">
+      <nav class="d-flex align-items-center gap-2" aria-label="Session navigation">
+        <strong class="navbar-brand">wip</strong>
+        <a class="flex-shrink-0" href="/dashboard/">Projects</a> / <span class="project-name">{{.Status.ProjectID}}</span>
+      </nav>
+      <span class="badge bg-secondary-lt" role="status">Connecting</span>
+    </div>
   </header>
-  <main>
-    <h1>{{.Next.Goal}}</h1>
-    <div class="summary">
-      <span class="state">{{if eq .Status.State "open"}}Open{{else if eq .Status.State "paused"}}Paused{{else}}Finished{{end}}</span>
+  <main class="container-fluid page-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+      <h1 class="mb-0">{{.Next.Goal}}</h1>
+      {{if .Revisions}}
+      <form class="d-flex flex-wrap gap-2 align-items-center" action="/dashboard/session/{{.Status.SessionID}}/plan" target="_blank">
+        <label for="revision">Revision</label>
+        <select class="form-control" id="revision" name="revision"><option value="latest">Latest</option>{{range .Revisions}}<option value="{{.}}">{{.}}</option>{{end}}</select>
+        <button class="btn btn-primary" id="full-plan">Full plan</button>
+      </form>
+      {{end}}
+    </div>
+    <div class="d-flex flex-wrap gap-3 align-items-center mb-3 text-secondary">
+      <span class="badge {{if eq .Status.State "open"}}bg-green-lt{{else if eq .Status.State "paused"}}bg-yellow-lt{{else}}bg-secondary-lt{{end}}">{{if eq .Status.State "open"}}Open{{else if eq .Status.State "paused"}}Paused{{else}}Finished{{end}}</span>
       <span>{{.Next.Completed}} of {{.Next.Total}} complete</span>
       <span>{{.Status.Workflow.Blocked}} blocked</span>
       <span>{{if .Next.Revision}}Plan {{.Next.Revision}} {{.Next.Approval}}{{else}}No plan{{end}}</span>
       {{with .Next.Draft}}<span>Draft {{.Revision}} {{.Approval}}</span>{{end}}
     </div>
     {{with .Next.Draft}}{{with .Reason}}<p>{{.}}</p>{{end}}{{end}}
-    <p class="action"><strong>{{.Next.Actor}}</strong> · {{.Next.Reason}}</p>
-    {{if .Revisions}}
-    <form action="/dashboard/session/{{.Status.SessionID}}/plan" target="_blank">
-      <label for="revision">Revision</label>
-      <select id="revision" name="revision"><option value="latest">Latest</option>{{range .Revisions}}<option value="{{.}}">{{.}}</option>{{end}}</select>
-      <button id="full-plan">Full plan</button>
-    </form>
-    {{end}}
-    <details id="session-details">
+    <p class="alert alert-info"><strong>{{.Next.Actor}}</strong> · {{.Next.Reason}}</p>
+    <details class="card card-body mb-3" id="session-details">
       <summary>Session details</summary>
-      <dl>
-        <dt>Session</dt><dd><code>{{.Status.SessionID}}</code></dd>
-        <dt>Issue</dt><dd>{{.Status.Issue.Value}}</dd>
-        <dt>Branch</dt><dd>{{.Status.Branch}}</dd>
-        <dt>Worktree</dt><dd>{{.Status.WorkingTree}}</dd>
-        <dt>Started</dt><dd>{{template "time" .Status.StartedAt}}</dd>
-        {{with .Checkpoint}}<dt>Checkpoint #{{.EventID}}</dt><dd>{{template "checkpoint" .Report}}</dd>{{end}}
-        <dt>Activity</dt><dd>{{template "time" .Status.LastActivityAt}}</dd>
-        {{with .Status.FinishedAt}}<dt>Finished</dt><dd>{{template "time" .}}</dd>{{end}}
+      <dl class="row">
+        <dt class="col-sm-2">Session</dt><dd class="col-sm-10"><code>{{.Status.SessionID}}</code></dd>
+        <dt class="col-sm-2">Issue</dt><dd class="col-sm-10">{{.Status.Issue.Value}}</dd>
+        <dt class="col-sm-2">Branch</dt><dd class="col-sm-10">{{.Status.Branch}}</dd>
+        <dt class="col-sm-2">Worktree</dt><dd class="col-sm-10">{{.Status.WorkingTree}}</dd>
+        <dt class="col-sm-2">Started</dt><dd class="col-sm-10">{{template "time" .Status.StartedAt}}</dd>
+        {{with .Checkpoint}}<dt class="col-sm-2">Checkpoint #{{.EventID}}</dt><dd class="col-sm-10">{{template "checkpoint" .Report}}</dd>{{end}}
+        <dt class="col-sm-2">Activity</dt><dd class="col-sm-10">{{template "time" .Status.LastActivityAt}}</dd>
+        {{with .Status.FinishedAt}}<dt class="col-sm-2">Finished</dt><dd class="col-sm-10">{{template "time" .}}</dd>{{end}}
       </dl>
-      <a class="danger" href="/dashboard/session/{{.Status.SessionID}}/delete">Delete session</a>
+      <a class="btn btn-outline-danger align-self-start" href="/dashboard/session/{{.Status.SessionID}}/delete">Delete session</a>
     </details>
-    <div class="columns">
-      <section>
-        <h2>Tasks</h2>
-        {{if .Shared}}<details id="shared"><summary>Shared requirements and checks</summary>{{range .Shared}}{{template "section" .}}{{end}}</details>{{end}}
-        {{range .Tasks}}
-        <details id="task-{{.ID}}">
-          <summary><span>#{{.ID}} {{if .ReviewMarker}}[review] {{end}}{{.Summary}}</span>{{$taskID := .ID}}{{with index $.Progress .ID}}<span data-progress="{{$taskID}}" class="state {{.State}}"{{with .Since}} data-since="{{.}}"{{end}}>{{.Text}}</span>{{end}}</summary>
-          {{with .ReviewMarker}}
-          {{with .ReviewTarget}}<p>Task #{{.}}</p>{{end}}
-          {{with .ReviewID}}<p>Decision #{{.}}</p>{{end}}
-          {{with .Finding}}<p>Finding #{{.}}</p>{{end}}
-          {{if .ReviewSuperseded}}<p>Superseded by reopening</p>{{end}}
-          {{end}}
-          {{with .Holder}}<p>Claimed by {{.}}</p>{{end}}
-          {{with .BlockReason}}<p>{{.}}</p>{{end}}
-          {{range .Unmet}}<p>Requires #{{.}}</p>{{end}}
-          {{with .Details}}<p>{{.}}</p>{{end}}
-          {{if $.Shared}}<a href="#shared">Shared requirements and checks</a>{{end}}
-          {{range .Sections}}{{template "section" .}}{{end}}
-          {{with .Corrections}}{{template "corrections" .}}{{end}}
-          {{with .TaskReview}}<h3>Task review · event #{{.EventID}}</h3>{{template "taskReview" .Report}}{{end}}
-          {{if .Reports}}<h3>Agent reports</h3>{{range .Reports}}{{template "check" .}}{{end}}{{end}}
-          {{range .Steps}}<article>{{template "step" .}}</article>{{end}}
-          {{with .Handoff}}
-          <h3>Latest handoff · {{.Reporter}}</h3>
-          {{range .Done}}<p>Done · {{.}}</p>{{end}}
-          {{range .Remaining}}<p>Remaining · {{.}}</p>{{end}}
-          {{range .Decisions}}<p>Decision · {{.}}</p>{{end}}
-          {{range .Uncertainties}}<p>Uncertainty · {{.}}</p>{{end}}
-          {{end}}
-        </details>
-        {{else}}<p>Import a plan to see tasks.</p>{{end}}
+    <div class="row g-3 mb-3">
+      <section class="col-lg-7 col-xl-8">
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">Tasks</h2></div>
+          <div class="list-group list-group-flush">
+            {{if .Shared}}<details class="list-group-item" id="shared"><summary>Shared requirements and checks</summary>{{range .Shared}}{{template "section" .}}{{end}}</details>{{end}}
+            {{range .Tasks}}
+            <details class="list-group-item" id="task-{{.ID}}">
+              <summary><span>#{{.ID}} {{if .ReviewMarker}}[review] {{end}}{{if .Delivery}}[delivery] {{end}}{{.Summary}}</span>{{$taskID := .ID}}{{with index $.Progress .ID}}<span data-progress="{{$taskID}}" class="badge {{if eq .State "active"}}bg-blue-lt{{else if eq .State "closed"}}bg-green-lt{{else if eq .State "blocked"}}bg-yellow-lt{{else}}bg-secondary-lt{{end}}"{{with .Since}} data-since="{{.}}"{{end}}>{{.Text}}</span>{{end}}{{with .Delivery}}{{if .Actor}} <span class="text-secondary">{{.Actor}}</span>{{end}}{{end}}</summary>
+              {{with .Delivery}}
+              <p>Review #{{.ReviewID}} · Destination {{.Destination}}</p>
+              {{end}}
+              {{with .ReviewMarker}}
+              {{with .ReviewTarget}}<p>Task #{{.}}</p>{{end}}
+              {{with .ReviewID}}<p>Decision #{{.}}</p>{{end}}
+              {{with .Finding}}<p>Finding #{{.}}</p>{{end}}
+              {{if .ReviewSuperseded}}<p>Superseded by reopening</p>{{end}}
+              {{end}}
+              {{with .Holder}}<p>Claimed by {{.}}</p>{{end}}
+              {{with .BlockReason}}<p>{{.}}</p>{{end}}
+              {{range .Unmet}}<p>Requires #{{.}}</p>{{end}}
+              {{with .Details}}<p>{{.}}</p>{{end}}
+              {{if $.Shared}}<a href="#shared">Shared requirements and checks</a>{{end}}
+              {{range .Sections}}{{template "section" .}}{{end}}
+              {{with .Corrections}}{{template "corrections" .}}{{end}}
+              {{with .TaskReview}}<h3>Task review · event #{{.EventID}}</h3>{{template "taskReview" .Report}}{{end}}
+              {{if .Reports}}<h3>Agent reports</h3>{{range .Reports}}{{template "check" .}}{{end}}{{end}}
+              {{range .Steps}}<article>{{template "step" .}}</article>{{end}}
+              {{with .Handoff}}
+              <h3>Latest handoff · {{.Reporter}}</h3>
+              {{range .Done}}<p>Done · {{.}}</p>{{end}}
+              {{range .Remaining}}<p>Remaining · {{.}}</p>{{end}}
+              {{range .Decisions}}<p>Decision · {{.}}</p>{{end}}
+              {{range .Uncertainties}}<p>Uncertainty · {{.}}</p>{{end}}
+              {{end}}
+            </details>
+            {{else}}<p class="list-group-item">Import a plan to see tasks.</p>{{end}}
+          </div>
+        </div>
       </section>
-      <aside>
-        <h2>Session agent reports</h2>
-        {{range .Reports}}{{template "check" .}}{{else}}<p>No {{if .Status.Workflow.Revision}}session {{end}}check reports</p>{{end}}
-        {{if .ReviewSuperseded}}<p>Superseded review</p>{{end}}
-        {{with .Corrections}}{{template "corrections" .}}{{end}}
-        {{with .Review}}{{template "review" .}}{{else}}<p>No review recorded</p>{{end}}
+      <aside class="col-lg-5 col-xl-4">
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">Session agent reports</h2></div>
+          <div class="card-body">
+            {{range .Reports}}{{template "check" .}}{{else}}<p>No {{if .Status.Workflow.Revision}}session {{end}}check reports</p>{{end}}
+            {{if .ReviewSuperseded}}<p>Superseded review</p>{{end}}
+            {{with .Corrections}}{{template "corrections" .}}{{end}}
+            {{with .Review}}{{template "review" .}}{{else}}<p>No review recorded</p>{{end}}
+              </div>
+        </div>
       </aside>
     </div>
-    <section id="timeline" data-top="{{.Page.Top}}"{{if and (eq .Page.First 1) (eq .Page.Last .Page.Size)}} data-latest{{end}}>
-      <nav class="history">
-        <a id="timeline-link" href="?task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}#timeline" {{if not .Tab}}aria-current="page"{{end}}>Timeline</a>
-        <a id="commands-link" href="?view=commands&amp;task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}#timeline" {{if .Commands}}aria-current="page"{{end}}>Commands</a>
-        <a id="steps-link" href="?view=steps&amp;task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}#timeline" {{if eq .Tab "steps"}}aria-current="page"{{end}}>Steps</a>
+    <section class="card" id="timeline" data-top="{{.Page.Top}}"{{if and (eq .Page.First 1) (eq .Page.Last .Page.Size)}} data-latest{{end}}>
+      <nav class="nav nav-tabs" aria-label="Activity">
+        <a id="timeline-link" href="?task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}#timeline" class="nav-link{{if not .Tab}} active{{end}}"{{if not .Tab}} aria-current="page"{{end}}>Timeline</a>
+        <a id="commands-link" href="?view=commands&amp;task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}#timeline" class="nav-link{{if .Commands}} active{{end}}"{{if .Commands}} aria-current="page"{{end}}>Commands</a>
+        <a id="steps-link" href="?view=steps&amp;task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}#timeline" class="nav-link{{if eq .Tab "steps"}} active{{end}}"{{if eq .Tab "steps"}} aria-current="page"{{end}}>Steps</a>
       </nav>
-      <form method="get" action="/dashboard/session/{{.Status.SessionID}}#timeline">
-        {{with .Tab}}<input type="hidden" name="view" value="{{.}}">{{end}}
-        <label for="task-filter">Task</label>
-        <select id="task-filter" name="task">
-          <option value="">All tasks</option>
-          {{range .TaskIDs}}<option value="{{.}}" {{if eq . $.SelectedTask}}selected{{end}}>#{{.}}</option>{{end}}
-        </select>
-        <label for="page-size">Per page</label>
-        <select id="page-size" name="size">
-          {{range .Sizes}}<option value="{{.}}" {{if eq . $.Page.Size}}selected{{end}}>{{.}}</option>{{end}}
-        </select>
-        <button id="filter">Filter</button>
-      </form>
-      <nav class="pagination" aria-label="Activity pages">
-        <span>{{.Page.First}}–{{.Page.Last}} of {{.Page.Total}}</span>
-        {{if .Page.Previous}}<a id="prev-page" href="?{{with .Tab}}view={{.}}&amp;{{end}}task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}&amp;newer={{.Page.Previous}}#timeline">Previous</a>{{else}}<span aria-disabled="true">Previous</span>{{end}}
-        {{if .Page.Next}}<a id="next-page" href="?{{with .Tab}}view={{.}}&amp;{{end}}task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}&amp;older={{.Page.Next}}#timeline">Next</a>{{else}}<span aria-disabled="true">Next</span>{{end}}
-      </nav>
-      {{if .Commands}}{{template "commands" .Commands}}{{else if eq .Tab "steps"}}
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <form class="d-flex flex-wrap align-items-center gap-2" method="get" action="/dashboard/session/{{.Status.SessionID}}#timeline">
+            {{with .Tab}}<input type="hidden" name="view" value="{{.}}">{{end}}
+            <div class="d-flex gap-2 align-items-center">
+              <label for="task-filter">Task</label>
+              <select class="form-control" id="task-filter" name="task">
+              <option value="">All tasks</option>
+              {{range .TaskIDs}}<option value="{{.}}" {{if eq . $.SelectedTask}}selected{{end}}>#{{.}}</option>{{end}}
+              </select>
+            </div>
+            <div class="d-flex gap-2 align-items-center">
+              <label for="page-size">Per page</label>
+              <select class="form-control" id="page-size" name="size">
+              {{range .Sizes}}<option value="{{.}}" {{if eq . $.Page.Size}}selected{{end}}>{{.}}</option>{{end}}
+              </select>
+            </div>
+            <button class="btn" id="filter">Filter</button>
+          </form>
+          <nav class="activity-pages d-flex flex-wrap align-items-center gap-2" aria-label="Activity pages">
+            <span>{{.Page.First}}–{{.Page.Last}} of {{.Page.Total}}</span>
+            {{if .Page.Previous}}<a id="prev-page" href="?{{with .Tab}}view={{.}}&amp;{{end}}task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}&amp;newer={{.Page.Previous}}#timeline" class="btn">Previous</a>{{else}}<span class="btn disabled" aria-disabled="true">Previous</span>{{end}}
+            {{if .Page.Next}}<a id="next-page" href="?{{with .Tab}}view={{.}}&amp;{{end}}task={{if .Filter}}{{.Filter}}{{end}}&amp;size={{.Page.Size}}&amp;older={{.Page.Next}}#timeline" class="btn">Next</a>{{else}}<span class="btn disabled" aria-disabled="true">Next</span>{{end}}
+        </nav>
+      </div>
+        {{if .Commands}}{{template "commands" .Commands}}{{else if eq .Tab "steps"}}
       {{range .Steps}}<article id="step-{{.ID}}">{{template "step" .}}</article>{{else}}<p>No steps</p>{{end}}
       {{else}}
       {{range .Events}}
@@ -137,6 +163,7 @@
       </article>
       {{else}}<p>No events</p>{{end}}
       {{end}}
+      </div>
     </section>
   </main>
 </body>

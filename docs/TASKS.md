@@ -44,6 +44,8 @@ Task IDs stay fixed. Open a task for its acceptance criteria. Each command appea
 - [x] [WIP-54 — Show newest entries first and paginate Timeline, Commands and Steps](tasks/WIP-54-dashboard-pagination.md)
 - [x] [WIP-55 — Filter and delete sessions from the dashboard index and show local timestamps](tasks/WIP-55-dashboard-projects-and-time.md)
 - [x] [WIP-56 — Navigate from a dashboard plan to its session and projects](tasks/WIP-56-plan-navigation.md)
+- [x] [WIP-57 — Use Tabler across the full browser width](tasks/WIP-57-tabler-dashboard.md)
+- [x] [WIP-59 — Exercise the dashboard in isolated Firefox](tasks/WIP-59-firefox-regression.md)
 
 ## 3. Finish work with evidence
 
@@ -92,6 +94,8 @@ These changes extend the [current workflow](WORKFLOW.md). Priorities indicate de
   - Enforce the review required by `session-next` in `task-start` and `task-done`.
 - [x] [WIP-49 — Add review tasks without revising the approved plan](tasks/WIP-49-review-tasks.md)
   - Mark review rounds and in-scope fixes in the task list without requesting plan approval again.
+- [x] [WIP-58 — Track worktree delivery after final review](tasks/WIP-58-worktree-delivery.md)
+  - Extend `session-review` and `step-start` to record delivery work.
 
 ### P2 Plan migration
 

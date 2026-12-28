@@ -232,18 +232,28 @@ func TestDashboard(t *testing.T) {
 		previousSalt = parts[4]
 	}
 	origin = start()
-	for _, path := range []string{"/dashboard/", "/dashboard/events", "/dashboard/index.js", "/dashboard/style.css"} {
+	for _, path := range []string{"/dashboard/", "/dashboard/events", "/dashboard/index.js", "/dashboard/style.css", "/dashboard/tabler.min.css"} {
 		if resp := request(path, "", "", nil, 401); !strings.HasPrefix(resp.Header.Get("WWW-Authenticate"), "Basic ") {
 			t.Fatal("missing Basic challenge")
 		}
 		request(path, "wip", strings.TrimSpace(password), nil, 401)
 		request(path, "other", password, nil, 401)
 	}
-	for _, path := range []string{"/dashboard/index.js", "/dashboard/style.css"} {
+	for _, path := range []string{"/dashboard/index.js", "/dashboard/style.css", "/dashboard/tabler.min.css"} {
 		get(path, 200)
 	}
-	if !strings.Contains(page(), second) {
+	css := get("/dashboard/tabler.min.css", 200)
+	style, err := io.ReadAll(css.Body)
+	if err != nil || !strings.HasPrefix(css.Header.Get("Content-Type"), "text/css") ||
+		!strings.Contains(string(style), "Tabler v1.8.6") || !strings.Contains(string(style), ".container-fluid") {
+		t.Fatal("missing local Tabler stylesheet")
+	}
+	index := page()
+	if !strings.Contains(index, second) {
 		t.Fatal("lost sessions on restart")
+	}
+	if !strings.Contains(index, `href="/dashboard/tabler.min.css"`) || !strings.Contains(index, "container-fluid") {
+		t.Fatal("missing fluid Tabler index")
 	}
 	for _, browser := range []bool{false, true} {
 		want := 401

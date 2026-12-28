@@ -88,6 +88,78 @@ func TestDashboardDuration(t *testing.T) {
 	})
 }
 
+func TestDashboardDeliveryDuration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		view, db, id, path := translationFixture(t, "# Goal\n## Task 1 First\n", nil)
+		ctx := t.Context()
+		req := json.RawMessage("1")
+		check := func(data json.RawMessage, err error) json.RawMessage {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return data
+		}
+		check(store.ApprovePlan(db, time.Now)(ctx, rpc.PlanDecisionParams{SessionID: id, Revision: 1}, time.Now(), req))
+		check(store.CompleteTask(db, time.Now)(ctx, rpc.TaskChange{TaskStartParams: rpc.TaskStartParams{SessionID: id, TaskID: 1, Actor: "agent"}}, time.Now(), req))
+		base, digest := "base", "A"
+		review := &rpc.ReviewReport{SourceRevision: &base, SourceDigest: &digest, Decision: "approved", Findings: []string{}, Revision: 1, Reporter: "reviewer", Delivery: "/missing"}
+		check(store.RecordReview(db, time.Now)(ctx, rpc.ReviewParams{SessionID: id, Report: review}, time.Now(), req))
+		task := int64(2)
+		start := func() {
+			check(store.StartStep(db, time.Now)(ctx, rpc.StepStartParams{SessionID: id, DeliveryTask: &task, Name: "Apply changes", Actor: "lead"}, time.Now(), req))
+		}
+		finish := func(step int64, outcome string) {
+			check(store.FinishStep(db, time.Now)(ctx, rpc.StepFinishParams{SessionID: id, StepID: step, Outcome: outcome}, time.Now(), req))
+		}
+		expect := func(badge string, elapsed int64) {
+			t.Helper()
+			body := previewPage(t, view, strings.TrimSuffix(path, "/plan?revision=1"))
+			if !strings.Contains(body, ">"+badge+"</span>") {
+				t.Errorf("expected dashboard badge %q", badge)
+			}
+			list, err := store.TaskList(db)(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			export, err := store.ExportSession(db)(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, saved := list.Tasks[1].Delivery.ElapsedUS, export.Tasks[1].Delivery.ElapsedUS; got != elapsed || saved != elapsed {
+				t.Errorf("task list %d and export %d, want %d microseconds", got, saved, elapsed)
+			}
+		}
+		start()
+		time.Sleep(2 * time.Second)
+		pause := rpc.SessionChange{SessionID: id, Actor: "agent", Reason: "Hold"}
+		check(store.PauseSession(db, time.Now)(ctx, pause, time.Now(), req))
+		time.Sleep(10 * time.Second)
+		check(store.ResumeSession(db, time.Now)(ctx, pause, time.Now(), req))
+		time.Sleep(time.Second)
+		finish(1, "failed")
+		expect("Open · 3s", 3000000)
+
+		start()
+		time.Sleep(2 * time.Second)
+		report := &rpc.CheckpointReport{Reporter: "lead", Revision: 1, BaseCommit: base, InitialSnapshot: "/missing", CheckRefs: []string{}, Environment: map[string]string{}, Blocker: "Wait for input"}
+		params := rpc.CheckpointParams{SessionID: id, Report: report}
+		data := check(store.SetCheckpoint(db, time.Now)(ctx, params, time.Now(), req))
+		var checkpoint rpc.CheckpointResult
+		if err := json.Unmarshal(data, &checkpoint); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Second)
+		expect("Active · 5s", 3000000)
+		report.IfEventID = checkpoint.EventID
+		report.Blocker, report.NextAction = "", "Resume"
+		check(store.SetCheckpoint(db, time.Now)(ctx, params, time.Now(), req))
+		time.Sleep(2 * time.Second)
+		finish(2, "succeeded")
+		expect("Closed · 7s", 7000000)
+	})
+}
+
 func TestDashboardDurationWhilePrerequisiteReopens(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		view, db, id, path := translationFixture(t, "# Goal\n## Task 1 First\n## Task 2 Second\n### Requires\n- 1\n", nil)

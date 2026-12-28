@@ -25,6 +25,23 @@ wip project-list
 
 Startup prints a loopback URL ending in `/rpc`. A second start returns the same address. Replace `/rpc` with `/dashboard/` in a browser. The empty project list has no rows. If state is `unavailable`, check the owner and runtime directory before retrying. The CLI never starts a missing server on demand.
 
+### Isolated Firefox regression
+
+Run this optional check from the repository root after preparing the offline translation runtime and building `./wip` as above. It needs Linux with Bubblewrap network namespaces, Firefox, Node.js 26 and `puppeteer-core` 26.3.0. Install the browser dependency separately from the checkout. The Go build and ordinary tests use no Node.js packages.
+
+```sh
+export TMPDIR=/var/tmp GOTMPDIR=/var/tmp
+browser_prefix=$(mktemp -d /var/tmp/wip-browser-deps.XXXXXX)
+npm install --prefix "$browser_prefix" --no-save --ignore-scripts puppeteer-core@26.3.0
+WIP_BROWSER_PREFIX="$browser_prefix" bash scripts/test-dashboard.sh ./wip
+```
+
+Reuse an existing prefix with the same version if available. Set `WIP_FIREFOX` to an absolute executable path when Firefox is outside PATH. For screenshots, set `WIP_BROWSER_EVIDENCE` to a private directory outside the checkout. Each run creates a fresh screenshot subdirectory.
+
+The wrapper uses a separate network namespace and private XDG directories. It refuses to run without isolation because the service socket is shared across data directories. It checks `server-state` before startup, starts the supplied binary, checks the reported endpoint with `server-state --json`, replaces `/rpc` with `/dashboard/` and opens the page in headless Firefox. It stops the fixture server and removes temporary data on exit.
+
+Expect `PASS isolated Firefox dashboard`. The suite checks wide and narrow pages, live updates, keyboard navigation, translation, approval, deletion and stable activity positions. It also checks clear corrections, a pending draft and both delivery stages on synthetic sessions. A failed assertion identifies the affected state. The wrapper never needs a running user service.
+
 ## Record a plan
 
 Work in an empty directory. These commands create an example session and two local files. The session ID is the selector for every subsequent command on this session. The branch and working tree are labels, so the path need not exist.

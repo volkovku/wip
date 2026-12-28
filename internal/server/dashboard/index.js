@@ -1,4 +1,9 @@
 const statusText = document.querySelector('[role="status"]')
+function setStatus(text) {
+  statusText.textContent = text
+  statusText.classList.toggle("bg-green-lt", text === "Live")
+  statusText.classList.toggle("bg-secondary-lt", text !== "Live")
+}
 function localTimestamp(date) {
   const twoDigits = value => String(value).padStart(2, "0")
   const year = String(date.getFullYear()).padStart(4, "0")
@@ -112,7 +117,8 @@ function update(main) {
   previous.replaceWith(main)
   if (anchor) {
     const row = document.getElementById(anchor.id)
-    if (row) scrollBy(0, row.getBoundingClientRect().top - top)
+    // Finish the correction before the next refresh samples the anchor.
+    if (row) scrollBy({top: row.getBoundingClientRect().top - top, behavior: "instant"})
   }
   pinPage()
   if (!focusInMain) return
@@ -149,9 +155,9 @@ async function refresh() {
         document.title = page.title
       }
     }
-    if (events.readyState === EventSource.OPEN) statusText.textContent = 'Live'
+    if (events.readyState === EventSource.OPEN) setStatus("Live")
   } catch {
-    if (events.readyState === EventSource.OPEN) statusText.textContent = 'Retrying'
+    if (events.readyState === EventSource.OPEN) setStatus("Retrying")
     retry = setTimeout(refresh, 2000)
   } finally {
     loading = false
@@ -159,4 +165,4 @@ async function refresh() {
 }
 
 events.onmessage = refresh
-events.onerror = () => { statusText.textContent = 'Disconnected' }
+events.onerror = () => { setStatus("Disconnected") }

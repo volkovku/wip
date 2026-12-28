@@ -14,32 +14,34 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
-	Activity    string
-	Edit        rpc.PlanEdit
-	Text        string
-	Commands    bool
-	Stdin       bool
-	Report      *rpc.Handoff
-	Check       rpc.CheckReport
-	Review      *rpc.ReviewReport
-	Checkpoint  *rpc.CheckpointReport
-	Reason      string
-	Actor       string
-	PlanFile    string
-	Revision    *int64
-	IfVersion   *int64
-	StepID      int64
-	Outcome     string
-	Name        string
-	TaskID      *int64
-	Command     string
-	Method      string
-	JSON        bool
-	ProjectID   string
-	Issue       string
-	Branch      string
-	WorkingTree string
-	SessionID   string
+	Activity     string
+	Edit         rpc.PlanEdit
+	Text         string
+	Commands     bool
+	Stdin        bool
+	Report       *rpc.Handoff
+	Check        rpc.CheckReport
+	Review       *rpc.ReviewReport
+	Checkpoint   *rpc.CheckpointReport
+	Reason       string
+	Actor        string
+	Delivery     string
+	DeliveryTask *int64
+	PlanFile     string
+	Revision     *int64
+	IfVersion    *int64
+	StepID       int64
+	Outcome      string
+	Name         string
+	TaskID       *int64
+	Command      string
+	Method       string
+	JSON         bool
+	ProjectID    string
+	Issue        string
+	Branch       string
+	WorkingTree  string
+	SessionID    string
 }
 
 const usage = `Usage:
@@ -219,6 +221,8 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 	open.Use = "step-start <name>"
 	open.Flags().StringVar(&step.SessionID, "session-id", "", "Session UUID")
 	open.Flags().String("task-id", "", "Open task ID in the selected session")
+	open.Flags().String("delivery-task", "", "Delivery task ID from the current final review")
+	open.Flags().StringVar(&step.Actor, "actor", "", "Actor for a delivery attempt")
 	oneArgument := func(cmd *cobra.Command, args []string) error {
 		if err := validateFlags(cmd); err != nil {
 			return err
@@ -369,6 +373,15 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 			return fmt.Errorf("step name must be nonblank UTF-8")
 		}
 		step.Name = args[0]
+		if cmd.Flags().Changed("delivery-task") {
+			id, err := positiveID(cmd.Flags().Lookup("delivery-task").Value.String())
+			if err != nil || cmd.Flags().Changed("task-id") || !rpc.ValidActor(step.Actor) {
+				return fmt.Errorf("--delivery-task requires a positive ID and --actor, without --task-id")
+			}
+			step.DeliveryTask = &id
+		} else if cmd.Flags().Changed("actor") {
+			return fmt.Errorf("--actor requires --delivery-task")
+		}
 		if cmd.Flags().Changed("task-id") {
 			raw, _ := cmd.Flags().GetString("task-id")
 			id, err := positiveID(raw)
@@ -623,8 +636,12 @@ when criteria need task IDs. Invalid plans and runtime failures exit 1.`
 	reviewCmd := command("session-review", "session.review", "Record a review decision", review)
 	reviewCmd.Use = "session-review <report>"
 	reviewCmd.Args = oneArgument
+	reviewCmd.Flags().StringVar(&review.Delivery, "delivery", "", "Destination label for worktree delivery after a clean review")
 	reviewCmd.Flags().StringVar(&review.SessionID, "session-id", "", "Session UUID")
 	reviewCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("delivery") && !rpc.ValidActor(review.Delivery) {
+			return fmt.Errorf("--delivery requires a nonblank destination label")
+		}
 		if err := validateSessionID(review.SessionID); err != nil {
 			return err
 		}

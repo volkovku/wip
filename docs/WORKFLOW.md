@@ -213,7 +213,7 @@ Every command below requires `--session-id <session_id>`. The CLI passes this va
 | `checkpoint-set <report>` | `checkpoint.set` | Save a [session checkpoint](#session-checkpoints) |
 | `checkpoint-show` | `checkpoint.show` | Recover the latest checkpoint and review |
 | `session-verify <report>` | `session.verify` | Store one agent check result for the session |
-| `session-review <report>` | `session.review` | Record a review decision and associated findings |
+| `session-review <report> [--delivery <destination>]` | `session.review` | Record a review decision and associated findings |
 | `task-review <task_id> <report>` | `task.review` | Request or answer an early review of a verified task |
 | `correction-add <report>` | `correction.add` | Describe the ordered fixes for a review |
 | `correction-check <report>` | `correction.check` | Report a focused regression check for one correction |
@@ -578,7 +578,7 @@ wip step-finish "$retry_id" --outcome succeeded --session-id "$session_id"
 
 Start prints the step ID. Finish prints the ID and outcome. Use `succeeded`, `failed`, `cancelled` or `interrupted`. Reporting a failed attempt is a successful command. The server timestamps both transitions and marks an interruption time as observed. Open steps survive restarts. Finish each step once in its original session.
 
-Use `wip step-start "Review" --session-id "$session_id" --task-id 3 --json` only when task 3 already exists and is open in that session. Import a plan to create tasks. Starting or finishing a step leaves the task unchanged. Both JSON results include `session_id`, `project_id`, `step_id` and nullable `task_id`. Start adds `started_at`. Finish adds `finished_at`, `outcome` and `finish_observed`. Comments and decisions preserve the current approval.
+Use `wip step-start "Review" --session-id "$session_id" --task-id 3 --json` only when task 3 already exists and is open in that session. Import a plan to create tasks. Starting or finishing an ordinary step leaves the task unchanged. Both JSON results include `session_id`, `project_id`, `step_id` and nullable `task_id`. Start adds `started_at`. Finish adds `finished_at`, `outcome` and `finish_observed`. Comments and decisions preserve the current approval.
 
 Use `comment-add` and `decision-add` to append notes to an open session. Omit `--task-id` for a session note. The actor defaults to `agent`. Both commands print the event ID. With `--json`, they return `session_id`, `project_id`, `event_id`, `recorded_at` and the task ID when supplied. A task note advances the task version to its event ID.
 
@@ -707,11 +707,11 @@ Evaluate `session-next` using only stored records. Return the same decision unti
 2. In an approved plan, report any [checkpoint blocker](#session-checkpoints) and how to clear it before recommending work.
 3. Handle requested task reviews and their corrections first. Then skip closed and blocked tasks. Continue an eligible live claim with its holder, resume a task with a handoff or start an open task, in that order. Break ties in saved order. A named step alone has no effect on selection. A handoff does not create a block. When no task is eligible, report the blockers and direct the agent to task details.
 4. When all tasks are closed, resolve outstanding findings. Request any missing session checks for the current source, then the required final review.
-5. Once the review is approved, request a decision on any outstanding draft with `draft-decision`. Recommend closing any remaining open steps, then recommend `session-finish`. Preserve the final reports with the completed session.
+5. Once the review is approved, request a decision on any outstanding draft with `draft-decision`. Complete [worktree delivery](#worktree-delivery) when requested. Recommend closing any remaining open steps, then recommend `session-finish`. Preserve the final reports with the completed session.
 
 Bind approval to the plan's requirements, task definitions and acceptance criteria. Changing those requires a new approval. Updating progress leaves the approval intact.
 
-Once all tasks in an approved plan are closed and all corrections have passed, the server recommends `verify` while any required session check remains pending. It recommends `review` once they all pass or when the plan has no required session checks. Submit a review only on an unpaused session after plan approval, task completion and passing required session checks. Only a final approval for the current source and attempt allows closure. A request for changes requires at least one nonblank finding and leads to `correct`. Submit another review after corrections. Invalidating a required check returns the session to `verify` until a fresh report passes. After approval, finish open steps in step ID order before running `session-finish`. The server rechecks these conditions and records the finish time once.
+Once all tasks in an approved plan are closed and all corrections have passed, the server recommends `verify` while any required session check remains pending. It recommends `review` once they all pass or when the plan has no required session checks. Submit a review only on an unpaused session after plan approval, task completion and passing required session checks. Only a final approval for the current source and attempt allows closure. A request for changes requires at least one nonblank finding and leads to `correct`. Submit another review after corrections. Invalidating a required check returns the session to `verify` until a fresh report passes. After approval, complete any requested delivery and finish open steps before running `session-finish`. The server rechecks these conditions and records the finish time once.
 
 Agents run checks outside `wip`. The `task-check` and `session-verify` commands accept reports. Store the check name, outcome, reporter, relevant task or session, plan revision and step times. Preserve any supplied source revision, digest or evidence reference as metadata. Commands and references in a report are inert text.
 
@@ -791,6 +791,37 @@ After invalidation, submit a fresh pass for each pending check. Without a verifi
 
 Earlier sessions remain readable. A session with no reported pair can continue using source-free reports. To bind active work, submit a verified checkpoint or rerun the required checks and report both identifiers on every pass. Then submit a review with the same pair.
 
+### Worktree delivery
+
+When the reviewed changes need transfer, record the independent clean review with `--delivery` and an inert destination label. Use one label for all destinations. The agent applies the changes and runs the destination checks outside wip. A session without delivery follows the ordinary finish path.
+
+```sh
+wip session-review --session-id "$session_id" --delivery "/work/project" - <<'REPORT'
+{"reporter":"Lin","revision":1,"decision":"approved","findings":[],"source_revision":"base","source_digest":"digest-A"}
+REPORT
+wip task-list --session-id "$session_id"
+wip session-next --session-id "$session_id" --json
+```
+
+The review must match the verified source and have no outstanding draft or blocker. It adds two timed tasks after the final review on the same approved revision. The example uses IDs 8 and 9. Take the actual IDs from the task list and use the exact names. Start each step before doing the work and record the actual outcome afterwards.
+
+```sh
+apply=$(wip step-start "Apply changes" --delivery-task 8 --actor lead --session-id "$session_id")
+# Transfer the verified changes to the destination and compare them.
+wip step-finish "$apply" --outcome succeeded --session-id "$session_id"
+check=$(wip step-start "Destination testing" --delivery-task 9 --actor tdd --session-id "$session_id")
+# Run the required checks against the transferred source.
+wip step-finish "$check" --outcome succeeded --session-id "$session_id"
+wip session-next --session-id "$session_id"
+wip session-finish --session-id "$session_id"
+```
+
+A failed, cancelled or interrupted attempt stays in history. Start a fresh step for the same delivery task to retry. Destination testing requires a successful transfer. Both successes must belong to the current clean review. An ordinary step with the same name cannot satisfy either task. Repeated approvals cannot replace a current delivery.
+
+If a task reopens or the source changes, finish any stale open delivery attempt as `interrupted`. Complete outstanding work, repeat verification and record a new clean review with `--delivery`. It reserves fresh IDs. Once opted in, every new final approval in that session must include the destination. A pending draft, pause, blocker or missing check suspends delivery until resolved.
+
+The dashboard, task list, task details and session export show delivery after review. The dashboard updates elapsed time while an attempt is active. The JSON `delivery` object records `review_id`, `destination`, accumulated microseconds from finished attempts in `elapsed_us` and the latest attempt's actor, step ID, timestamps and outcome when available. `session-next` and `session-status` include `delivery_task` for current delivery work. `session-history` retains all attempts. The plan preview and export contain only the approved plan.
+
 ## Retrospective analysis
 
 The invocation log records each authenticated call targeting a known session. Local validation and file errors with a valid session selector appear as client rejections when the server is running. Interrupted calls retain their start time and the observed recovery time. Their duration and response size remain unknown.
@@ -812,7 +843,7 @@ A successful `task-check` can record a failed check. Use linked workflow events 
 
 ## Human workflow
 
-Open the [local dashboard](../README.md#follow-work-in-the-browser) and follow a session UUID to open its details. The index groups sessions by exact project ID and shows the most recent activity first.
+Open the [local dashboard](../README.md#follow-work-in-the-browser) and follow a session UUID to open its details. The dashboard uses the full browser width and stacks controls on narrow screens. The index groups sessions by exact project ID and shows the most recent activity first.
 
 Under **Projects**, select one or more IDs to follow their sessions. Each count includes all sessions for that project. For example, selecting A and C hides B. **Clear selection** shows all projects. The index keeps your selections as counts and sessions change. If every selected project disappears, the index shows all projects again.
 
