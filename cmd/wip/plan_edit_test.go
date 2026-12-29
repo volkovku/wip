@@ -43,6 +43,7 @@ func (c editorCLI) reject(hint string, args ...string) {
 }
 
 func TestEditorAdd(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		input, goal  string
 		id, revision int64
@@ -104,6 +105,7 @@ func TestEditorAdd(t *testing.T) {
 	}
 }
 func TestEditorOrder(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Goal\n## Task 1 First\n## Task 3 Middle\nOriginal details\n### Examples\nKeep this\n## Task 9 Last")
 	defer output(t, c.cmd("server-stop"))
 	c.run("task-edit", "3", "--summary", "New")
@@ -163,6 +165,7 @@ func TestEditorOrder(t *testing.T) {
 	}
 }
 func TestEditorDelete(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Goal\n## Task 5 Original")
 	defer output(t, c.cmd("server-stop"))
 	c.run("plan-approve", "--revision", "1")
@@ -206,6 +209,7 @@ func TestEditorDelete(t *testing.T) {
 	c.reject("retired", "plan-import", c.cmd("server-state").Dir+"/input.md")
 }
 func TestEditorDependencies(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Goal\n## Task 3 Follower\n## Task 1 First\n## Task 2 Second")
 	defer output(t, c.cmd("server-stop"))
 	c.run("dependency-add", "3", "--requires", "2")
@@ -239,6 +243,7 @@ func TestEditorDependencies(t *testing.T) {
 	c.run("task-start", "3")
 }
 func TestEditorDependencyRemoval(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Goal\n## Task 3 Follower\n## Task 1 First\n## Task 2 Second")
 	defer output(t, c.cmd("server-stop"))
 	c.run("dependency-add", "3", "--requires", "2")
@@ -287,6 +292,7 @@ func (c editorCLI) views(included, excluded []string) {
 }
 
 func TestEditorRequirements(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Goal\n## Task 1 First\n## Task 2 Second")
 	defer output(t, c.cmd("server-stop"))
 	c.run("plan-approve", "--revision", "1")
@@ -334,6 +340,7 @@ func TestEditorRequirements(t *testing.T) {
 	}
 }
 func TestEditorCriteria(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Goal\n## Requirement 1\nShared\n## Task 1 First\n### Criterion 7\nImported\n## Task 2 Second")
 	defer output(t, c.cmd("server-stop"))
 	if got := c.run("criterion-add", "1", "Check A"); got != "8\n" {
@@ -386,6 +393,7 @@ func TestEditorCriteria(t *testing.T) {
 }
 
 func TestEditorUnsafeIssueGoal(t *testing.T) {
+	t.Parallel()
 	cmd, _ := sessionServer(t)
 	defer output(t, cmd("server-stop"))
 	path := cmd("server-state").Dir + "/issue"
@@ -417,6 +425,7 @@ func TestEditorUnsafeIssueGoal(t *testing.T) {
 }
 
 func TestEditorMissingFlagValue(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Goal\n## Task 1 First")
 	defer output(t, c.cmd("server-stop"))
 	before := c.run("session-history", "--json")
@@ -449,6 +458,7 @@ func TestEditorMissingFlagValue(t *testing.T) {
 }
 
 func TestTaskAddRequiresChain(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "")
 	defer output(t, c.cmd("server-stop"))
 	other := editorCLI{t, c.cmd, strings.TrimSpace(output(t, c.cmd("session-start", "--project-id", "editor", "--issue", "Issue goal", "--branch", "demo", "--working-tree", "/missing")))}
@@ -504,6 +514,7 @@ func TestTaskAddRequiresChain(t *testing.T) {
 }
 
 func TestTaskAddRequiresRollback(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "")
 	defer output(t, c.cmd("server-stop"))
 	before := c.run("session-history", "--json")

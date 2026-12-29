@@ -13,6 +13,7 @@ import (
 
 type StepStartParams struct {
 	DeliveryTask *int64 `json:"delivery_task,omitempty"`
+	ReviewTask   *int64 `json:"review_task,omitempty"`
 	Actor        string `json:"actor,omitempty"`
 	SessionID    string `json:"session_id"`
 	Name         string `json:"name"`
@@ -40,14 +41,22 @@ func ValidStepName(name string) bool {
 	return utf8.ValidString(name) && validProjectID(name)
 }
 
+func ValidReviewActor(actor string) bool {
+	return actor == "tdd" || actor == "review"
+}
+
 func StartStep(ctx context.Context, endpoint, credential string, params StepStartParams) (StepStartResult, error) {
 	id, err := uuid.Parse(params.SessionID)
 	if err != nil || !ValidStepName(params.Name) || params.TaskID != nil && *params.TaskID <= 0 ||
 		params.DeliveryTask != nil && (*params.DeliveryTask <= 0 || params.TaskID != nil || !ValidActor(params.Actor)) ||
-		params.DeliveryTask == nil && params.Actor != "" {
+		params.ReviewTask != nil && (*params.ReviewTask <= 0 || params.TaskID != nil || params.DeliveryTask != nil || !ValidReviewActor(params.Actor)) ||
+		params.DeliveryTask == nil && params.ReviewTask == nil && params.Actor != "" {
 		return StepStartResult{}, errors.New("invalid step parameters")
 	}
 	task := params.TaskID
+	if params.ReviewTask != nil {
+		task = params.ReviewTask
+	}
 	if params.DeliveryTask != nil {
 		task = params.DeliveryTask
 	}
@@ -82,7 +91,12 @@ func stepStart(ctx context.Context, fields map[string]json.RawMessage, start Ste
 		return nil, &Error{CodeInvalidParams, "Invalid params"}
 	}
 	params.SessionID = selector.String()
-	if len(fields) == 4 {
+	if len(fields) == 4 && fields["review_task"] != nil {
+		params.ReviewTask = positiveID(fields["review_task"])
+		if params.ReviewTask == nil || jsonv2.Unmarshal(fields["actor"], &params.Actor) != nil || !ValidReviewActor(params.Actor) {
+			return nil, &Error{CodeInvalidParams, "Invalid params"}
+		}
+	} else if len(fields) == 4 {
 		params.DeliveryTask = positiveID(fields["delivery_task"])
 		if params.DeliveryTask == nil || jsonv2.Unmarshal(fields["actor"], &params.Actor) != nil || !ValidActor(params.Actor) {
 			return nil, &Error{CodeInvalidParams, "Invalid params"}

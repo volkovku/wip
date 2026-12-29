@@ -69,6 +69,7 @@ func awaitWaiters(t *testing.T, sessionURL string, count int) {
 }
 
 func TestPlanWaitDashboardApproval(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Initial\n## Task 1 First\n")
 	run := func(args ...string) string { return strings.TrimSpace(output(t, c.cmd(args...))) }
 	origin := strings.TrimSuffix(run("server-start"), "/rpc")
@@ -84,6 +85,7 @@ func TestPlanWaitDashboardApproval(t *testing.T) {
 	select {
 	case <-wait.first:
 		t.Fatal("stdout closed or received data while decision was outstanding")
+	// Cross the real discovery deadline while approval is still pending.
 	case <-time.After(10100 * time.Millisecond):
 	}
 	second := startPlanWait(c, "1")
@@ -110,6 +112,7 @@ func TestPlanWaitDashboardApproval(t *testing.T) {
 }
 
 func TestPlanWaitInterruptedAndReplaced(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Plan\n## Task 1 First\n")
 	origin := strings.TrimSuffix(strings.TrimSpace(output(t, c.cmd("server-start"))), "/rpc")
 	page := origin + "/dashboard/session/" + c.id
@@ -147,6 +150,7 @@ func TestPlanWaitInterruptedAndReplaced(t *testing.T) {
 }
 
 func TestPlanWaitShutdownRecovery(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Example\n## Task 1 First\n")
 	origin := strings.TrimSuffix(strings.TrimSpace(output(t, c.cmd("server-start"))), "/rpc")
 	waiting := startPlanWait(c, "1")

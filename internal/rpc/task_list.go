@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"fmt"
+	"time"
 	"uuid"
 )
 
@@ -22,16 +24,64 @@ type Delivery struct {
 	ElapsedUS   int64  `json:"elapsed_us"`
 }
 
+type ReviewAttempt struct {
+	StepID     int64  `json:"step_id"`
+	Actor      string `json:"actor"`
+	StartedAt  string `json:"started_at"`
+	FinishedAt string `json:"finished_at,omitempty"`
+	Outcome    string `json:"outcome,omitempty"`
+}
+
+type WorkTime struct {
+	ElapsedUS    int64  `json:"elapsed_us"`
+	RunningSince string `json:"running_since,omitempty"`
+}
+
+// WorkTime is stable for the same history. A live clock starts at the last
+// transition into uninterrupted work and extends the recorded total.
+func (w WorkTime) Elapsed(now time.Time) int64 {
+	if w.RunningSince == "" {
+		return w.ElapsedUS
+	}
+	since, ok := parseStamp(w.RunningSince)
+	if !ok {
+		return w.ElapsedUS
+	}
+	return w.ElapsedUS + max(0, now.UnixMicro()-since.UnixMicro())
+}
+
+func FormatWork(elapsedUS int64) string {
+	seconds := elapsedUS / 1e6
+	switch {
+	case seconds >= 3600:
+		return fmt.Sprintf("%dh %02dm %02ds", seconds/3600, seconds/60%60, seconds%60)
+	case seconds >= 60:
+		return fmt.Sprintf("%dm %02ds", seconds/60, seconds%60)
+	default:
+		return fmt.Sprintf("%ds", seconds)
+	}
+}
+
+func (w *WorkTime) valid() bool {
+	if w == nil {
+		return true
+	}
+	_, ok := parseStamp(w.RunningSince)
+	return w.ElapsedUS >= 0 && (w.RunningSince == "" || ok)
+}
+
 type TaskSummary struct {
-	Delivery         *Delivery `json:"delivery,omitempty"`
-	ReviewSuperseded bool      `json:"review_superseded,omitempty"`
-	ReviewTask       bool      `json:"review_task,omitempty"`
-	ReviewID         int64     `json:"review_id,omitempty"`
-	Finding          int64     `json:"finding,omitempty"`
-	ReviewTarget     int64     `json:"review_target,omitempty"`
-	TaskID           int64     `json:"task_id"`
-	Status           string    `json:"status"`
-	Summary          string    `json:"summary"`
+	Work             *WorkTime      `json:"work,omitempty"`
+	ReviewAttempt    *ReviewAttempt `json:"review_attempt,omitempty"`
+	Delivery         *Delivery      `json:"delivery,omitempty"`
+	ReviewSuperseded bool           `json:"review_superseded,omitempty"`
+	ReviewTask       bool           `json:"review_task,omitempty"`
+	ReviewID         int64          `json:"review_id,omitempty"`
+	Finding          int64          `json:"finding,omitempty"`
+	ReviewTarget     int64          `json:"review_target,omitempty"`
+	TaskID           int64          `json:"task_id"`
+	Status           string         `json:"status"`
+	Summary          string         `json:"summary"`
 }
 
 func GetTaskList(ctx context.Context, endpoint, credential, selector string) (TaskList, error) {
@@ -64,10 +114,26 @@ func taskList(ctx context.Context, fields map[string]json.RawMessage, methods Se
 	if methods.TaskList == nil {
 		return nil, &Error{CodeMethodNotFound, "Method not found"}
 	}
-	return queryResult(methods.TaskList(ctx, id))
+	result, err := methods.TaskList(ctx, id)
+	return timedResult(ctx, result, err)
 }
+func (a ReviewAttempt) valid(status string, correction bool) bool {
+	if a.StepID <= 0 || !ValidReviewActor(a.Actor) || (a.Actor == "tdd") != correction {
+		return false
+	}
+	start, ok := parseStamp(a.StartedAt)
+	if !ok {
+		return false
+	}
+	if status == "active" {
+		return a.Outcome == "" && a.FinishedAt == ""
+	}
+	end, ok := parseStamp(a.FinishedAt)
+	return ok && !end.Before(start) && ValidOutcome(a.Outcome) && (a.Outcome != "succeeded" || status == "closed")
+}
+
 func (task TaskSummary) valid() bool {
-	if task.TaskID <= 0 || task.Summary == "" {
+	if task.TaskID <= 0 || task.Summary == "" || !task.Work.valid() || task.Work != nil && task.Work.RunningSince != "" && (task.Status == "closed" || task.Status == "blocked") {
 		return false
 	}
 	if d := task.Delivery; d != nil {
@@ -89,8 +155,14 @@ func (task TaskSummary) valid() bool {
 		_, ok := parseStamp(d.FinishedAt)
 		return ok && ValidOutcome(d.Outcome) && (task.Status == "closed" && d.Outcome == "succeeded" || task.Status == "open" && d.Outcome != "succeeded")
 	}
+	if task.ReviewAttempt != nil && !task.ReviewTask {
+		return false
+	}
 	if task.ReviewTask {
-		if task.ReviewID < 0 || task.Finding < 0 || task.ReviewTarget < 0 || task.ReviewTarget == task.TaskID || task.Status != "open" && task.Status != "closed" {
+		if task.Status == "active" && task.ReviewAttempt == nil || task.ReviewAttempt != nil && !task.ReviewAttempt.valid(task.Status, task.Finding != 0) {
+			return false
+		}
+		if task.ReviewID < 0 || task.Finding < 0 || task.ReviewTarget < 0 || task.ReviewTarget == task.TaskID || task.Status != "open" && task.Status != "closed" && task.Status != "active" {
 			return false
 		}
 		if task.ReviewSuperseded {

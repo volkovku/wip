@@ -139,6 +139,7 @@ func call(ctx context.Context, endpoint, credential, method string, params any) 
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(workTimeHeader, "1")
 	req.Header.Set("Authorization", authorization(credential, body))
 	client := http.Client{
 		Transport:     &http.Transport{DisableKeepAlives: true},
@@ -157,7 +158,7 @@ func call(ctx context.Context, endpoint, credential, method string, params any) 
 	}
 	limit := maxBodyBytes
 	if method == "session.status" {
-		limit = maxStatusBytes + workflowAllowance
+		limit = maxStatusBytes + workflowAllowance + workAllowance
 	}
 	if method == "server.state" || method == "server.stop" {
 		limit = maxLifecycleBytes

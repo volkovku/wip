@@ -21,7 +21,8 @@ func TestPlanDecisions(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests.Add(1) }))
 	defer server.Close()
 	now := func() time.Time { return time.UnixMicro(stepEpoch + 9) }
-	handler, db := stepServer(t, now)
+	dataHome := t.TempDir()
+	handler, db := stepServerIn(t, now, nil, dataHome)
 	check := func(method, params, want string) string {
 		t.Helper()
 		got := sendStep(handler, method, params).Body.String()
@@ -99,7 +100,7 @@ func TestPlanDecisions(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err = store.Open(t.Context())
+	db, err = store.OpenIn(t.Context(), dataHome)
 	if err != nil {
 		t.Fatal(err)
 	}

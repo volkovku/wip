@@ -55,7 +55,7 @@ func checkTasks(ctx context.Context, tx *sql.Tx, session, definition string) err
 	var reused, active sql.NullInt64
 	err := tx.QueryRowContext(ctx, incoming+`SELECT
  (SELECT min(task_id) FROM retired_tasks WHERE session_id=? AND task_id IN (SELECT task_id FROM incoming)),
- (SELECT min(task_id) FROM steps JOIN tasks USING(session_id,task_id) WHERE session_id=? AND finished_at IS NULL AND task_id NOT IN (SELECT task_id FROM incoming))`, definition, session, session).Scan(&reused, &active)
+ (SELECT min(task_id) FROM steps JOIN tasks USING(session_id,task_id) WHERE session_id=? AND finished_at IS NULL AND task_id NOT IN (SELECT task_id FROM incoming) AND task_id NOT IN (SELECT task_id FROM retired_tasks WHERE session_id=steps.session_id))`, definition, session, session).Scan(&reused, &active)
 	if err != nil {
 		return err
 	}

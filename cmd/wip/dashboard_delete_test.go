@@ -44,6 +44,7 @@ func postDeletion(t *testing.T, target, origin, token string, want int) string {
 }
 
 func TestDashboardDeleteSession(t *testing.T) {
+	t.Parallel()
 	cmd, db := sessionServer(t)
 	run := func(args ...string) string { return strings.TrimSpace(output(t, cmd(args...))) }
 	origin := strings.TrimSuffix(run("server-start"), "/rpc")
@@ -137,6 +138,7 @@ func TestDashboardDeleteSession(t *testing.T) {
 }
 
 func TestDashboardBulkDelete(t *testing.T) {
+	t.Parallel()
 	cmd, _ := sessionServer(t)
 	run := func(args ...string) string { return strings.TrimSpace(output(t, cmd(args...))) }
 	defer run("server-stop")

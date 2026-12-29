@@ -72,6 +72,7 @@ func TestPlanRemovalRace(t *testing.T) {
 }
 
 func TestPlanBoundaries(t *testing.T) {
+	t.Parallel()
 	handler, db := stepServer(t, time.Now)
 	const selector = `{"session_id":"` + stepSession + `"`
 	for _, params := range []string{`{}`, selector + `}`, selector + `,"markdown":null}`, selector + `,"markdown":"\ud800"}`, selector + `,"markdown":3}`, selector + `,"markdown":"x","file":"a"}`, selector + `,"markdown":"x","markdown":"y"}`, selector + `,"markdown":"` + strings.Repeat("a", 1<<20+1) + `"}`} {
@@ -116,6 +117,7 @@ func TestPlanBoundaries(t *testing.T) {
 		}
 	}
 	const limit = 8 << 20
+	// Exercise unknown-length overflow at the transport before plan validation.
 	req := signed(strings.Repeat(" ", limit+1))
 	req.ContentLength = -1
 	rec := httptest.NewRecorder()
@@ -197,9 +199,10 @@ func TestPlanTransactions(t *testing.T) {
 
 func TestPlanClient(t *testing.T) {
 	const base = `{"session_id":"` + stepSession + `","project_id":"ader","revision":1,"approval":"pending"`
+	oversize := strings.Repeat(" ", 8<<20)
 	for method, suffix := range map[string]string{"plan.import": "", "plan.approve": "", "plan.reject": "", "plan.export": `,"markdown":"# Goal"`, "plan.preview": `,"html":"<!doctype html>"`} {
 		valid := base + suffix + "}"
-		for i, result := range []string{valid, "", strings.Replace(valid, "pending", "approved", 1), strings.Replace(valid, "pending", "rejected", 1), strings.Replace(valid, "pending", "unknown", 1), strings.Replace(valid, "revision\":1", "revision\":2", 1), strings.Replace(valid, "ader", " ", 1), strings.Replace(valid, "revision\":1", "revision\":0", 1), strings.Replace(valid, "revision\":1", "revision\":1.2", 1), strings.Replace(valid, "revision\":1", "revision\":1,\"revision\":1", 1), strings.Replace(valid, stepSession, "other", 1), base + suffix + `,"extra":true}`, valid + strings.Repeat(" ", 8<<20)} {
+		for i, result := range []string{valid, "", strings.Replace(valid, "pending", "approved", 1), strings.Replace(valid, "pending", "rejected", 1), strings.Replace(valid, "pending", "unknown", 1), strings.Replace(valid, "revision\":1", "revision\":2", 1), strings.Replace(valid, "ader", " ", 1), strings.Replace(valid, "revision\":1", "revision\":0", 1), strings.Replace(valid, "revision\":1", "revision\":1.2", 1), strings.Replace(valid, "revision\":1", "revision\":1,\"revision\":1", 1), strings.Replace(valid, stepSession, "other", 1), base + suffix + `,"extra":true}`, valid + oversize} {
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)

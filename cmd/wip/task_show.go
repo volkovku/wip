@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/volkovku/wip/internal/cli"
 	"github.com/volkovku/wip/internal/rpc"
@@ -16,7 +17,16 @@ func taskShow(ctx context.Context, op cli.Operation) error {
 		return stepError(err)
 	}
 	var text strings.Builder
-	fmt.Fprintf(&text, "#%d %s\nStatus %s\nVersion %d\n", task.TaskID, taskLabel(task.TaskSummary), task.Status, task.Version)
+	fmt.Fprintf(&text, "#%d %s\nStatus %s\nVersion %d\n", task.TaskID, taskLabel(task.TaskSummary, time.Now()), task.Status, task.Version)
+	if task.Work != nil && !task.ReviewTask && task.Delivery == nil {
+		fmt.Fprintln(&text, "Work", workText(task.Work))
+	}
+	if a := task.ReviewAttempt; a != nil {
+		fmt.Fprintf(&text, "Step %d · started %s\n", a.StepID, a.StartedAt)
+		if a.FinishedAt != "" {
+			fmt.Fprintln(&text, "Finished", a.FinishedAt)
+		}
+	}
 	if d := task.Delivery; d != nil {
 		fmt.Fprintln(&text, "Destination", cli.TerminalText(d.Destination))
 		if d.StepID != 0 {

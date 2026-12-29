@@ -27,6 +27,7 @@ type Operation struct {
 	Actor        string
 	Delivery     string
 	DeliveryTask *int64
+	ReviewTask   *int64
 	PlanFile     string
 	Revision     *int64
 	IfVersion    *int64
@@ -222,7 +223,8 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 	open.Flags().StringVar(&step.SessionID, "session-id", "", "Session UUID")
 	open.Flags().String("task-id", "", "Open task ID in the selected session")
 	open.Flags().String("delivery-task", "", "Delivery task ID from the current final review")
-	open.Flags().StringVar(&step.Actor, "actor", "", "Actor for a delivery attempt")
+	open.Flags().String("review-task", "", "Review round or correction task ID")
+	open.Flags().StringVar(&step.Actor, "actor", "", "Actor for a delivery or review attempt")
 	oneArgument := func(cmd *cobra.Command, args []string) error {
 		if err := validateFlags(cmd); err != nil {
 			return err
@@ -373,14 +375,20 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 			return fmt.Errorf("step name must be nonblank UTF-8")
 		}
 		step.Name = args[0]
-		if cmd.Flags().Changed("delivery-task") {
+		if cmd.Flags().Changed("review-task") {
+			id, err := positiveID(cmd.Flags().Lookup("review-task").Value.String())
+			if err != nil || cmd.Flags().Changed("task-id") || cmd.Flags().Changed("delivery-task") || !rpc.ValidReviewActor(step.Actor) {
+				return fmt.Errorf("--review-task requires a positive ID and --actor tdd or review, without --task-id or --delivery-task")
+			}
+			step.ReviewTask = &id
+		} else if cmd.Flags().Changed("delivery-task") {
 			id, err := positiveID(cmd.Flags().Lookup("delivery-task").Value.String())
 			if err != nil || cmd.Flags().Changed("task-id") || !rpc.ValidActor(step.Actor) {
 				return fmt.Errorf("--delivery-task requires a positive ID and --actor, without --task-id")
 			}
 			step.DeliveryTask = &id
 		} else if cmd.Flags().Changed("actor") {
-			return fmt.Errorf("--actor requires --delivery-task")
+			return fmt.Errorf("--actor requires --delivery-task or --review-task")
 		}
 		if cmd.Flags().Changed("task-id") {
 			raw, _ := cmd.Flags().GetString("task-id")

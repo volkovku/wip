@@ -59,7 +59,11 @@ func Handler(endpoint, credential string, stop func(), sessions SessionMethods) 
 				return result, err
 			}
 		}
-		reply, shutdown, status := dispatch(r.Context(), body, endpoint, methods, &stopping)
+		ctx := r.Context()
+		if r.Header.Get(workTimeHeader) == "1" {
+			ctx = context.WithValue(ctx, workTimeKey{}, true)
+		}
+		reply, shutdown, status := dispatch(ctx, body, endpoint, methods, &stopping)
 		if status == http.StatusRequestEntityTooLarge {
 			http.Error(w, "RPC response exceeds 8 MiB", status)
 			return
@@ -75,7 +79,7 @@ func Handler(endpoint, credential string, stop func(), sessions SessionMethods) 
 		enc := wireEncoder(&bodyOut)
 		limit := maxBodyBytes
 		if reply.status && reply.Result != nil {
-			limit = maxStatusBytes + workflowAllowance
+			limit = maxStatusBytes + workflowAllowance + workAllowance
 		}
 		if err := enc.Encode(reply); err != nil || bodyOut.Len() > limit || reply.status && reply.Result != nil && !statusSizeFits(bodyOut.Len(), reply.Result) {
 			http.Error(w, "RPC response exceeds 8 MiB", http.StatusRequestEntityTooLarge)

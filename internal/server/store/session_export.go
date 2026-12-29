@@ -21,7 +21,7 @@ func ExportSession(db *sql.DB) rpc.SessionExporter {
 			return rpc.SessionExport{}, err
 		}
 		report := rpc.SessionExport{
-			ActiveCorrections: []rpc.CorrectionState{}, AgentReports: true, CurrentSource: w.source, Evidence: []rpc.ExportEvidence{},
+			Work: status.Work, ActiveCorrections: []rpc.CorrectionState{}, AgentReports: true, CurrentSource: w.source, Evidence: []rpc.ExportEvidence{},
 			StartResult: next.StartResult, Branch: status.Branch, WorkingTree: status.WorkingTree, State: status.State,
 			Next: next, Tasks: make([]rpc.ExportTask, 0, len(w.tasks)), Decisions: []rpc.ExportDecision{},
 		}

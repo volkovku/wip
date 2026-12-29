@@ -8,6 +8,7 @@ import (
 )
 
 func TestReviewTaskDecisionBoundary(t *testing.T) {
+	t.Parallel()
 	c := reviewSetup(t)
 	defer output(t, c.cmd("server-stop"))
 	c.run("task-done", "2")
@@ -55,6 +56,7 @@ func TestReviewTaskDecisionBoundary(t *testing.T) {
 }
 
 func TestDeliveryEarlyReview(t *testing.T) {
+	t.Parallel()
 	c := reviewSetup(t)
 	defer output(t, c.cmd("server-stop"))
 	c.run("task-done", "2")
@@ -95,6 +97,7 @@ func TestDeliveryEarlyReview(t *testing.T) {
 }
 
 func TestDeliveryStableExport(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Goal\n## Task 1 One")
 	defer output(t, c.cmd("server-stop"))
 	c.run("plan-approve", "--revision", "1")
@@ -102,6 +105,7 @@ func TestDeliveryStableExport(t *testing.T) {
 	c.run("session-review", bindSnapshot(approvalReport, "A"), "--delivery", "/missing")
 	c.run("step-start", "Apply changes", "--delivery-task", "2", "--actor", "lead")
 	before := c.run("session-export")
+	// Cross a whole-second display boundary while the delivery step stays open.
 	time.Sleep(time.Second)
 	if c.run("session-export") != before {
 		t.Fatal("elapsed wall time changed the export without a workflow event")

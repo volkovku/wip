@@ -48,6 +48,14 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 		}
 	}
 	eventStep := step.stepID()
+	if step.finishedReview != nil {
+		review := step.finishedReview
+		_, err = tx.ExecContext(ctx, `INSERT INTO events(session_id,task_id,step_id,actor_id,invocation_id,recorded_at,kind,revision)
+ VALUES (?,?,?,?,?,?,'step-finished',?)`, session, review.TaskID, review.ReviewAttempt.StepID, review.ReviewAttempt.Actor, invocation, at, step.revision)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if command == "task-done" && step.StepID != 0 {
 		_, err = tx.ExecContext(ctx, `INSERT INTO events(session_id,task_id,step_id,actor_id,invocation_id,recorded_at,kind,revision)
  VALUES (?,?,?,?,?,?,'step-finished',?)`, session, step.TaskID, step.StepID, step.actor, invocation, at, step.revision)
@@ -91,7 +99,7 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 			}
 		}
 	}
-	if kind == "review-task-added" {
+	if kind == "review-task-added" || kind == "step-started" && step.activity != nil {
 		record := &rpc.ReviewActivityResult{StartResult: rpc.StartResult{SessionID: session, ProjectID: step.ProjectID}, TaskID: step.TaskID, Revision: *step.revision}
 		if err := saveActivity(ctx, tx, record, step.activity, event); err != nil {
 			return nil, err
@@ -106,6 +114,9 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 		if err := saveCheck(ctx, tx, check, step.check, event); err != nil {
 			return nil, err
 		}
+	}
+	if err := interruptStaleReview(ctx, tx, &step, at, invocation, kind); err != nil {
+		return nil, err
 	}
 	if len(step.editedTasks) > 1 {
 		if err := checkPlanTaskSizes(ctx, tx, session, step.revision); err != nil {
@@ -158,11 +169,12 @@ func openTransitionScope(ctx context.Context, tx *sql.Tx, session string) (trans
 }
 
 type transitionScope struct {
-	reopened    []int64
-	activity    json.RawMessage
-	editedTasks []int64
-	text        *string
-	invocation  int64
+	finishedReview *taskState
+	reopened       []int64
+	activity       json.RawMessage
+	editedTasks    []int64
+	text           *string
+	invocation     int64
 	rpc.StepIdentity
 	reason    *string
 	actor     *string

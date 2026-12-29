@@ -15,6 +15,7 @@ import (
 const finishClaim = `{"session_id":"` + stepSession + `","step_id":1,"outcome":"failed"}`
 
 func TestTaskDoneRace(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name           string
 		claimed        bool
@@ -114,6 +115,7 @@ func TestTaskDoneRace(t *testing.T) {
 }
 
 func TestTaskDoneRollback(t *testing.T) {
+	t.Parallel()
 	now := time.UnixMicro(stepEpoch)
 	var notifications int
 	server, db := stepServerWithCommit(t, func() time.Time { return now }, func(string) { notifications++ })
@@ -175,6 +177,7 @@ func TestTaskDoneRollback(t *testing.T) {
 }
 
 func TestTaskDonePendingEnvelopeLimit(t *testing.T) {
+	t.Parallel()
 	server, _ := stepServer(t, time.Now)
 	doc := strings.Replace(planThree, "Three", `Three\n### Checks\n- Build & test`, 1)
 	expectDoneCall(t, server, "plan.import", doc, `"revision":1`)

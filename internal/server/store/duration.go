@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/volkovku/wip/internal/rpc"
 	"github.com/volkovku/wip/internal/server/plan"
 )
 
@@ -48,16 +49,28 @@ func (clock *workClock) endAttempt(closed *int64, includeRunning bool) {
 	clock.attempt = nil
 }
 
-func (clock *workClock) progress(state string, global []boundary, now time.Time) *plan.TaskProgress {
+func (clock *workClock) work(state string, global []boundary) *rpc.WorkTime {
 	if !clock.recorded {
-		return plan.Progress(state, false, 0, false, now)
+		return nil
 	}
 	elapsed, last, active := clock.elapsed(global, true)
-	running := active && state != "closed" && state != "blocked"
+	return workTime(elapsed, last, active && state != "closed" && state != "blocked")
+}
+
+func workTime(elapsed, last int64, running bool) *rpc.WorkTime {
+	result := &rpc.WorkTime{ElapsedUS: elapsed}
 	if running {
-		elapsed += max(0, now.UnixMicro()-last)
+		result.RunningSince = time.UnixMicro(last).UTC().Format(time.RFC3339Nano)
 	}
-	return plan.Progress(state, true, elapsed, running, now)
+	return result
+}
+
+func (clock *workClock) progress(state string, global []boundary, now time.Time) *plan.TaskProgress {
+	work := clock.work(state, global)
+	if work == nil {
+		return plan.Progress(state, false, 0, false, now)
+	}
+	return plan.Progress(state, true, work.Elapsed(now), work.RunningSince != "", now)
 }
 
 // The dashboard includes live steps. Stored delivery totals include only
@@ -77,22 +90,35 @@ func (clock workClock) intervals(global []boundary, includeRunning bool, visit f
 	clock.endAttempt(nil, includeRunning)
 	points := append(clock.points, global...)
 	slices.SortFunc(points, func(a, b boundary) int { return cmp.Compare(a.at, b.at) })
-	var last int64
+	var start int64
 	var steps, blocks int
-	for _, p := range points {
-		if steps > 0 && blocks == 0 {
-			visit(last, p.at)
+	for i := 0; i < len(points); {
+		at := points[i].at
+		before := steps > 0 && blocks == 0
+		for i < len(points) && points[i].at == at {
+			steps += points[i].steps
+			blocks += points[i].blocks
+			i++
 		}
-		last = p.at
-		steps += p.steps
-		blocks += p.blocks
+		after := steps > 0 && blocks == 0
+		if before && !after {
+			visit(start, at)
+		}
+		if !before && after {
+			start = at
+		}
 	}
-	return last, steps > 0 && blocks == 0
+	return start, steps > 0 && blocks == 0
 }
 
 // Apply task-specific holds before merging. Session pauses and checkpoint
 // blockers apply to the union, including steps without a task.
 func (c *taskClocks) workTime(now time.Time, finished bool) plan.WorkTime {
+	work := c.sessionWork(finished)
+	return plan.Duration(work.Elapsed(now), work.RunningSince != "", now)
+}
+
+func (c *taskClocks) sessionWork(finished bool) *rpc.WorkTime {
 	var union workClock
 	for _, clock := range c.clocks {
 		last, running := clock.intervals(nil, true, func(start, end int64) {
@@ -105,10 +131,7 @@ func (c *taskClocks) workTime(now time.Time, finished bool) plan.WorkTime {
 		}
 	}
 	elapsed, last, running := union.elapsed(c.global, true)
-	if running && !finished {
-		elapsed += max(0, now.UnixMicro()-last)
-	}
-	return plan.Duration(elapsed, running && !finished, now)
+	return workTime(elapsed, last, running && !finished)
 }
 
 type taskClocks struct {
@@ -157,9 +180,19 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
  FROM events e JOIN review_activity a USING(event_id)
  WHERE e.session_id=?1 AND e.kind='task-review'
  UNION ALL
- SELECT e.kind, e.event_id, e.recorded_at, 0, NULL, NULL, 0, 0, 0, a.report
+ SELECT e.kind,e.event_id,e.recorded_at,coalesce((
+ SELECT m.task_id FROM review_activity m JOIN events marker USING(event_id)
+ WHERE marker.kind='review-task-added' AND m.session_id=e.session_id AND m.revision=e.revision
+ AND json_extract(m.report,'$.review_id')=json_extract(a.report,'$.review_id')
+ AND json_extract(m.report,'$.finding')=json_extract(a.report,'$.finding')
+ ),0),NULL,NULL,0,0,0,a.report
  FROM events e JOIN review_activity a USING(event_id)
  WHERE e.session_id=?1 AND e.kind='correction-check'
+ UNION ALL
+ SELECT CASE WHEN e.kind IN ('plan-approved','plan-discarded') THEN e.kind ELSE 'draft-opened' END,e.event_id,e.recorded_at,0,NULL,NULL,0,0,0,NULL
+ FROM events e JOIN plan_drafts draft USING(session_id,revision)
+ WHERE e.session_id=?1 AND e.kind NOT IN ('plan-rejected','review-task-added','delivery-task-added')
+ AND (e.kind IN ('plan-approved','plan-discarded') OR e.event_id=(SELECT min(event_id) FROM events WHERE session_id=e.session_id AND revision=e.revision))
  UNION ALL
  SELECT e.kind, e.event_id, e.recorded_at, coalesce(e.task_id,0), s.started_at, s.finished_at, 0, 0,
         coalesce(json_extract(cp.report,'$.blocker'),'')<>'', NULL
@@ -175,7 +208,7 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 	}
 	defer rows.Close()
 	var activation int64
-	var held bool
+	var held, awaitingDraft bool
 	dependents := map[int64][]int64{}
 	hold := func(id, at int64, delta int) {
 		c := clocks.clock(id)
@@ -210,8 +243,7 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 				c.attempt = append(c.attempt, workStep{start.Int64, end})
 			}
 		case "correction-check":
-			// Each attempt has reported timestamps but no step. Count it only
-			// in session work, including failed attempts and task reviews.
+			// Old checks without a marker contribute only to the session.
 			var interval struct {
 				Start time.Time `json:"started_at"`
 				End   time.Time `json:"finished_at"`
@@ -219,8 +251,19 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 			if err := json.Unmarshal(details, &interval); err != nil {
 				return nil, err
 			}
-			clock := clocks.clock(0)
+			clock := clocks.clock(id)
+			clock.recorded = true
 			clock.attempt = append(clock.attempt, workStep{interval.Start.UnixMicro(), sql.NullInt64{Int64: interval.End.UnixMicro(), Valid: true}})
+		case "draft-opened":
+			if !awaitingDraft {
+				awaitingDraft = true
+				clocks.global = append(clocks.global, boundary{at: at, blocks: 1})
+			}
+		case "plan-approved", "plan-discarded":
+			if awaitingDraft {
+				clocks.global = append(clocks.global, boundary{at: at, blocks: -1})
+				awaitingDraft = false
+			}
 		case "session-paused":
 			clocks.global = append(clocks.global, boundary{at: at, blocks: 1})
 		case "session-resumed":
@@ -279,6 +322,7 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 				}
 			}
 		}
+
 		if (kind == "checkpoint-set" || kind == "revision-activated") && held != blocker {
 			held = blocker
 			delta := -1
@@ -319,4 +363,19 @@ func (c *taskClocks) progress(w workflow, now time.Time) map[int64]*plan.TaskPro
 		}
 	}
 	return result
+}
+
+func (w *workflow) attachWork(ctx context.Context, tx *sql.Tx) error {
+	if w.clocks == nil {
+		clocks, err := readTaskClocks(ctx, tx, w.view.SessionID)
+		if err != nil {
+			return err
+		}
+		w.clocks = clocks
+	}
+	for i := range w.tasks {
+		task := &w.tasks[i]
+		task.Work = w.clocks.clock(task.TaskID).work(task.Status, w.clocks.global)
+	}
+	return nil
 }

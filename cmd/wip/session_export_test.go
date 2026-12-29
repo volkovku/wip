@@ -27,6 +27,7 @@ func (c editorCLI) exportSession() rpc.SessionExport {
 }
 
 func TestSessionExportPlan(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "")
 	defer output(t, c.cmd("server-stop"))
 	empty := c.exportSession()
@@ -83,6 +84,7 @@ func TestSessionExportPlan(t *testing.T) {
 }
 
 func TestSessionExportPaused(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Goal\n## Task 1 First\n## Task 2 Second")
 	defer output(t, c.cmd("server-stop"))
 	c.run("plan-approve", "--revision", "1")
@@ -109,6 +111,7 @@ func TestSessionExportPaused(t *testing.T) {
 }
 
 func TestSessionExportEvidence(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Keep links\n## Checks\n- Build\n## Task 1 Link handling")
 	defer output(t, c.cmd("server-stop"))
 	const pass = `{"reporter":"Ada","revision":1,"name":"Build","outcome":"passed","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:00:09Z","source_revision":"base","source_digest":"%s"}`
@@ -168,6 +171,7 @@ func TestSessionExportEvidence(t *testing.T) {
 }
 
 func TestSessionExportBoundary(t *testing.T) {
+	t.Parallel()
 	var requests atomic.Int64
 	trap := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests.Add(1) }))
 	defer trap.Close()
@@ -201,6 +205,7 @@ func TestSessionExportBoundary(t *testing.T) {
 }
 
 func TestSessionExportConcurrentApproval(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Goal\n## Task 1 Original")
 	defer output(t, c.cmd("server-stop"))
 	c.run("plan-approve", "--revision", "1")
@@ -222,6 +227,7 @@ func TestSessionExportConcurrentApproval(t *testing.T) {
 }
 
 func TestSessionExportSize(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Goal\n## Task 1 First\n"+strings.Repeat("&", 760000)+"\n## Task 2 Second")
 	defer output(t, c.cmd("server-stop"))
 	c.run("plan-approve", "--revision", "1")
@@ -237,6 +243,7 @@ func TestSessionExportSize(t *testing.T) {
 }
 
 func TestSessionExportInert(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Goal\n## Task 1 First")
 	defer output(t, c.cmd("server-stop"))
 	c.run("plan-approve", "--revision", "1")

@@ -10,7 +10,8 @@ import (
 )
 
 func TestTaskHandoffs(t *testing.T) {
-	writes, db := stepServer(t, time.Now)
+	dataHome := t.TempDir()
+	writes, db := stepServerIn(t, time.Now, nil, dataHome)
 	check := func(method, params, expected string) string {
 		t.Helper()
 		server := writes
@@ -44,7 +45,7 @@ INSERT INTO tasks VALUES (?,3,'open')`, other, other); err != nil {
 		t.Fatal(err)
 	}
 	var err error
-	db, err = store.Open(t.Context())
+	db, err = store.OpenIn(t.Context(), dataHome)
 	if err != nil {
 		t.Fatal(err)
 	}

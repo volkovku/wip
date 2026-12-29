@@ -37,10 +37,15 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	var actor *string
 	if strings.HasPrefix(method, "check.") || strings.HasPrefix(method, "dependency.") || strings.HasPrefix(method, "requirement.") || strings.HasPrefix(method, "example.") || strings.HasPrefix(method, "criterion.") || strings.HasPrefix(method, "task.") || method == "session.context" || method == "session.history" || method == "step.start" || method == "comment.add" || method == "decision.add" {
 		task = queryTaskID(fields)
-		if method == "step.start" && fields["delivery_task"] != nil {
-			task = nil
-			if fields["task_id"] == nil {
-				task = positiveID(fields["delivery_task"])
+		if method == "step.start" {
+			for _, selector := range []string{"delivery_task", "review_task"} {
+				if fields[selector] == nil {
+					continue
+				}
+				task = nil
+				if fields["task_id"] == nil && (fields["delivery_task"] == nil || fields["review_task"] == nil) {
+					task = positiveID(fields[selector])
+				}
 			}
 		}
 	}

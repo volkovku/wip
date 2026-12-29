@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adrg/xdg"
 	"github.com/volkovku/wip/internal/rpc"
 	"github.com/volkovku/wip/internal/server/store"
 )
@@ -26,10 +25,12 @@ func stepServer(t *testing.T, now func() time.Time) (http.Handler, *sql.DB) {
 
 func stepServerWithCommit(t *testing.T, now func() time.Time, committed func(string)) (http.Handler, *sql.DB) {
 	t.Helper()
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	xdg.Reload()
-	t.Cleanup(xdg.Reload)
-	db, err := store.Open(t.Context())
+	return stepServerIn(t, now, committed, t.TempDir())
+}
+
+func stepServerIn(t *testing.T, now func() time.Time, committed func(string), dataHome string) (http.Handler, *sql.DB) {
+	t.Helper()
+	db, err := store.OpenIn(t.Context(), dataHome)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,6 +236,7 @@ func TestStepFinishRace(t *testing.T) {
 }
 
 func TestStepReplyLimits(t *testing.T) {
+	t.Parallel()
 	handler, db := stepServer(t, func() time.Time { return time.UnixMicro(stepEpoch + 3) })
 	const limit = 8 << 20
 	const result = `","result":{"session_id":"` + stepSession + `","project_id":"ader","step_id":1,"task_id":null,`
@@ -266,6 +268,7 @@ func TestStepReplyLimits(t *testing.T) {
 
 func TestStepClientReplies(t *testing.T) {
 	const base = `{"session_id":"` + stepSession + `","project_id":"ader","step_id":1,"task_id":null,`
+	oversize := strings.Repeat(" ", 8<<20)
 	const start = base + `"started_at":"2026-01-01T00:00:00Z"}`
 	const finish = base + `"finished_at":"2026-01-01T00:00:00Z","outcome":"failed","finish_observed":false}`
 	for method, valid := range map[string]string{"step.start": start, "task.start": strings.Replace(start, "task_id\":null", "task_id\":3", 1), "step.finish": finish} {
@@ -273,7 +276,7 @@ func TestStepClientReplies(t *testing.T) {
 		if method == "task.start" {
 			task = `"task_id":3`
 		}
-		replies := []string{valid, "", strings.Replace(valid, stepSession, "c57f0636-9391-43dd-9bcb-00dae2bfba4a", 1), strings.Replace(valid, "ader", " ", 1), strings.Replace(valid, "ader", "\\ud800", 1), strings.Replace(valid, `"step_id":1`, `"step_id":0`, 1), strings.Replace(valid, `"step_id":1`, `"step_id":1.5`, 1), strings.Replace(valid, task+",", "", 1), strings.Replace(valid, task, `"task_id":0`, 1), strings.Replace(valid, "00Z", "00+00:00", 1), strings.Replace(valid, task, task+","+task, 1), strings.TrimSuffix(valid, "}") + `,"extra":false}`, valid + strings.Repeat(" ", 8<<20)}
+		replies := []string{valid, "", strings.Replace(valid, stepSession, "c57f0636-9391-43dd-9bcb-00dae2bfba4a", 1), strings.Replace(valid, "ader", " ", 1), strings.Replace(valid, "ader", "\\ud800", 1), strings.Replace(valid, `"step_id":1`, `"step_id":0`, 1), strings.Replace(valid, `"step_id":1`, `"step_id":1.5`, 1), strings.Replace(valid, task+",", "", 1), strings.Replace(valid, task, `"task_id":0`, 1), strings.Replace(valid, "00Z", "00+00:00", 1), strings.Replace(valid, task, task+","+task, 1), strings.TrimSuffix(valid, "}") + `,"extra":false}`, valid + oversize}
 		if method == "step.finish" {
 			replies = append(replies, strings.Replace(valid, `"step_id":1`, `"step_id":2`, 1), strings.Replace(valid, "failed", "succeeded", 1), strings.Replace(valid, "false", "true", 1), strings.Replace(valid, "false", "null", 1))
 		} else if method == "task.start" {
@@ -337,5 +340,21 @@ func TestStepActivityMonotonic(t *testing.T) {
 	var activity int64
 	if err := db.QueryRow("SELECT last_activity_at FROM sessions").Scan(&activity); err != nil || activity != stepEpoch+3 {
 		t.Fatalf("activity %d: %v", activity, err)
+	}
+}
+
+func TestIndependentRPCFixtures(t *testing.T) {
+	for _, goal := range []string{"First goal", "Second goal"} {
+		t.Run(goal, func(t *testing.T) {
+			t.Parallel()
+			handler, _ := stepServer(t, time.Now)
+			doc := strings.Replace(planThree, "Goal", goal, 1)
+			if got := sendStep(handler, "plan.import", doc).Body.String(); !strings.Contains(got, `"revision":1`) {
+				t.Fatal(got)
+			}
+			if got := sendStep(handler, "plan.show", querySession).Body.String(); !strings.Contains(got, goal) {
+				t.Fatal(got)
+			}
+		})
 	}
 }

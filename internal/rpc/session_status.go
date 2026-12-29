@@ -83,17 +83,18 @@ type Workflow struct {
 }
 
 type SessionStatus struct {
-	LastActivityAt string   `json:"last_activity_at"`
-	SessionID      string   `json:"session_id"`
-	ProjectID      string   `json:"project_id"`
-	Goal           string   `json:"goal"`
-	State          string   `json:"state"`
-	Branch         string   `json:"branch"`
-	WorkingTree    string   `json:"working_tree"`
-	StartedAt      string   `json:"started_at"`
-	FinishedAt     *string  `json:"finished_at"`
-	Issue          Issue    `json:"issue"`
-	Workflow       Workflow `json:"workflow"`
+	Work           *WorkTime `json:"work,omitempty"`
+	LastActivityAt string    `json:"last_activity_at"`
+	SessionID      string    `json:"session_id"`
+	ProjectID      string    `json:"project_id"`
+	Goal           string    `json:"goal"`
+	State          string    `json:"state"`
+	Branch         string    `json:"branch"`
+	WorkingTree    string    `json:"working_tree"`
+	StartedAt      string    `json:"started_at"`
+	FinishedAt     *string   `json:"finished_at"`
+	Issue          Issue     `json:"issue"`
+	Workflow       Workflow  `json:"workflow"`
 }
 
 func GetSessionStatus(ctx context.Context, endpoint, credential, selector string) (SessionStatus, error) {
@@ -109,8 +110,11 @@ func GetSessionStatus(ctx context.Context, endpoint, credential, selector string
 	}
 	fields := object(raw)
 	var status SessionStatus
+	if fields["work"] != nil {
+		delete(fields, "work")
+	}
 	if len(fields) != 11 || !statusWorkflowValid(fields["workflow"]) || fields["finished_at"] == nil || jsonv2.Unmarshal(raw, &status, jsonv2.RejectUnknownMembers(true)) != nil ||
-		status.SessionID != id.String() || !validProjectID(status.ProjectID) ||
+		!status.Work.valid() || status.SessionID != id.String() || !validProjectID(status.ProjectID) ||
 		strings.TrimSpace(status.Branch) == "" || strings.TrimSpace(status.WorkingTree) == "" ||
 		status.Issue.validate() != nil || status.Goal != Goal(status.Issue.Value) || !validTimes(status) {
 		return SessionStatus{}, ErrProtocol
@@ -151,7 +155,8 @@ func sessionStatus(ctx context.Context, fields map[string]json.RawMessage, metho
 	if methods.Status == nil {
 		return nil, &Error{CodeMethodNotFound, "Method not found"}
 	}
-	return queryResult(methods.Status(ctx, id))
+	result, err := methods.Status(ctx, id)
+	return timedResult(ctx, result, err)
 }
 
 func Goal(issue string) string {
@@ -183,11 +188,20 @@ func statusFits(params StartParams) bool {
 	return statusSizeFits(resultSize(json.RawMessage(`"`+id+`"`), result), result)
 }
 
-// Only the encoded workflow member receives this separate allowance.
+// Allow only the actual encoded members, including their keys and commas.
 const workflowAllowance = 8 << 10
+const workAllowance = len(`,"work":{"elapsed_us":9223372036854775807,"running_since":"2026-01-01T00:00:00.123456Z"}`)
 
 func statusSizeFits(size int, result json.RawMessage) bool {
-	workflow := object(result)["workflow"]
+	fields := object(result)
+	workflow := fields["workflow"]
+	if work := fields["work"]; work != nil {
+		workSize := len(`,"work":`) + len(work)
+		if workSize > workAllowance {
+			return false
+		}
+		size -= workSize
+	}
 	memberSize := len(`,"workflow":`) + len(workflow)
 	return workflow != nil && memberSize <= workflowAllowance && size-memberSize <= maxStatusBytes
 }

@@ -28,7 +28,19 @@ func CheckCorrection(db *sql.DB, now func() time.Time) rpc.ReviewActivityWriter 
 			if pending == nil || pending.Finding != report.Finding || plan.CheckName(report.Name) != plan.CheckName(pending.Check) {
 				return nil, rpc.ErrInvalidCorrection
 			}
-			return state.record(scope, params, report.Reporter), nil
+			result := state.record(scope, params, report.Reporter)
+			outcome := "succeeded"
+			if report.Outcome == "failed" {
+				outcome = "failed"
+			}
+			target := int64(0)
+			if state.taskID != nil {
+				target = *state.taskID
+			}
+			if err := finishReviewStep(ctx, tx, scope, at, report.ReviewID, report.Finding, target, outcome); err != nil {
+				return nil, err
+			}
+			return result, nil
 		})
 	}
 }

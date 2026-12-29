@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/volkovku/wip/internal/rpc"
 )
 
 func TestPlanDraftLegacyClosure(t *testing.T) {
@@ -235,6 +237,11 @@ func TestPlanDraftRejection(t *testing.T) {
 	if !strings.Contains(first, `"status":"closed"`) || !strings.Contains(second, `"status":"active"`) {
 		t.Fatal(first, second)
 	}
+	second, live := taskWithoutWork(t, second)
+	if live.RunningSince == "" {
+		t.Fatal("missing live claim clock")
+	}
+	var held rpc.WorkTime
 	if got := c.run("plan-draft"); got != "2 pending\n" {
 		t.Fatal(got)
 	}
@@ -246,9 +253,14 @@ func TestPlanDraftRejection(t *testing.T) {
 			!strings.Contains(got, `"draft":{"revision":3,"approval":"`+state+`"`) {
 			t.Fatal(got)
 		}
-		if c.run("task-show", "1", "--json") != first || c.run("task-show", "2", "--json") != second {
+		after, work := taskWithoutWork(t, c.run("task-show", "2", "--json"))
+		if c.run("task-show", "1", "--json") != first || after != second {
 			t.Fatal("draft changed task details, versions or claims")
 		}
+		if work.RunningSince != "" || work.ElapsedUS < live.ElapsedUS || held != (rpc.WorkTime{}) && held != work {
+			t.Fatal(work)
+		}
+		held = work
 	}
 	check("pending")
 	c.run("plan-reject", "--revision", "3", "--reason", "Clarify visibility")

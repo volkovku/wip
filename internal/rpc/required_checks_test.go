@@ -39,6 +39,7 @@ func TestRequiredChecksRPC(t *testing.T) {
 }
 
 func TestRequiredChecksEditRPC(t *testing.T) {
+	t.Parallel()
 	_, db := stepServer(t, time.Now)
 	handler := rpc.Handler(endpoint, credential, func() {}, rpc.SessionMethods{
 		EditPlan: store.EditPlan(db, time.Now), ListPlan: store.ListPlan(db),

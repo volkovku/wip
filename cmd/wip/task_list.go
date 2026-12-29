@@ -17,22 +17,37 @@ func taskList(ctx context.Context, op cli.Operation) error {
 		return stepError(err)
 	}
 	var text strings.Builder
+	now := time.Now()
 	for _, task := range result.Tasks {
-		fmt.Fprintf(&text, "#%d %s %s\n", task.TaskID, task.Status, taskLabel(task))
+		fmt.Fprintf(&text, "#%d %s %s\n", task.TaskID, task.Status, taskLabel(task, now))
 	}
 	return writePlan(op.JSON, result, text.String())
 }
 
-func taskLabel(task rpc.TaskSummary) string {
+func workText(work *rpc.WorkTime) string {
+	return workAt(work, time.Now())
+}
+
+func workAt(work *rpc.WorkTime, now time.Time) string {
+	if now.IsZero() && work.RunningSince != "" {
+		return rpc.FormatWork(work.ElapsedUS) + " · running since " + work.RunningSince
+	}
+	return rpc.FormatWork(work.Elapsed(now))
+}
+
+func taskLabel(task rpc.TaskSummary, now time.Time) string {
 	text := cli.TerminalText(task.Summary)
 	if d := task.Delivery; d != nil {
 		text = fmt.Sprintf("[delivery] %s · review #%d", text, d.ReviewID)
 		if d.StepID != 0 {
-			elapsed := time.Duration(d.ElapsedUS) * time.Microsecond
+			elapsed := rpc.FormatWork(d.ElapsedUS)
+			if task.Work != nil {
+				elapsed = workAt(task.Work, now)
+			}
 			if task.Status == "active" {
 				text += " · started " + d.StartedAt
 			}
-			text += fmt.Sprintf(" · %s · %s", cli.TerminalText(d.Actor), elapsed.Truncate(time.Second))
+			text += fmt.Sprintf(" · %s · %s", cli.TerminalText(d.Actor), elapsed)
 			if d.Outcome != "" {
 				text += " · " + d.Outcome
 			}
@@ -51,6 +66,15 @@ func taskLabel(task rpc.TaskSummary) string {
 	}
 	if task.Finding != 0 {
 		text += fmt.Sprintf(" · finding #%d", task.Finding)
+	}
+	if a := task.ReviewAttempt; a != nil {
+		text += fmt.Sprintf(" · %s · step %d", a.Actor, a.StepID)
+		if a.Outcome != "" {
+			text += " · " + a.Outcome
+		}
+	}
+	if task.Work != nil {
+		text += " · " + workAt(task.Work, now)
 	}
 	if task.ReviewSuperseded {
 		text += " · superseded by reopening"

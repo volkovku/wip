@@ -7,6 +7,7 @@ import (
 )
 
 func TestPlanLegacy(t *testing.T) {
+	t.Parallel()
 	cmd, db := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
 	path := cmd("server-state").Dir + "/legacy.md"
@@ -60,6 +61,7 @@ func TestPlanLegacy(t *testing.T) {
 }
 
 func TestPlanLegacyRoundTrip(t *testing.T) {
+	t.Parallel()
 	cmd, _ := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
 	id := strings.TrimSpace(run("session-start", "--project-id", "ader", "--issue", "goal", "--branch", "main", "--working-tree", "/missing"))
@@ -87,6 +89,7 @@ func TestPlanLegacyRoundTrip(t *testing.T) {
 }
 
 func TestPlanLegacySubheadings(t *testing.T) {
+	t.Parallel()
 	cmd, _ := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
 	path := cmd("server-state").Dir + "/legacy.md"
@@ -113,6 +116,7 @@ func TestPlanLegacySubheadings(t *testing.T) {
 }
 
 func TestPlanLegacyFence(t *testing.T) {
+	t.Parallel()
 	cmd, _ := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
 	id := strings.TrimSpace(run("session-start", "--project-id", "ader", "--issue", "goal", "--branch", "main", "--working-tree", "/missing"))

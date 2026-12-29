@@ -23,12 +23,15 @@ func TestHistoryResponseTooLarge(t *testing.T) {
 	}
 }
 func TestQueryLimits(t *testing.T) {
+	t.Parallel()
 	writes, db := stepServer(t, time.Now)
 	handler := queryServer(db)
 	if got := sendStep(writes, "plan.import", planThree).Body.String(); !strings.Contains(got, `"revision":1`) {
 		t.Fatal(got)
 	}
 	const limit = 8 << 20
+	const prefix = `{"jsonrpc":"2.0","id":"`
+	padding := strings.Repeat("x", limit)
 	for _, method := range []string{"session.status", "session.next", "task.list", "task.show"} {
 		params := querySession
 		if method == "task.show" {
@@ -51,7 +54,7 @@ func TestQueryLimits(t *testing.T) {
 			size += 49 + len(`,"workflow":`) + len(status["workflow"])
 		}
 		for extra := range 2 {
-			request := `{"jsonrpc":"2.0","id":"` + strings.Repeat("x", size-reply.Body.Len()-1+extra) + `","method":"` + method + `","params":` + params + `}`
+			request := prefix + padding[:size-reply.Body.Len()-1+extra] + `","method":"` + method + `","params":` + params + `}`
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, signed(request))
 			if extra == 0 && (rec.Code != 200 || rec.Body.Len() != size) || extra == 1 && rec.Code != 413 {
@@ -118,6 +121,7 @@ func TestQuerySelectors(t *testing.T) {
 }
 
 func TestQuerySnapshot(t *testing.T) {
+	t.Parallel()
 	writes, db := stepServer(t, time.Now)
 	reads := queryServer(db)
 	start := make(chan struct{})
@@ -178,7 +182,8 @@ func TestQuerySnapshot(t *testing.T) {
 func TestLongTaskRecommendation(t *testing.T) {
 	writes, db := stepServer(t, time.Now)
 	reads := queryServer(db)
-	title := "Three " + strings.Repeat("<", 730000)
+	// Cross the 1024-byte reason boundary while preserving the complete summary.
+	title := "Three " + strings.Repeat("<", 2048)
 	doc := strings.Replace(planThree, "Three", title, 1)
 	if got := sendStep(writes, "plan.import", doc).Body.String(); !strings.Contains(got, `"revision":1`) {
 		t.Fatal(got)

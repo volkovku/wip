@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/volkovku/wip/internal/cli"
 	"github.com/volkovku/wip/internal/rpc"
@@ -42,6 +43,9 @@ func sessionMarkdown(report rpc.SessionExport) string {
 	line("Worktree %s", report.WorkingTree)
 	line("State %s", report.State)
 	line("Progress %d/%d", report.Next.Completed, report.Next.Total)
+	if report.Work != nil {
+		line("Work %s", workAt(report.Work, time.Time{}))
+	}
 	if report.Next.DeliveryTask == nil {
 		line("Next %s (%s) %s", report.Next.Action, report.Next.Actor, report.Next.Reason)
 	}
@@ -56,7 +60,16 @@ func sessionMarkdown(report rpc.SessionExport) string {
 		line("%s", report.Plan.Markdown)
 		text.WriteString("\n## Tasks\n\n")
 		for _, task := range report.Tasks {
-			line("#%d %s %s", task.TaskID, task.Status, taskLabel(task.TaskSummary))
+			line("#%d %s %s", task.TaskID, task.Status, taskLabel(task.TaskSummary, time.Time{}))
+			if task.Work != nil && task.Delivery == nil && !task.ReviewTask {
+				line("Work %s", workAt(task.Work, time.Time{}))
+			}
+			if a := task.ReviewAttempt; a != nil {
+				line("Step %d · started %s", a.StepID, a.StartedAt)
+				if a.FinishedAt != "" {
+					line("Finished %s", a.FinishedAt)
+				}
+			}
 			if d := task.Delivery; d != nil {
 				line("Destination %s", d.Destination)
 				if d.StepID != 0 {

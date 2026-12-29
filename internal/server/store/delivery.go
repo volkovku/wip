@@ -82,6 +82,7 @@ func deliveryTasks(ctx context.Context, tx *sql.Tx, view planView, review int64,
 			task.Status = "blocked"
 			task.unmet = []int64{tasks[0].TaskID}
 		}
+		task.Work = clocks.clock(task.TaskID).work(task.Status, clocks.global)
 		tasks = append(tasks, task)
 	}
 	return tasks, rows.Err()

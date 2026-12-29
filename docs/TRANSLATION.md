@@ -11,6 +11,8 @@ out of Git. A development build without the asset can display originals and
 reports local translation as unavailable. Never distribute that build as an
 offline release.
 
+The [full verification command](tasks/WIP-65-verification.md#run-all-checks) builds a private release and runs both the isolated release test and the embedded translation checks. Use the direct commands below for focused embedded translation checks.
+
 Run the following checks after preparing the payload. The release test needs
 Bubblewrap, user namespaces and the x86-64 glibc libraries under `/lib64`.
 

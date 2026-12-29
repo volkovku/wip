@@ -75,6 +75,7 @@
               <p>Review #{{.ReviewID}} · Destination {{.Destination}}</p>
               {{end}}
               {{with .ReviewMarker}}
+                {{with .ReviewAttempt}}<p>Review · {{.Actor}} · step {{.StepID}}</p>{{end}}
               {{with .ReviewTarget}}<p>Task #{{.}}</p>{{end}}
               {{with .ReviewID}}<p>Decision #{{.}}</p>{{end}}
               {{with .Finding}}<p>Finding #{{.}}</p>{{end}}

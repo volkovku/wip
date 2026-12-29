@@ -36,7 +36,17 @@ npm install --prefix "$browser_prefix" --no-save --ignore-scripts puppeteer-core
 WIP_BROWSER_PREFIX="$browser_prefix" bash scripts/test-dashboard.sh ./wip
 ```
 
-Reuse an existing prefix with the same version if available. Set `WIP_FIREFOX` to an absolute executable path when Firefox is outside PATH. For screenshots, set `WIP_BROWSER_EVIDENCE` to a private directory outside the checkout. Each run creates a fresh screenshot subdirectory.
+Reuse an existing prefix with the same version if available. Set `WIP_FIREFOX` to an absolute executable path when Firefox is outside PATH. With `WIP_BROWSER_PREFIX` exported, use these commands from the repository root.
+
+```sh
+bash scripts/test-dashboard.sh --quick --case approval
+bash scripts/test-dashboard.sh --quick --case timers
+bash scripts/test-dashboard.sh --full --evidence
+```
+
+With no arguments the wrapper runs the full suite against `./wip`. A positional binary path overrides that default. Quick mode runs both focused cases unless `--case` selects one. Approval checks project filters, queued requests, live focus and approval before and after reload. Timers checks active, paused, idle and finished states. Both use 1440 and 320 CSS pixels. Full mode includes translation and checks all seven widths. Each scenario reports elapsed milliseconds.
+
+On a failed browser assertion the wrapper retains a screenshot and prints its path. Use `--evidence` to retain screenshots on success too. Setting `WIP_BROWSER_EVIDENCE` to a private directory outside the checkout enables capture and creates a fresh screenshot subdirectory there.
 
 The wrapper uses a separate network namespace and private XDG directories. It refuses to run without isolation because the service socket is shared across data directories. It checks `server-state` before startup, starts the supplied binary, checks the reported endpoint with `server-state --json`, replaces `/rpc` with `/dashboard/` and opens the page in headless Firefox. It stops the fixture server and removes temporary data on exit.
 

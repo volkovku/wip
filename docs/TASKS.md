@@ -96,6 +96,8 @@ These changes extend the [current workflow](WORKFLOW.md). Priorities indicate de
   - Enforce the review required by `session-next` in `task-start` and `task-done`.
 - [x] [WIP-49 — Add review tasks without revising the approved plan](tasks/WIP-49-review-tasks.md)
   - Mark review rounds and in-scope fixes in the task list without requesting plan approval again.
+- [x] [WIP-66 — Time review rounds and correction work](tasks/WIP-66-review-timing.md)
+  - Track review attempts and show work time across the CLI, dashboard and session export.
 - [x] [WIP-58 — Track worktree delivery after final review](tasks/WIP-58-worktree-delivery.md)
   - Extend `session-review` and `step-start` to record delivery work.
 
@@ -169,3 +171,7 @@ Require `--session-id` and test the CLI and authenticated RPC methods with isola
 - [x] [WIP-61 — Identify the first outstanding session check](tasks/WIP-61-session-check-diagnostics.md)
 - [x] [WIP-62 — Read compact session context](tasks/WIP-62-session-context.md)
 - [x] [WIP-63 — Import an initial plan from standard input](tasks/WIP-63-plan-stdin.md)
+
+## 11. Verification
+
+- [x] [WIP-65 — Measure and speed up verification](tasks/WIP-65-verification.md)

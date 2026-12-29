@@ -10,6 +10,7 @@ import (
 )
 
 func TestCheckpointRecovery(t *testing.T) {
+	t.Parallel()
 	cmd, _ := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
 	id := strings.TrimSpace(run("session-start", "--project-id", "a", "--issue", "goal", "--branch", "main", "--working-tree", "/missing"))
@@ -55,6 +56,7 @@ func TestCheckpointRecovery(t *testing.T) {
 }
 
 func TestCheckpointScopeAndHistory(t *testing.T) {
+	t.Parallel()
 	cmd, _ := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
 	id := strings.TrimSpace(run("session-start", "--project-id", "a", "--issue", "goal", "--branch", "main", "--working-tree", "/missing"))
@@ -121,6 +123,7 @@ func TestCheckpointScopeAndHistory(t *testing.T) {
 }
 
 func TestCheckpointEscapedReport(t *testing.T) {
+	t.Parallel()
 	cmd, _ := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
 	id := strings.TrimSpace(run("session-start", "--project-id", "a", "--issue", "goal", "--branch", "main", "--working-tree", "/missing"))

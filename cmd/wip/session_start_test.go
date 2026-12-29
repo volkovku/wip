@@ -42,6 +42,7 @@ func sessionServerWithScope(t *testing.T) (func(...string) *exec.Cmd, *sql.DB, s
 }
 
 func TestSessionStartPrompt(t *testing.T) {
+	t.Parallel()
 	cmd, db := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
 	args := []string{"session-start", "--project-id", "ader", "--issue", "Preserve link selection across resize", "--branch", "issue/link-navigation", "--working-tree", "/src/ader-links"}
@@ -99,6 +100,7 @@ func checkSessionCounts(t *testing.T, db *sql.DB, projects, sessions int, reads 
 }
 
 func TestSessionStartInvalidUTF8(t *testing.T) {
+	t.Parallel()
 	cmd, db := sessionServer(t)
 	for _, index := range []int{2, 4, 6, 8} {
 		args := []string{"session-start", "--project-id", "ader", "--issue", "prompt", "--branch", "main", "--working-tree", "/missing", "--json"}
@@ -110,7 +112,8 @@ func TestSessionStartInvalidUTF8(t *testing.T) {
 }
 
 func TestSessionStartAliases(t *testing.T) {
-	home, binary, scope := isolated(t)
+	t.Parallel()
+	home, binary, scope := testFixture(t)
 	const key = "test-key"
 	const id = "51a935b3-1f24-4832-92e4-712ce2504917"
 	var calls atomic.Int32
@@ -169,8 +172,13 @@ func TestSessionStartAliases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer owner.Close()
+	done := make(chan struct{})
+	defer func() {
+		owner.Close()
+		<-done
+	}()
 	go func() {
+		defer close(done)
 		for {
 			conn, err := owner.Accept()
 			if err != nil {

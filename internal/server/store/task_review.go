@@ -48,6 +48,11 @@ func RecordTaskReview(db *sql.DB, now func() time.Time) rpc.ReviewActivityWriter
 			scope.TaskID = params.TaskID
 			scope.invocation = params.InvocationID
 			scope.activity = params.Report
+			if report.Decision != "" {
+				if err := finishReviewStep(ctx, tx, scope, at, 0, 0, *params.TaskID, "succeeded"); err != nil {
+					return nil, err
+				}
+			}
 			return &rpc.ReviewActivityResult{StartResult: w.view.StartResult, TaskID: params.TaskID, Revision: report.Revision}, nil
 		})
 	}

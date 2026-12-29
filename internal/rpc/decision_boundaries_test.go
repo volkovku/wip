@@ -10,6 +10,7 @@ import (
 )
 
 func TestDecisionLimits(t *testing.T) {
+	t.Parallel()
 	handler, db := stepServer(t, func() time.Time { return time.UnixMicro(stepEpoch + 9) })
 	project := strings.Repeat("&", 400000)
 	if _, err := db.Exec("INSERT INTO projects VALUES (?)", project); err != nil {

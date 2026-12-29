@@ -13,10 +13,11 @@ type QueryIdentity struct {
 	Approval *string `json:"approval"`
 }
 type SessionNext struct {
-	DeliveryTask *TaskSummary      `json:"delivery_task,omitempty"`
-	ReviewTaskID int64             `json:"review_task_id,omitempty"`
-	Draft        *PlanDraft        `json:"draft,omitempty"`
-	Corrections  []CorrectionState `json:"corrections,omitempty"`
+	DeliveryTask  *TaskSummary      `json:"delivery_task,omitempty"`
+	ReviewTaskID  int64             `json:"review_task_id,omitempty"`
+	ReviewAttempt *ReviewAttempt    `json:"review_attempt,omitempty"`
+	Draft         *PlanDraft        `json:"draft,omitempty"`
+	Corrections   []CorrectionState `json:"corrections,omitempty"`
 	QueryIdentity
 	Goal      string  `json:"goal"`
 	Completed int     `json:"completed"`
@@ -48,6 +49,12 @@ func GetSessionNext(ctx context.Context, endpoint, credential, selector string) 
 
 func (result SessionNext) validNext(raw json.RawMessage, id string) bool {
 	fields := object(raw)
+	if fields["review_attempt"] != nil {
+		delete(fields, "review_attempt")
+		if result.ReviewAttempt == nil || result.ReviewTaskID == 0 || !result.ReviewAttempt.valid("active", result.Action == "correct") {
+			return false
+		}
+	}
 	if !validReviewTaskID(fields, result.ReviewTaskID, result.Action, result.Completed, result.Total) ||
 		!validDeliveryTask(fields, result.DeliveryTask, result.Action, result.Completed, result.Total) {
 		return false
@@ -84,5 +91,6 @@ func sessionNext(ctx context.Context, fields map[string]json.RawMessage, methods
 	if methods.Next == nil {
 		return nil, &Error{CodeMethodNotFound, "Method not found"}
 	}
-	return queryResult(methods.Next(ctx, id))
+	result, err := methods.Next(ctx, id)
+	return timedResult(ctx, result, err)
 }

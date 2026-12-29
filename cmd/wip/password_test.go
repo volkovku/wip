@@ -34,6 +34,7 @@ func rejectPassword(t *testing.T, cmd *exec.Cmd, code int) {
 }
 
 func TestPasswordLimits(t *testing.T) {
+	t.Parallel()
 	home, binary, _ := isolated(t)
 	dir := home + "/config/wip"
 	path := dir + "/dashboard-password"
@@ -151,6 +152,7 @@ func TestPasswordCancellation(t *testing.T) {
 }
 
 func TestPasswordOffline(t *testing.T) {
+	t.Parallel()
 	home, binary, _ := isolated(t)
 	dir := home + "/config/wip"
 	path := dir + "/dashboard-password"
@@ -224,6 +226,7 @@ func TestPasswordOffline(t *testing.T) {
 }
 
 func TestPasswordFreshRoots(t *testing.T) {
+	t.Parallel()
 	home, binary, _ := isolated(t)
 	parent := home + "/parent"
 	if err := os.Mkdir(parent, 0750); err != nil {

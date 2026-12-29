@@ -51,6 +51,15 @@ FROM sessions WHERE session_id=?`, id).Scan(&status.SessionID, &status.ProjectID
 	if err != nil {
 		return status, w, next, err
 	}
+	if err := w.attachWork(ctx, tx); err != nil {
+		return status, w, next, err
+	}
+	for _, clock := range w.clocks.clocks {
+		if clock.recorded {
+			status.Work = w.clocks.sessionWork(w.view.finished)
+			break
+		}
+	}
 	if w.view.paused && !w.view.finished {
 		status.State = "paused"
 	}

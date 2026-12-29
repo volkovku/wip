@@ -126,8 +126,12 @@ func TestEarlyReviewBlockRecovery(t *testing.T) {
 	c := reviewSetup(t)
 	defer output(t, c.cmd("server-stop"))
 	c.run("task-start", "2", "--actor", "Ada")
-	claim := c.run("task-show", "2", "--json")
+	claim, live := taskWithoutWork(t, c.run("task-show", "2", "--json"))
+	if live.RunningSince == "" {
+		t.Fatal("missing live claim clock")
+	}
 	request := c.reviewEvent("task-review", "1", earlyRequest)
+	var held rpc.WorkTime
 	restart := func(parts ...string) {
 		t.Helper()
 		output(t, c.cmd("server-stop"))
@@ -143,9 +147,11 @@ func TestEarlyReviewBlockRecovery(t *testing.T) {
 		if after := c.run("session-history", "--json"); after != before {
 			t.Fatal(after)
 		}
-		if after := c.run("task-show", "2", "--json"); after != claim {
-			t.Fatal(after)
+		after, work := taskWithoutWork(t, c.run("task-show", "2", "--json"))
+		if after != claim || work.RunningSince != "" || work.ElapsedUS < live.ElapsedUS || held != (rpc.WorkTime{}) && held != work {
+			t.Fatal(after, work)
 		}
+		held = work
 	}
 	restart("Check &lt;resize&gt; selection", "Source digest · A")
 	c.expectNext("task-review", `"task_id":1`)

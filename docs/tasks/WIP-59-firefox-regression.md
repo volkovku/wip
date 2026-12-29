@@ -2,6 +2,8 @@
 
 Use the [optional Firefox regression](../INSTALL.md#isolated-firefox-regression) with the built binary, embedded translator and synthetic sessions.
 
+See the [verification guide](WIP-65-verification.md) for the full runner and [focused Firefox cases](../INSTALL.md#isolated-firefox-regression).
+
 ## Acceptance criteria
 
 - Run in a private network namespace with disposable XDG directories. Stop the fixture service and remove temporary data. Keep browser dependencies outside the normal Go build.

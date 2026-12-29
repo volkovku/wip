@@ -70,6 +70,7 @@ func TestSessionHistory(t *testing.T) {
 	}
 }
 func TestHistoryLimit(t *testing.T) {
+	t.Parallel()
 	server, _ := stepServer(t, time.Now)
 	if got := sendStep(server, "plan.import", planThree).Body.String(); !strings.Contains(got, `"revision":1`) {
 		t.Fatal(got)
@@ -151,6 +152,7 @@ func TestCommandHistory(t *testing.T) {
 }
 
 func TestRejectedEnvelopeLimit(t *testing.T) {
+	t.Parallel()
 	server, _ := stepServer(t, time.Now)
 	if got := sendStep(server, "plan.import", planThree).Body.String(); !strings.Contains(got, `"revision":1`) {
 		t.Fatal(got)

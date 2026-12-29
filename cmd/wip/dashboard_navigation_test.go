@@ -7,6 +7,7 @@ import (
 )
 
 func TestDashboardPlanNavigation(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "# Stored original\n## Task 1 First\n")
 	defer output(t, c.cmd("server-stop"))
 	origin := strings.TrimSuffix(strings.TrimSpace(output(t, c.cmd("server-start"))), "/rpc")

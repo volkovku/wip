@@ -1,6 +1,7 @@
 package rpc_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +60,19 @@ func TestTaskOrder(t *testing.T) {
 	}
 	next(`"action":"finished"`)
 	check("task.list", querySession, `"tasks":[{"task_id":4,"status":"closed","summary":"Four"}]`)
+	raw := timedRead(reads, "task.list", querySession)
+	var response struct{ Result rpc.TaskList }
+	if err := json.Unmarshal([]byte(raw), &response); err != nil || len(response.Result.Tasks) != 1 {
+		t.Fatal(raw, err)
+	}
+	work := response.Result.Tasks[0].Work
+	if work == nil || work.ElapsedUS < 0 || work.RunningSince != "" {
+		t.Fatal(raw)
+	}
+	value, err := json.Marshal(work)
+	if err != nil || !strings.Contains(strings.Replace(raw, `"work":`+string(value)+",", "", 1), `"tasks":[{"task_id":4,"status":"closed","summary":"Four"}]`) {
+		t.Fatal(raw, err)
+	}
 	if got := sendStep(reads, "task.list", openThree).Body.String(); !hasErrorCode(got, rpc.CodeInvalidParams) {
 		t.Fatal(got)
 	}

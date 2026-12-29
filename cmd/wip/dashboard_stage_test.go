@@ -7,6 +7,7 @@ import (
 )
 
 func TestDashboardSessionStage(t *testing.T) {
+	t.Parallel()
 	cmd, _ := sessionServer(t)
 	run := func(args ...string) string { return output(t, cmd(args...)) }
 	defer run("server-stop")

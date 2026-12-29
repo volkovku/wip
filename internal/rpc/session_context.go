@@ -8,6 +8,7 @@ import (
 )
 
 type SessionContext struct {
+	Work *WorkTime `json:"work,omitempty"`
 	QueryIdentity
 	State           string             `json:"state"`
 	Branch          string             `json:"branch"`
@@ -105,7 +106,8 @@ func sessionContext(ctx context.Context, fields map[string]json.RawMessage, meth
 	if methods.Context == nil {
 		return nil, &Error{CodeMethodNotFound, "Method not found"}
 	}
-	return queryResult(methods.Context(ctx, id, task))
+	result, err := methods.Context(ctx, id, task)
+	return timedResult(ctx, result, err)
 }
 
 func (result SessionContext) validContext(raw json.RawMessage, id string, task *int64) bool {
@@ -113,7 +115,7 @@ func (result SessionContext) validContext(raw json.RawMessage, id string, task *
 	if !requiredValues(fields, "completed", "total", "blocked", "checks", "claims", "blockers") || fields["task"] == nil || fields["task_id"] == nil || fields["checkpoint"] == nil || fields["source"] == nil || fields["revision"] == nil || fields["approval"] == nil {
 		return false
 	}
-	if !result.valid(id) || result.Goal == "" || result.Branch == "" || result.WorkingTree == "" || result.Reason == "" || !ValidActor(result.Actor) || result.Completed < 0 || result.Total < result.Completed || result.Blocked < 0 || result.Blocked > result.Total-result.Completed {
+	if !result.Work.valid() || !result.valid(id) || result.Goal == "" || result.Branch == "" || result.WorkingTree == "" || result.Reason == "" || !ValidActor(result.Actor) || result.Completed < 0 || result.Total < result.Completed || result.Blocked < 0 || result.Blocked > result.Total-result.Completed {
 		return false
 	}
 	if !validDraft(fields, result.Draft, result.Revision, result.Approval) || !validReviewTaskID(fields, result.ReviewTaskID, result.Action, result.Completed, result.Total) || !validDeliveryTask(fields, result.DeliveryTask, result.Action, result.Completed, result.Total) || !validDecision(result.Revision, result.Approval, result.Action, result.Total, result.Completed, result.ReviewTaskID, result.DeliveryTask) {
@@ -186,7 +188,7 @@ func (task ContextTask) validContextTask(raw json.RawMessage) bool {
 	if !task.TaskSummary.valid() || task.Version <= 0 || task.UnmetPrerequisites == nil || len(task.UnmetPrerequisites) > 3 || task.OmittedPrerequisites < 0 || fields["claim"] == nil || fields["block_reason"] == nil {
 		return false
 	}
-	if task.Claim != nil && !task.Claim.validContextClaim() || task.Status == "active" && task.Claim == nil || task.Status == "open" && task.Claim != nil {
+	if task.Claim != nil && !task.Claim.validContextClaim() || task.ReviewTask && task.Claim != nil || task.Status == "active" && !task.ReviewTask && task.Claim == nil || task.Status == "open" && task.Claim != nil {
 		return false
 	}
 	if task.Status == "blocked" && task.BlockReason == nil && len(task.UnmetPrerequisites) == 0 {

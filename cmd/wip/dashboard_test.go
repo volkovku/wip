@@ -17,6 +17,7 @@ import (
 )
 
 func TestDashboard(t *testing.T) {
+	t.Parallel()
 	home, binary, _ := isolated(t)
 	config := filepath.Join(home, "config")
 	passwordFile := filepath.Join(config, "wip", "dashboard-password")

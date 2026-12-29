@@ -8,6 +8,7 @@ import (
 )
 
 func TestDiscardableDraftBoundary(t *testing.T) {
+	t.Parallel()
 	const small = "# Goal\n## Task 1 Resize"
 	c := newEditor(t, small)
 	defer output(t, c.cmd("server-stop"))
@@ -48,6 +49,7 @@ func TestDiscardableDraftBoundary(t *testing.T) {
 }
 
 func TestPlanFiles(t *testing.T) {
+	t.Parallel()
 	cmd, _ := sessionServer(t)
 	id := strings.TrimSpace(output(t, cmd("session-start", "--project-id", "ader", "--issue", "goal", "--branch", "main", "--working-tree", "/missing")))
 	dir := cmd("server-state").Dir

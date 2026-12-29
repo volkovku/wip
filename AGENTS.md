@@ -28,6 +28,19 @@
 
 ## Verification
 
+Run the [full verification command](docs/tasks/WIP-65-verification.md) after preparing the offline runtime and Firefox dependencies. Set `WIP_BROWSER_PREFIX` to the Puppeteer installation prefix. Use the private directory printed by the runner to inspect each command, exit status, resource report and log.
+
+```sh
+bash scripts/verify.sh
+```
+
+For focused dashboard changes, choose regressions according to the affected behavior.
+
+- Shared plan selectors, approval and navigation between Projects, Session and Full plan require `go test ./cmd/wip -run 'TestDashboard(PlanNavigation|Approval|ProjectsApproval)$'` and `bash scripts/test-dashboard.sh --quick --case approval`.
+- Example presentation in the preview or dashboard requires `go test ./cmd/wip -run TestExamplePresentation` and full Firefox at all seven widths.
+- Deletion, redirects and Activity navigation require `go test ./internal/server/dashboard -run TestDeleteSessionRollback`, `go test ./cmd/wip -run 'TestDashboard(DeleteSession|BulkDelete|Session|PlanNavigation)$'` and full Firefox for open tabs and the activity anchor.
+- Live clocks and stage transitions require `go test ./cmd/wip -run TestDashboardSessionStage` and `bash scripts/test-dashboard.sh --quick --case timers`. Include full Firefox for translated plans, delivery timers and other shared layout changes.
+
 For documentation changes, check relative links, task IDs and consistency between examples and the workflow. Run `git diff --check` and inspect new files with `git status --short`.
 
 Once the Go module exists, format changed Go files with `gofmt` and run the relevant tests followed by the repository checks.

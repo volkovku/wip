@@ -22,10 +22,14 @@ func sessionContext(ctx context.Context, op cli.Operation) error {
 	}
 	var text strings.Builder
 	fmt.Fprintf(&text, "%s · %s · %s\n%s · %s\n%s\n", result.SessionID, cli.TerminalText(result.ProjectID), result.State, cli.TerminalText(result.Branch), cli.TerminalText(result.WorkingTree), cli.TerminalText(result.Goal))
+
 	if result.Revision == nil {
 		fmt.Fprintln(&text, "No plan")
 	} else {
 		fmt.Fprintf(&text, "Revision %d · %s · %d/%d complete · %d blocked\n", *result.Revision, *result.Approval, result.Completed, result.Total, result.Blocked)
+	}
+	if result.Work != nil {
+		fmt.Fprintln(&text, "Work", workText(result.Work))
 	}
 	if draft := result.Draft; draft != nil {
 		fmt.Fprintf(&text, "Draft %d · %s %s\n", draft.Revision, draft.Approval, cli.TerminalText(draft.Reason))
@@ -39,6 +43,12 @@ func sessionContext(ctx context.Context, op cli.Operation) error {
 	}
 	if task := result.Task; task != nil {
 		fmt.Fprintf(&text, "Task #%d · %s · version %d · %s\n", task.TaskID, task.Status, task.Version, cli.TerminalText(task.Summary))
+		if task.Work != nil {
+			fmt.Fprintln(&text, "Task work", workText(task.Work))
+		}
+		if a := task.ReviewAttempt; a != nil {
+			fmt.Fprintf(&text, "Review · %s · step %d\n", a.Actor, a.StepID)
+		}
 		if task.Claim != nil {
 			fmt.Fprintf(&text, "Claim · %s · step %d\n", cli.TerminalText(task.Claim.Actor), task.Claim.StepID)
 		}

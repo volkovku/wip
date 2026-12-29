@@ -10,6 +10,7 @@ import (
 )
 
 func TestPlanStdin(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "")
 	defer output(t, c.cmd("server-stop"))
 	plan := strings.Replace(linkPlan, "\n\n## Requirement 1", "\n\nResize without moving focus.\n\n## Requirement 1", 1) + `
@@ -102,6 +103,7 @@ The selected link opens.
 }
 
 func TestPlanStdinLimit(t *testing.T) {
+	t.Parallel()
 	c := newEditor(t, "")
 	defer output(t, c.cmd("server-stop"))
 	prefix := "# Goal\r\n## Task 3 Three\r\n\t"

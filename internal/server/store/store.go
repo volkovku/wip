@@ -24,10 +24,16 @@ var migrations embed.FS
 
 // Open returns a migrated database for the server owner. The caller must close it.
 func Open(ctx context.Context) (*sql.DB, error) {
-	if !filepath.IsAbs(xdg.DataHome) {
-		return nil, fmt.Errorf("expected an absolute data directory, got %q", xdg.DataHome)
+	return OpenIn(ctx, xdg.DataHome)
+}
+
+// OpenIn opens the server store below an explicit absolute data directory.
+// The caller must close the returned database.
+func OpenIn(ctx context.Context, dataHome string) (*sql.DB, error) {
+	if !filepath.IsAbs(dataHome) {
+		return nil, fmt.Errorf("expected an absolute data directory, got %q", dataHome)
 	}
-	dir := filepath.Join(xdg.DataHome, "wip")
+	dir := filepath.Join(dataHome, "wip")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, fmt.Errorf("create data directory: %w", err)
 	}

@@ -11,9 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Tests link a separate executable with its own abstract socket name.
-var ownerName = "@wip.server"
-
 // The kernel releases this name on process death. It is shared across users,
 // working directories and data homes within the machine's network namespace.
 func acquire() (*net.UnixListener, error) {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/volkovku/wip/internal/rpc"
@@ -32,6 +33,13 @@ func FinishStep(db *sql.DB, now func() time.Time) rpc.StepFinisher {
 				return nil, err
 			}
 			if step.TaskID != nil && params.Outcome == "succeeded" {
+				var review bool
+				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM events WHERE session_id=? AND task_id=? AND kind='review-task-added')", step.SessionID, step.TaskID).Scan(&review); err != nil {
+					return nil, err
+				}
+				if review {
+					return nil, fmt.Errorf("%w. Submit the review decision or correction check to close this attempt", rpc.ErrSessionPending)
+				}
 				if err := checkDeliveryFinish(ctx, tx, step); err != nil {
 					return nil, err
 				}

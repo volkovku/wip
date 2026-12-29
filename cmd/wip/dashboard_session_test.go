@@ -115,6 +115,7 @@ func dashboardStream(t *testing.T, url string) chan string {
 }
 
 func TestDashboardSession(t *testing.T) {
+	t.Parallel()
 	cmd, db := sessionServer(t)
 	run := func(args ...string) string { return strings.TrimSpace(output(t, cmd(args...))) }
 	base := strings.TrimSuffix(run("server-start"), "/rpc") + "/dashboard/"

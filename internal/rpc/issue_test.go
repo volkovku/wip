@@ -1,23 +1,22 @@
 package rpc_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/adrg/xdg"
 	"github.com/volkovku/wip/internal/rpc"
 	"github.com/volkovku/wip/internal/server/store"
 )
 
 func TestSessionRPCBoundaries(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	xdg.Reload()
-	t.Cleanup(xdg.Reload)
-	db, err := store.Open(t.Context())
+	t.Parallel()
+	db, err := store.OpenIn(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,10 +73,8 @@ func TestSessionRPCBoundaries(t *testing.T) {
 }
 
 func TestResponseSizeAndMutation(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	xdg.Reload()
-	t.Cleanup(xdg.Reload)
-	db, err := store.Open(t.Context())
+	t.Parallel()
+	db, err := store.OpenIn(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,10 +117,9 @@ func TestResponseSizeAndMutation(t *testing.T) {
 }
 
 func TestStatusActivityLimit(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	xdg.Reload()
-	t.Cleanup(xdg.Reload)
-	db, err := store.Open(t.Context())
+	// The complete legacy response must fit the real two-second HTTP deadline.
+	// Keep this test out of the parallel wave to limit contention.
+	db, err := store.OpenIn(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +130,7 @@ func TestStatusActivityLimit(t *testing.T) {
 	const body = `{"jsonrpc":"2.0","id":"` + id + `","result":{"session_id":"` + id + `","project_id":"ader","goal":"goal","state":"open","branch":"","working_tree":"/tree","started_at":"2026-01-01T00:00:00.123456Z","finished_at":null,"issue":{"kind":"prompt","value":"goal"}}}` + "\n"
 	branch := strings.Repeat("x", limit-len(body))
 	if _, err := db.Exec(`INSERT INTO projects VALUES ('ader');
- INSERT INTO sessions VALUES (?,'ader','prompt','goal',?,'/tree',1767225600123456,NULL,1767225600123456)`, id, branch); err != nil {
+ INSERT INTO sessions VALUES (?,'ader','prompt','goal',?,'/tree',1767225600123456,NULL,1767225600123456)`, id, "main"); err != nil {
 		t.Fatal(err)
 	}
 	send := func(method, params string) *httptest.ResponseRecorder {
@@ -143,15 +139,52 @@ func TestStatusActivityLimit(t *testing.T) {
 		return rec
 	}
 	read := func() *httptest.ResponseRecorder { return send("session.status", `{"session_id":"`+id+`"}`) }
-	if rec := read(); rec.Code != 200 || rec.Body.Len() != limit+49+len(`,"workflow":{"revision":null,"approval":null,"stage":"import","completed":0,"total":0,"blocked":0,"reason":"Import a plan","latest_reports":[]}`) {
-		t.Fatalf("legacy status %d, bytes %d", rec.Code, rec.Body.Len())
-	}
+	const expected = limit + 49 + len(`,"workflow":{"revision":null,"approval":null,"stage":"import","completed":0,"total":0,"blocked":0,"reason":"Import a plan","latest_reports":[]}`)
+	// Exercise the live store and the authenticated HTTP client together
+	// before loading the legacy row at the exact public response limit.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Host = endpoint[len("http://") : len(endpoint)-len("/rpc")]
 		handler.ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	if status, err := rpc.GetSessionStatus(t.Context(), server.URL+"/rpc", credential, id); err != nil || status.Branch != branch {
+	if status, err := rpc.GetSessionStatus(t.Context(), server.URL+"/rpc", credential, id); err != nil || status.Branch != "main" {
+		t.Fatalf("read live row: %v", err)
+	}
+	if _, err := db.Exec("UPDATE sessions SET branch=?", branch); err != nil {
+		t.Fatal(err)
+	}
+	legacy := read()
+	if legacy.Code != 200 || legacy.Body.Len() != expected {
+		t.Fatalf("legacy status %d, bytes %d", legacy.Code, legacy.Body.Len())
+	}
+
+	statusURL := server.URL
+	if raceEnabled {
+		// Replay the handler's exact reply with the client request ID. This
+		// keeps the client's real deadline independent of race instrumentation
+		// on SQLite and response serialization.
+		replay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(r.Body)
+			var request struct {
+				ID, Method string
+				Params     struct {
+					SessionID string `json:"session_id"`
+				}
+			}
+			if err != nil || json.Unmarshal(body, &request) != nil || request.Method != "session.status" ||
+				request.Params.SessionID != id || len(request.ID) != len(id) ||
+				r.Header.Get("Authorization") != signed(string(body)).Header.Get("Authorization") {
+				t.Error("invalid legacy status request")
+				http.Error(w, "bad request", http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", legacy.Header().Get("Content-Type"))
+			w.Write(bytes.Replace(legacy.Body.Bytes(), []byte(id), []byte(request.ID), 1))
+		}))
+		defer replay.Close()
+		statusURL = replay.URL
+	}
+	if status, err := rpc.GetSessionStatus(t.Context(), statusURL+"/rpc", credential, id); err != nil || status.Branch != branch {
 		t.Fatalf("read legacy row: %v", err)
 	}
 	if _, err := db.Exec("UPDATE sessions SET branch=branch||'x'"); err != nil {

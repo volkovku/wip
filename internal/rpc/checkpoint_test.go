@@ -12,6 +12,7 @@ import (
 const checkpointB = `{"session_id":"` + stepSession + `","report":{"reporter":"Ada","revision":1,"if_event_id":0,"base_commit":"base","initial_snapshot":"/missing","verified_snapshot":"/missing/B","verified_digest":"B","check_refs":[],"environment":{},"next_action":"Review"}}`
 
 func TestCheckpointTaskDetailLimit(t *testing.T) {
+	t.Parallel()
 	server, _ := stepServer(t, time.Now)
 	expectDoneCall(t, server, "plan.import", planThree, `"revision":1`)
 	first := strings.ReplaceAll(checkpointB, "/missing/B", "/missing/A")
@@ -32,6 +33,7 @@ func TestCheckpointTaskDetailLimit(t *testing.T) {
 }
 
 func TestFirstCheckpointTaskDetailLimit(t *testing.T) {
+	t.Parallel()
 	server, _ := stepServer(t, time.Now)
 	doc := strings.Replace(planThree, "Three", `Three\n### Criterion 1\nCorrect`, 1)
 	expectDoneCall(t, server, "plan.import", doc, `"revision":1`)

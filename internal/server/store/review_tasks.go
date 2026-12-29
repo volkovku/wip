@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/volkovku/wip/internal/rpc"
 )
@@ -85,7 +86,7 @@ func addReviewTask(ctx context.Context, tx *sql.Tx, scope *transitionScope, p rp
 			entry.Target = *next.TaskID
 		}
 		for _, task := range tasks {
-			if task.Finding == 0 && (task.Status == "open" && task.ReviewTarget == entry.Target || task.Summary == entry.Summary) {
+			if task.Finding == 0 && (task.Status != "closed" && task.ReviewTarget == entry.Target || task.Summary == entry.Summary) {
 				return result, fmt.Errorf("%w. Review task #%d already exists", rpc.ErrSessionPending, task.TaskID)
 			}
 		}
@@ -147,8 +148,12 @@ func reviewTasks(ctx context.Context, tx *sql.Tx, view planView) ([]taskState, e
 	rows, err := tx.QueryContext(ctx, `SELECT e.event_id,e.kind,coalesce(e.task_id,0),
  CASE WHEN e.kind='review-task-added' THEN a.report END,
  coalesce(json_extract(a.report,'$.review_id'),0),coalesce(json_extract(a.report,'$.finding'),0),
- coalesce(json_extract(a.report,'$.outcome'),''),coalesce(json_extract(a.report,'$.target'),0)
+ coalesce(json_extract(a.report,'$.outcome'),''),coalesce(json_extract(a.report,'$.target'),0),
+ s.step_id, coalesce(start.actor_id,''),s.started_at,s.finished_at,coalesce(s.outcome,''),coalesce(finish.event_id,start.event_id,0)
  FROM events e LEFT JOIN review_activity a USING(event_id)
+ LEFT JOIN steps s ON e.kind='review-task-added' AND s.step_id=(SELECT max(step_id) FROM steps WHERE session_id=e.session_id AND task_id=e.task_id)
+ LEFT JOIN events start ON start.step_id=s.step_id AND start.kind='step-started'
+ LEFT JOIN events finish ON finish.step_id=s.step_id AND finish.kind='step-finished'
  WHERE e.session_id=? AND e.revision=? AND (e.kind IN ('review-task-added','session-review','correction-check','task-reopened')
  OR e.kind='task-review' AND json_extract(a.report,'$.decision') IS NOT NULL)
  ORDER BY e.event_id`, view.SessionID, view.Revision)
@@ -162,7 +167,10 @@ func reviewTasks(ctx context.Context, tx *sql.Tx, view planView) ([]taskState, e
 		var t taskState
 		var raw []byte
 		var kind, outcome string
-		if err := rows.Scan(&t.version, &kind, &t.TaskID, &raw, &t.ReviewID, &t.Finding, &outcome, &t.ReviewTarget); err != nil {
+		var step, started, finished sql.NullInt64
+		var version int64
+		var attempt rpc.ReviewAttempt
+		if err := rows.Scan(&t.version, &kind, &t.TaskID, &raw, &t.ReviewID, &t.Finding, &outcome, &t.ReviewTarget, &step, &attempt.Actor, &started, &finished, &attempt.Outcome, &version); err != nil {
 			return nil, err
 		}
 		// A round is keyed by its target (zero for a final review).
@@ -176,7 +184,7 @@ func reviewTasks(ctx context.Context, tx *sql.Tx, view planView) ([]taskState, e
 		if kind != "review-task-added" {
 			if i, ok := pending[key]; ok {
 				task := &tasks[i]
-				task.version = t.version
+				task.version = max(task.version, t.version)
 				if kind == "task-reopened" {
 					task.ReviewSuperseded = true
 				} else if kind != "correction-check" {
@@ -198,6 +206,17 @@ func reviewTasks(ctx context.Context, tx *sql.Tx, view planView) ([]taskState, e
 		t.reviewDetails = entry.Details
 		t.unmet = []int64{}
 		t.Status = "open"
+		if step.Valid {
+			attempt.StepID = step.Int64
+			attempt.StartedAt = time.UnixMicro(started.Int64).UTC().Format(time.RFC3339Nano)
+			t.version = max(t.version, version)
+			if finished.Valid {
+				attempt.FinishedAt = time.UnixMicro(finished.Int64).UTC().Format(time.RFC3339Nano)
+			} else {
+				t.Status = "active"
+			}
+			t.ReviewAttempt = &attempt
+		}
 		pending[key] = len(tasks)
 		tasks = append(tasks, t)
 	}
@@ -258,6 +277,9 @@ func (w *workflow) present(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, er
 			next.Completed++
 		} else if t.isNext(next) {
 			next.ReviewTaskID = t.TaskID
+			if t.Status == "active" && reviewReady(next, t.TaskID) {
+				next.ReviewAttempt = t.ReviewAttempt
+			}
 		}
 	}
 	ordered := make([]taskState, 0, next.Total)
@@ -286,9 +308,13 @@ func (t taskState) isNext(next rpc.SessionNext) bool {
 	case "review", "verify":
 		return t.ReviewTarget == 0 && t.Finding == 0
 	case "task-review":
-		return t.ReviewTarget == *next.TaskID && t.Finding == 0
+		return next.Actor == "reviewer" && t.ReviewTarget == *next.TaskID && t.Finding == 0
 	case "correct":
-		return next.ReviewTaskID == 0 && len(next.Corrections) > 0 && next.Corrections[0].ReviewID == t.ReviewID
+		for _, correction := range next.Corrections {
+			if correction.Latest == nil || correction.Latest.Outcome != "passed" {
+				return correction.ReviewID == t.ReviewID && correction.Finding == t.Finding
+			}
+		}
 	}
 	return false
 }

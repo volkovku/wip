@@ -586,6 +586,7 @@ Approving a draft reopens closed tasks whose effective requirements, criteria or
 | CLI command | JSON-RPC method | Result |
 | --- | --- | --- |
 | `step-start <name> [--task-id 3]` | `step.start` | Open a named step at session or task scope and return its `step_id` |
+| `step-start <name> --review-task <id> --actor <tdd\|review>` | `step.start` | Time the selected review round or correction |
 | `step-finish <step_id> --outcome <value>` | `step.finish` | Record the finish time and outcome of that open step |
 | `comment-add <text> [--task-id 3] [--actor Ada]` | `comment.add` | Append a comment to the session or task timeline |
 | `decision-add <text> [--task-id 3] [--actor Ada] [--reason <text>]` | `decision.add` | Record a decision and optional rationale in history |
@@ -704,6 +705,12 @@ wip task-add --session-id "$session_id" --review-task --summary "Review #1" \
   --details "Check selection after resize"
 ```
 
+To time a round, start it when the reviewer begins work. Use the ID from `session-next --json` and the exact summary from `task-list`. For example, if the selected round is 11, run
+
+```sh
+wip step-start "Full review #2" --review-task 11 --actor review --session-id "$session_id"
+```
+
 Submit the independent reviewer’s decision with the usual `task-review` or `session-review`. Both decisions close the round. For a revision using review tasks, include both source identifiers on every required session check and decision. A pass with either identifier missing or blank stays in history. Run and report the check with the complete pair before review. Use an empty findings array for approval. If an earlier final approval omitted the source or included findings, the first marked round supersedes that approval. Submit a fresh final review before closing the session. A clean round needs no fixes. Reopening the original task before its first reply closes the pending early round as superseded.
 
 For `changes_requested`, submit one `correction-add` batch as above. Then add the fixes in batch order. Supply the decision event ID and each original finding number. For example, a batch can address finding 2 before finding 1.
@@ -716,9 +723,19 @@ wip task-add --session-id "$session_id" --review-task --summary "Handle an empty
 wip task-list --session-id "$session_id"
 ```
 
+Start a correction with the same selector and actor `tdd`. For example, if the first pending finding has marker 8, run
+
+```sh
+wip step-start "Restore focus after resize" --review-task 8 --actor tdd --session-id "$session_id"
+```
+
 Use `correction-check` once per attempt. A failed check leaves its fix open. A passing check closes the fix without an implementation claim, `task-check` or `task-done`. For the next round, make the fresh early request or repeat final checks on the corrected source, then add `Review #2`. Later slices remain blocked until early approval. After the last early or final correction passes, repeat all required session checks and obtain fresh final approval, even when the source pair has not changed.
 
 `task-list`, `task-show`, the dashboard and `session-export` mark these entries with `[review]` or JSON `review_task: true`. `review_target` identifies the original task for an early review. `review_id` identifies the decision, and `finding` identifies its correction. `session-next` returns the relevant `review_task_id` alongside the ordinary action and target. After an interrupted write, consult `task-list` before retrying. Duplicate rounds and fixes return the existing task ID in the diagnostic and leave progress unchanged.
+
+Timing is optional. A start moves the selected marker from **Open** to **Active** and returns a step ID. Use only one selector. The server rejects a duplicate start, an out-of-order marker and a start during a pause, blocker or pending draft. `task-show --json` and `session-next --json` show the active `review_attempt` with its `actor`, `step_id` and `started_at`. The marker has no claim. If a worker stops, use `step-finish <step_id> --outcome interrupted` with the session ID. An interruption, cancellation, failure or failed correction check keeps the work so far and returns the marker to **Open**. Use a fresh step for a retry. The actual decision or passing correction check closes its marker. A manual success is rejected. After a restart, inspect the existing attempt before retrying.
+
+`task-list` shows review and delivery time. `task-show` and `session-export` also show ordinary task time. `session-status`, `session-context` and `session-export` show the session total. JSON uses `work.elapsed_us` for completed intervals and an optional UTC `work.running_since` for live work. Add the time since this anchor to obtain the current duration. A measured zero has `elapsed_us: 0`. Missing work records leave the field absent. Older corrections count their reported check times. Untimed review decisions alone supply no duration.
 
 ## Decisions and evidence
 
@@ -874,7 +891,7 @@ Under **Projects**, select one or more IDs to follow their sessions. Each count 
 
 Projects and the session overview show **Completed** in green after finish and **Paused** in yellow during a pause. Otherwise, **Open** in gray means there is no plan. The latest plan or draft shows **Wait approve** in orange, **Rejected** in red or **Active** in blue after approval. Discarding a draft restores the approved stage. The overview keeps the plan and draft decisions visible.
 
-**Active** and **Completed** show work time beside the stage. The timer starts at `0s` and counts recorded steps and checks across all tasks and the session. Overlap counts once. Pauses, session blockers and idle gaps add no time. A blocked task stops contributing while other work continues. The browser updates running timers each second. Completion freezes the total.
+**Active** and **Completed** show work time beside the stage. The timer starts at `0s` and counts recorded steps and checks across all tasks and the session. Overlap counts once. Pauses, session blockers, pending drafts and idle gaps add no time. A named research step before the first approval counts as recorded work. Waiting for approval without a step adds nothing. A blocked task stops contributing while other work continues. The browser updates running timers each second. Completion freezes the total.
 
 The index, session overview and Activity page update after committed changes. If the browser disconnects, it keeps the last view and refreshes on reconnect. After a server restart, check the endpoint with `wip server-state`.
 

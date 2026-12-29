@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/volkovku/wip/internal/cli"
 	"github.com/volkovku/wip/internal/server/bootstrap"
@@ -23,7 +24,10 @@ func sessionNext(ctx context.Context, op cli.Operation) error {
 		text += fmt.Sprintf("Details available via wip task-show %d --session-id %s\n", *result.TaskID, result.SessionID)
 	}
 	if task := result.DeliveryTask; task != nil {
-		text += fmt.Sprintf("#%d %s %s\n", task.TaskID, task.Status, taskLabel(*task))
+		text += fmt.Sprintf("#%d %s %s\n", task.TaskID, task.Status, taskLabel(*task, time.Now()))
+	}
+	if a := result.ReviewAttempt; a != nil {
+		text += fmt.Sprintf("Review · %s · step %d · started %s\n", a.Actor, a.StepID, a.StartedAt)
 	}
 	if result.ReviewTaskID != 0 {
 		text += fmt.Sprintf("[review] wip task-show %d --session-id %s\n", result.ReviewTaskID, result.SessionID)

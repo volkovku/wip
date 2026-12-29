@@ -20,6 +20,9 @@ func StartStep(db *sql.DB, now func() time.Time) rpc.StepStarter {
 			if paused {
 				return nil, rpc.ErrSessionPaused
 			}
+			if params.ReviewTask != nil {
+				return startReviewStep(ctx, tx, step, at, params)
+			}
 			if params.DeliveryTask != nil {
 				return startDelivery(ctx, tx, step, at, params)
 			}

@@ -19,7 +19,16 @@ func TaskShow(db *sql.DB) func(context.Context, string, int64) (rpc.TaskDetail, 
 			return rpc.TaskDetail{}, err
 		}
 		defer tx.Rollback()
-		return taskDetail(ctx, tx, id, task)
+		result, err := taskDetail(ctx, tx, id, task)
+		if err != nil {
+			return result, err
+		}
+		clocks, err := readTaskClocks(ctx, tx, id)
+		if err != nil {
+			return result, err
+		}
+		result.Work = clocks.clock(task).work(result.Status, clocks.global)
+		return result, nil
 	}
 }
 func checkTaskSize(ctx context.Context, tx *sql.Tx, id string, task int64, revision *int64) error {
@@ -81,6 +90,9 @@ func verifyTaskSize(detail rpc.TaskDetail) error {
 	longestApproval := "approved"
 	detail.Approval = &longestApproval
 	detail.Version = math.MaxInt64
+	// A later step or hold can add a live anchor and grow the recorded total
+	// without changing the handoff or the plan. Reserve the longest wire form.
+	detail.Work = &rpc.WorkTime{ElapsedUS: math.MaxInt64, RunningSince: "2026-01-01T00:00:00.123456Z"}
 	raw, err := json.Marshal(detail)
 	if err != nil {
 		return err

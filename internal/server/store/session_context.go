@@ -21,7 +21,7 @@ func SessionContext(db *sql.DB) func(context.Context, string, *int64) (rpc.Sessi
 			return rpc.SessionContext{}, err
 		}
 		result := rpc.SessionContext{
-			QueryIdentity: next.QueryIdentity, State: status.State, Completed: next.Completed, Total: next.Total, Blocked: w.blocked,
+			Work: status.Work, QueryIdentity: next.QueryIdentity, State: status.State, Completed: next.Completed, Total: next.Total, Blocked: w.blocked,
 			Action: next.Action, TaskID: next.TaskID, ReviewTaskID: next.ReviewTaskID, DeliveryTask: next.DeliveryTask, Draft: next.Draft,
 			Claims: []rpc.ContextClaim{}, Blockers: []rpc.ContextBlock{}, Source: w.source,
 		}

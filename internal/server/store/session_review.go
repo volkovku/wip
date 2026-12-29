@@ -47,6 +47,9 @@ func RecordReview(db *sql.DB, now func() time.Time) rpc.ReviewWriter {
 			scope.actor = &params.Report.Reporter
 			scope.revision = &view.Revision
 			scope.review = params.Report
+			if err := finishReviewStep(ctx, tx, scope, at, 0, 0, 0, "succeeded"); err != nil {
+				return nil, err
+			}
 			return &rpc.ReviewResult{StartResult: view.StartResult, Revision: view.Revision, Decision: params.Report.Decision, Reporter: params.Report.Reporter}, nil
 		})
 	}

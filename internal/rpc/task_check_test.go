@@ -159,6 +159,7 @@ func TestCheckClientReplies(t *testing.T) {
 	}
 }
 func TestCheckLimits(t *testing.T) {
+	t.Parallel()
 	server, db := stepServer(t, time.Now)
 	const project = "long-project-identifier-for-size-boundary-tests"
 	if _, err := db.Exec("INSERT INTO projects VALUES (?); UPDATE sessions SET project_id=?", project, project); err != nil {

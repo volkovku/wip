@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,30 +32,48 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func buildBinary(t *testing.T, variable string) (string, string, string, error) {
-	t.Helper()
-	home := t.TempDir()
-	scope := "@wip.test." + rand.Text()
-	binary := filepath.Join(home, "wip")
-	build := exec.Command("go", "build", "-tags=wiptest", "-trimpath", "-ldflags", "-X github.com/volkovku/wip/internal/server/bootstrap."+variable+"="+scope, "-o", binary, ".")
+var sharedCLI = sync.OnceValues(func() (string, error) {
+	return buildTestCLI(buildDir, "testBuildID")
+})
+
+var buildDir string
+
+func TestMain(m *testing.M) {
+	var err error
+	buildDir, err = os.MkdirTemp("/var/tmp", "wip-test-cli.*")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	status := m.Run()
+	if err := os.RemoveAll(buildDir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		status = 1
+	}
+	os.Exit(status)
+}
+
+func buildTestCLI(dir, variable string) (string, error) {
+	marker := rand.Text()
+	binary := filepath.Join(dir, "wip")
+	build := exec.Command("go", "build", "-tags=wiptest", "-trimpath", "-ldflags", "-X github.com/volkovku/wip/internal/server/bootstrap."+variable+"="+marker, "-o", binary, ".")
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build wip: %v: %s", err, out)
+		return "", fmt.Errorf("build wip: %w: %s", err, out)
 	}
-	// Fail before launching if the test executable lacks the isolated name.
 	image, err := os.ReadFile(binary)
-	if err != nil || !bytes.Contains(image, []byte(scope)) {
-		return "", "", "", errors.New("missing test ownership scope")
+	if err != nil || !bytes.Contains(image, []byte(marker)) {
+		return "", errors.New("missing test ownership hook")
 	}
-	return home, binary, scope, nil
+	return binary, nil
 }
 
 func TestIsolationGuard(t *testing.T) {
-	if _, _, _, err := buildBinary(t, "misspelledName"); err == nil {
-		t.Fatal("accepted a binary without the test socket override")
+	if _, err := buildTestCLI(t.TempDir(), "misspelledName"); err == nil || err.Error() != "missing test ownership hook" {
+		t.Fatalf("expected a missing test ownership hook: %v", err)
 	}
 }
-
 func TestServerReadiness(t *testing.T) {
+	t.Parallel()
 	home, binary, scope := isolated(t)
 	runtime := filepath.Join(home, "runtime")
 	data := filepath.Join(home, "data")
@@ -143,6 +162,7 @@ func TestServerReadiness(t *testing.T) {
 }
 
 func TestServerCleanupAfterRestart(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"normal", "missing discovery record"} {
 		t.Run(name, func(t *testing.T) {
 			var scope string
@@ -189,7 +209,7 @@ func testOwner(t *testing.T, scope string) *os.Process {
 }
 
 // A test can restart the server several times. Resolve the current owner of
-// its private socket before t.TempDir removes the binary and runtime record.
+// its private socket before cleanup removes the binary and runtime record.
 func stopTestServer(t *testing.T, binary, scope string) {
 	t.Helper()
 	pid, id, err := testPeer(scope)
@@ -211,7 +231,7 @@ func stopTestServer(t *testing.T, binary, scope string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, "server-stop")
-	cmd.Env = []string{"XDG_RUNTIME_DIR=" + filepath.Dir(binary) + "/runtime"}
+	cmd.Env = []string{"WIP_TEST_SCOPE=" + scope, "TMPDIR=/var/tmp", "GOTMPDIR=/var/tmp", "XDG_RUNTIME_DIR=" + filepath.Dir(binary) + "/runtime"}
 	if err := cmd.Run(); err == nil {
 		return
 	}
@@ -279,6 +299,7 @@ func testPeer(scope string) (int, string, error) {
 }
 
 func TestProvisionalServer(t *testing.T) {
+	t.Parallel()
 	home, binary, _ := isolated(t)
 	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
@@ -324,11 +345,33 @@ func TestProvisionalServer(t *testing.T) {
 
 func isolated(t *testing.T) (string, string, string) {
 	t.Helper()
-	home, binary, scope, err := buildBinary(t, "ownerName")
+	home, binary, scope := testFixture(t)
+	t.Cleanup(func() { stopTestServer(t, binary, scope) })
+	return home, binary, scope
+}
+
+// A synthetic owner manages its own listener. Only real server fixtures
+// need stopTestServer to probe and verify a peer at cleanup.
+func testFixture(t *testing.T) (string, string, string) {
+	t.Helper()
+	shared, err := sharedCLI()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { stopTestServer(t, binary, scope) })
+	scope := "@wip.test." + rand.Text()
+	home := filepath.Join(buildDir, scope)
+	if err := os.Mkdir(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(home); err != nil {
+			t.Error(err)
+		}
+	})
+	binary := filepath.Join(home, "wip")
+	if err := os.Link(shared, binary); err != nil {
+		t.Fatal(err)
+	}
 	return home, binary, scope
 }
 
@@ -339,7 +382,7 @@ func command(t *testing.T, binary, dir, data string, args ...string) *exec.Cmd {
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = dir
-	cmd.Env = []string{"HOME=" + home, "XDG_DATA_HOME=" + data, "XDG_RUNTIME_DIR=" + home + "/runtime", "TMPDIR=/var/tmp", "GOTMPDIR=/var/tmp"}
+	cmd.Env = []string{"WIP_TEST_SCOPE=" + filepath.Base(home), "HOME=" + home, "XDG_DATA_HOME=" + data, "XDG_RUNTIME_DIR=" + home + "/runtime", "TMPDIR=/var/tmp", "GOTMPDIR=/var/tmp"}
 	cmd.WaitDelay = 5 * time.Second
 	return cmd
 }
@@ -366,6 +409,7 @@ func failure(t *testing.T, cmd *exec.Cmd, hint string) {
 }
 
 func TestCompetingStarts(t *testing.T) {
+	t.Parallel()
 	home, binary, _ := isolated(t)
 	dirs := []string{t.TempDir(), t.TempDir()}
 	data := []string{home + "/data1", home + "/data2"}
@@ -402,6 +446,7 @@ func TestCompetingStarts(t *testing.T) {
 }
 
 func TestStartupRecovery(t *testing.T) {
+	t.Parallel()
 	home, binary, _ := isolated(t)
 	data := home + "/data"
 	start := func() *exec.Cmd { return command(t, binary, home, data, "server-start", "--json") }
@@ -452,6 +497,7 @@ func TestStartupRecovery(t *testing.T) {
 }
 
 func TestUnsafeDiscovery(t *testing.T) {
+	t.Parallel()
 	home, binary, scope := isolated(t)
 	data := home + "/data"
 	path := home + "/runtime/wip/server.json"
@@ -587,6 +633,7 @@ func TestShutdownRecovery(t *testing.T) {
 }
 
 func TestDrainOnStop(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"normal", "successor"} {
 		t.Run(name, func(t *testing.T) { drainOnStop(t, name == "successor") })
 	}
@@ -693,6 +740,7 @@ func drainOnStop(t *testing.T, successor bool) {
 }
 
 func TestOfflineCommands(t *testing.T) {
+	t.Parallel()
 	home, binary, _ := isolated(t)
 	data := home + "/data"
 	const session = "51a935b3-1f24-4832-92e4-712ce2504917"
@@ -728,6 +776,7 @@ func TestOfflineCommands(t *testing.T) {
 }
 
 func TestDistinctOwnershipScopes(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for _, name := range []string{"first", "second"} {
 		t.Run(name, func(t *testing.T) {
@@ -737,5 +786,50 @@ func TestDistinctOwnershipScopes(t *testing.T) {
 			}
 			seen[scope] = true
 		})
+	}
+}
+
+func TestTestScopeValidation(t *testing.T) {
+	t.Parallel()
+	home, binary, scope := isolated(t)
+	for _, value := range []string{"", "@wip.server", "@wip.test.", scope + "/", "@wip.test." + strings.Repeat("x", 26)} {
+		cmd := command(t, binary, home, home+"/data", "server-state")
+		cmd.Env = append(cmd.Env, "WIP_TEST_SCOPE="+value)
+		if out, err := cmd.CombinedOutput(); err == nil || !bytes.Contains(out, []byte("invalid test ownership scope")) {
+			t.Fatalf("scope %q: %s (%v)", value, out, err)
+		}
+	}
+}
+
+func TestIndependentServers(t *testing.T) {
+	t.Parallel()
+	first, a, one := isolated(t)
+	second, b, two := isolated(t)
+	if one == two {
+		t.Fatal("duplicate ownership scope")
+	}
+	left, err := os.Stat(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, err := os.Stat(b)
+	if err != nil || !os.SameFile(left, right) {
+		t.Fatal("fixtures must share the compiled CLI")
+	}
+	run := func(home, binary, action string) string {
+		return output(t, command(t, binary, home, home+"/data", action))
+	}
+	x, y := run(first, a, "server-start"), run(second, b, "server-start")
+	if x == y || testOwner(t, one).Pid == testOwner(t, two).Pid {
+		t.Fatal("fixtures shared a server")
+	}
+	run(first, a, "server-stop")
+	if got := run(second, b, "server-state"); got != "running "+y {
+		t.Fatal(got)
+	}
+	run(first, a, "server-start")
+	run(second, b, "server-stop")
+	if got := run(first, a, "server-state"); !strings.HasPrefix(got, "running ") {
+		t.Fatal(got)
 	}
 }

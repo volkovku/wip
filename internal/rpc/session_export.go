@@ -13,6 +13,7 @@ import (
 type SessionExporter func(context.Context, string) (SessionExport, error)
 
 type SessionExport struct {
+	Work              *WorkTime         `json:"work,omitempty"`
 	ActiveCorrections []CorrectionState `json:"active_corrections"`
 	AgentReports      bool              `json:"agent_reports"`
 	CurrentSource     *Source           `json:"current_source"`
@@ -98,7 +99,7 @@ func sessionExport(ctx context.Context, fields map[string]json.RawMessage, read 
 	if errors.Is(err, ErrExportTooLarge) {
 		return nil, nil
 	}
-	return queryResult(report, err)
+	return timedResult(ctx, report, err)
 }
 
 var ErrExportTooLarge = errors.New("session export exceeds 8 MiB")
@@ -121,7 +122,10 @@ func (size *ExportBudget) Add(value any) error {
 
 func (r SessionExport) valid(raw json.RawMessage, id string) bool {
 	fields := object(raw)
-	if len(fields) != 14 || !requiredValues(fields, "agent_reports", "tasks", "decisions", "active_corrections", "evidence", "next") || fields["checkpoint"] == nil || fields["plan"] == nil || fields["current_source"] == nil || !r.AgentReports || r.SessionID != id || !validProjectID(r.ProjectID) || strings.TrimSpace(r.Branch) == "" || strings.TrimSpace(r.WorkingTree) == "" {
+	if fields["work"] != nil {
+		delete(fields, "work")
+	}
+	if !r.Work.valid() || len(fields) != 14 || !requiredValues(fields, "agent_reports", "tasks", "decisions", "active_corrections", "evidence", "next") || fields["checkpoint"] == nil || fields["plan"] == nil || fields["current_source"] == nil || !r.AgentReports || r.SessionID != id || !validProjectID(r.ProjectID) || strings.TrimSpace(r.Branch) == "" || strings.TrimSpace(r.WorkingTree) == "" {
 		return false
 	}
 	next := r.Next

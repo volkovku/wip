@@ -4,7 +4,9 @@ import {readlinkSync, writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {join} from 'node:path'
 
-const [binary, prefix, firefox] = process.argv.slice(2)
+const [binary, prefix, firefox, mode, selected, evidence] = process.argv.slice(2)
+const quick = mode === "quick"
+const capture = evidence === "1"
 const require = createRequire(join(prefix, 'package.json'))
 const packageDir = join(prefix, 'node_modules', 'puppeteer-core')
 assert.equal(require(join(packageDir, 'package.json')).version, '26.3.0')
@@ -68,7 +70,7 @@ try {
   const value=selector=>page.$eval(selector,el=>el.value)
   const visibleText=()=>page.evaluate(()=>document.body.innerText)
   const waitText=text=>page.waitForFunction(t=>document.body.innerText.includes(t),{},text)
-  const widths = [1920, 1440, 1024, 768, 576, 375, 320]
+  const widths = quick ? [1440, 320] : [1920, 1440, 1024, 768, 576, 375, 320]
   const resize=async width=>{
     await page.setViewport({width,height:width>500?920:820})
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
@@ -89,7 +91,7 @@ try {
           tabler:getComputedStyle(doc).getPropertyValue('--tblr-blue').trim(),csp:window.violations}
       })
       sizes.push([metrics.width,metrics.surface])
-      if(width===1440 || width===320) await page.screenshot({path:dir+'/screens/'+name+'-'+width+'.png'})
+      if(capture && (width===1440 || width===320)) await page.screenshot({path:dir+'/screens/'+name+'-'+width+'.png'})
       assert.equal(metrics.width,width)
       assert(metrics.tabler, name+' is missing the Tabler CSS')
       assert(metrics.scroll<=metrics.client+1 && metrics.surface>=metrics.client-40,name+' '+JSON.stringify(metrics))
@@ -270,7 +272,7 @@ try {
     await page.waitForSelector(approve(first)+':disabled')
     assert.match(session(first,'plan-show'),/approved/)
     assert.match(session(stale,'plan-show'),/pending/)
-    await checkSessionClock(first)
+    if (!quick) await scenario("timers", () => checkSessionClock(first))
     const full=sessionUrl(stale)+'/plan?revision=2'
     await go(full)
     assert(await page.$('#approve-plan'))
@@ -282,6 +284,7 @@ try {
     assert.match(session(stale,'plan-show'),/approved/)
     await go(full)
     assert.equal(await page.$('#approve-plan'),null)
+    if (quick) return
     await go(root)
     await page.click(select(other))
     await page.click(group('A'))
@@ -423,6 +426,7 @@ try {
     }
     await checkPlan(true)
     await inspect('pending',{example:true})
+    await scenario("translation", async () => {
       await page.focus('#russian')
       await page.keyboard.press('Enter')
       await page.waitForFunction(()=>document.querySelector('#russian').getAttribute('aria-pressed')==='true' ||
@@ -434,6 +438,7 @@ try {
       await page.click('#original')
       await waitText('Keep the selected link visible')
       await checkPlan(true)
+    })
     await clickLink('#approve-plan')
     await go(plan+'1')
     await checkPlan(false)
@@ -641,7 +646,7 @@ try {
     assert.equal(initial.rows,20)
     assert(initial.top<0 && Math.abs(initial.y)<=1)
     const total=Number(initial.range.split(' of ')[1])
-    await page.screenshot({path:dir+'/screens/before.png'})
+    if (capture) await page.screenshot({path:dir+'/screens/before.png'})
     for(let i=1;i<=5;i++) {
       session(id,'step-start','Step '+i,'--task-id','1')
       await page.waitForFunction(count=>window.observations.some(m=>m.range.endsWith(' of '+count)),{polling:5},total+i)
@@ -649,7 +654,7 @@ try {
     await new Promise(resolve=>setTimeout(resolve,800))
     const result=await page.evaluate(id=>({observations:window.observations,settled:document.getElementById(id)?.getBoundingClientRect().top}),initial.base)
     console.log('Updates and settled position',JSON.stringify(result))
-    await page.screenshot({path:dir+'/screens/after.png'})
+    if (capture) await page.screenshot({path:dir+'/screens/after.png'})
     await go(details+'/activity?size=20')
     const before=await page.$eval('#timeline article',el=>el.id)
     session(id,'comment-add','Newest activity')
@@ -743,14 +748,39 @@ try {
     console.log('Only the pending draft offers approval')
   }
 
-  await checkLiveDecisionFocus()
-  await checkQueuedApproval()
-  await checkProjectApproval()
-  await checkProjects()
-  await checkKeyboard()
-  await checkLongText()
-  await checkAnchor()
-  await checkReviews()
+  async function scenario(name, run) {
+    const start = performance.now()
+    try {
+      await run()
+    } finally {
+      console.log("Scenario", name, (performance.now()-start).toFixed(0)+" ms")
+    }
+  }
+
+  if (selected !== "timers") {
+    await scenario("approval-focus", checkLiveDecisionFocus)
+    await scenario("approval-queue", checkQueuedApproval)
+    await scenario("approval", checkProjectApproval)
+  }
+  if (quick && selected !== "approval") {
+    await scenario("timers", async () => {
+      const id = create("Timers", "Measure active work")
+      const file = join(dir, "timers.md")
+      writeFileSync(file, "# Timers\n## Task 1 First\n")
+      session(id, "plan-import", file)
+      session(id, "plan-approve", "--revision", "1")
+      await go(root)
+      await inspect("timers")
+      await checkSessionClock(id)
+    })
+  }
+  if (!quick) {
+    await scenario("projects-and-translation", checkProjects)
+    await scenario("translated-keyboard", checkKeyboard)
+    await scenario("long-text", checkLongText)
+    await scenario("activity-anchor", checkAnchor)
+    await scenario("reviews", checkReviews)
+  }
   await go(root)
   const before = await visibleText()
   cli('server-stop')
