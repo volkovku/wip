@@ -114,3 +114,44 @@ func TestTranslatedPlanRefreshesProgressBeforeRendering(t *testing.T) {
 		t.Fatal("translated preview must include the task claim made during translation")
 	}
 }
+
+func TestQuestionTranslation(t *testing.T) {
+	provider := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if err := r.ParseForm(); err != nil {
+			return nil, err
+		}
+		text := r.Form.Get("q")
+		if strings.Contains(text, "Private answer") || !strings.Contains(text, "Where?") || !strings.Contains(text, "File") {
+			t.Errorf("provider payload %q", text)
+		}
+		translated := strings.NewReplacer("Where?", "Где?", "File", "Файл").Replace(text)
+		body, err := json.Marshal([]any{[][]string{{translated, text}}})
+		if err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+	})
+	view, _, _, plan := translationFixture(t, "# Settings\n## Question 8 Where?\n- File\n- Memory\n", provider)
+	page := previewPage(t, view, plan)
+	tag := regexp.MustCompile(`data-answers="([^"]+)"`).FindStringSubmatch(page)
+	if tag == nil {
+		t.Fatal("missing answer binding")
+	}
+	if got := translatePreview(t, view, plan, decisionTag(page), 200); !strings.Contains(got, "Где?") || !strings.Contains(got, "Файл") {
+		t.Fatal(got)
+	}
+	req := httptest.NewRequest("POST", strings.Replace(plan, "/plan?", "/plan/answers?", 1), strings.NewReader(`{"answers":[{"question_id":8,"text":"Private answer"}]}`))
+	req.Header.Set("Origin", "http://"+req.Host)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Wip-Answers", tag[1])
+	w := httptest.NewRecorder()
+	view.ServeHTTP(w, req)
+	if w.Code != 204 {
+		t.Fatal(w.Code)
+	}
+	translatePreview(t, view, plan, decisionTag(page), 409)
+	current := previewPage(t, view, plan)
+	if got := translatePreview(t, view, plan, decisionTag(current), 200); !strings.Contains(got, "Private answer") || strings.Contains(got, "Submit answers") {
+		t.Fatal(got)
+	}
+}

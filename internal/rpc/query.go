@@ -103,12 +103,16 @@ func (q QueryIdentity) valid(session string) bool {
 	return q.Approval != nil && (PlanRevision{StartResult: q.StartResult, Revision: *q.Revision, Approval: *q.Approval}).valid(session)
 }
 
+func (draft PlanDraft) validQuestionState() bool {
+	return draft.QuestionState == "" || draft.Approval == "pending" && (draft.QuestionState == "answer" || draft.QuestionState == "revise")
+}
+
 func validDraft(fields map[string]json.RawMessage, draft *PlanDraft, revision *int64, approval *string) bool {
 	if fields["draft"] == nil {
 		return draft == nil
 	}
 	delete(fields, "draft")
-	return draft != nil && revision != nil && approval != nil && *approval == "approved" && draft.Revision > *revision && (draft.Approval == "pending" && draft.Reason == "" || draft.Approval == "rejected" && draft.Reason != "")
+	return draft != nil && draft.validQuestionState() && revision != nil && approval != nil && *approval == "approved" && draft.Revision > *revision && (draft.Approval == "pending" && draft.Reason == "" || draft.Approval == "rejected" && draft.Reason != "")
 }
 
 func validReviewTaskID(fields map[string]json.RawMessage, id int64, action string, completed, total int) bool {
@@ -138,7 +142,7 @@ func validDeliveryTask(fields map[string]json.RawMessage, task *TaskSummary, act
 	return false
 }
 
-func validDecision(revision *int64, approval *string, action string, total, completed int, reviewTaskID int64, delivery *TaskSummary) bool {
+func validDecision(revision *int64, approval *string, draft *PlanDraft, action string, total, completed int, reviewTaskID int64, delivery *TaskSummary) bool {
 	if revision == nil {
 		return approval == nil && total == 0 && completed == 0 && (action == "import" || action == "finished" || action == "session-resume")
 	}
@@ -148,6 +152,8 @@ func validDecision(revision *int64, approval *string, action string, total, comp
 	switch action {
 	case "finished", "session-resume":
 		return *approval == "pending" || *approval == "approved" || *approval == "rejected"
+	case "answer", "revise":
+		return *approval == "pending" || *approval == "approved" && draft != nil && draft.QuestionState == action
 	case "approve":
 		return *approval == "pending"
 	case "correct":

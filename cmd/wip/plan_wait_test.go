@@ -18,9 +18,9 @@ type planWaiter struct {
 	output chan string
 }
 
-func startPlanWait(c editorCLI, revision string) *planWaiter {
+func startPlanWait(c editorCLI, revision string, flags ...string) *planWaiter {
 	c.t.Helper()
-	waiter := &planWaiter{cmd: c.cmd("plan-wait", "--session-id", c.id, "--revision", revision, "--json"), first: make(chan struct{}), output: make(chan string, 1)}
+	waiter := &planWaiter{cmd: c.cmd(append([]string{"plan-wait", "--session-id", c.id, "--revision", revision, "--json"}, flags...)...), first: make(chan struct{}), output: make(chan string, 1)}
 	waiter.cmd.Stderr = &waiter.stderr
 	stdout, err := waiter.cmd.StdoutPipe()
 	if err != nil {

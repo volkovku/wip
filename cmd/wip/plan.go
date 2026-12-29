@@ -37,7 +37,9 @@ func planError(err error) error {
 		case rpc.CodeRetiredTask:
 			return errors.New("retired task ID. Use a new ID")
 		case rpc.CodeDuplicatePlanID:
-			return errors.New("duplicate task, requirement or criterion ID")
+			return errors.New("duplicate task, requirement or criterion ID. Check question IDs too")
+		case rpc.CodeQuestions:
+			return rpc.ErrQuestions
 		case rpc.CodeUnmappedCriteria:
 			return rpc.ErrUnmappedCriteria
 		case rpc.CodeInvalidPlan:

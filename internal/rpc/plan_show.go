@@ -8,6 +8,8 @@ import (
 )
 
 type PlanScope struct {
+	Answers   []Answer   `json:"answers,omitempty"`
+	Questions []Question `json:"questions,omitempty"`
 	PlanRevision
 	Draft              *PlanDraft `json:"draft,omitempty"`
 	Goal               string     `json:"goal"`
@@ -41,7 +43,7 @@ func (result PlanScope) validScope(selector PlanSelector, fields map[string]json
 		return false
 	}
 	if draft := result.Draft; draft != nil {
-		if selector.Revision != nil || result.Approval != "approved" || draft.Revision <= result.Revision || draft.Approval != "pending" && draft.Approval != "rejected" || len(object(fields["draft"])) != 2 {
+		if !draft.validQuestionState() || selector.Revision != nil || result.Approval != "approved" || draft.Revision <= result.Revision || draft.Approval != "pending" && draft.Approval != "rejected" || draft.Reason != "" || object(fields["draft"])["reason"] != nil || (draft.QuestionState == "" && object(fields["draft"])["question_state"] != nil) {
 			return false
 		}
 	} else if fields["draft"] != nil {
@@ -54,7 +56,7 @@ func (result PlanScope) validScope(selector PlanSelector, fields map[string]json
 		}
 		seen[rule.ID] = true
 	}
-	return validCheckNames(result.SessionChecks)
+	return validCheckNames(result.SessionChecks) && validQuestions(result.Questions) && answersMatch(result.Questions, result.Answers) && (result.Approval != "approved" || len(result.Questions) == 0)
 }
 
 func planShow(ctx context.Context, fields map[string]json.RawMessage, read PlanScopeReader) (json.RawMessage, *Error) {

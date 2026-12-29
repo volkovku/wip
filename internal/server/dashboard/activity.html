@@ -45,6 +45,7 @@
         <strong>{{eventLabel .Kind}}</strong> · {{if .Observed}}Observed {{end}}{{template "time" .Time}}
         <p>{{with .Actor}}{{.}} · {{end}}{{with .Revision}}Revision {{.}} · {{end}}{{with .TaskID}}Task #{{.}} · {{end}}{{with .StepID}}Step #{{.}} · {{end}}{{with .Outcome}}{{.}} · {{end}}<a href="?view=commands&amp;task={{if $.Filter}}{{$.Filter}}{{end}}&amp;size={{$.Page.Size}}&amp;at={{.InvocationID}}#call-{{.InvocationID}}">Call #{{.InvocationID}}</a></p>
         {{with .Text}}<p>{{.}}</p>{{end}}
+        {{range .Answers}}<p>Question {{.QuestionID}} · {{if .OptionID}}{{.OptionID}}. {{.Label}}{{else}}Other {{.Text}}{{end}}</p>{{end}}
         {{with .Reason}}<p>{{.}}</p>{{end}}
         {{with .Review}}{{template "review" .}}{{end}}
         {{with .Checkpoint}}{{template "checkpoint" .}}{{end}}

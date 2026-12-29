@@ -16,6 +16,7 @@ type Project struct {
 }
 
 type SessionSummary struct {
+	QuestionState                      string
 	ID, Issue, Branch, State, Activity string
 	Approval                           string
 	Revision, ActiveRevision           int64
@@ -25,7 +26,7 @@ type SessionSummary struct {
 // Projects reads all groups from one SQLite statement, closing the snapshot
 // before the caller starts rendering.
 func Projects(ctx context.Context, db *sql.DB) ([]Project, error) {
-	return readProjects(ctx, db, "0, 0, '',", "")
+	return readProjects(ctx, db, "0, 0, '', '',", "")
 }
 
 // DashboardProjects includes the latest proposal without loading plan bodies.
@@ -35,7 +36,9 @@ func DashboardProjects(ctx context.Context, db *sql.DB) ([]Project, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	projects, err := readProjects(ctx, tx, `coalesce(p.revision,0), coalesce(d.base_revision,0), CASE WHEN p.revision IS NULL THEN '' ELSE coalesce(substr(e.kind,6),'pending') END,`,
+	projects, err := readProjects(ctx, tx, `coalesce(p.revision,0), coalesce(d.base_revision,0), CASE WHEN p.revision IS NULL THEN '' ELSE coalesce(substr(e.kind,6),'pending') END,
+ CASE WHEN e.kind IS NOT NULL OR coalesce(json_array_length(p.definition,'$.Questions'),0)=0 THEN ''
+ WHEN EXISTS(SELECT 1 FROM events a WHERE a.session_id=p.session_id AND a.revision=p.revision AND a.kind='plan-answered') THEN 'revise' ELSE 'answer' END,`,
 		`LEFT JOIN plans p ON p.session_id=s.session_id AND p.revision=(
 		SELECT max(p.revision) FROM plans p WHERE p.session_id=s.session_id AND `+currentPlan+`)
 		LEFT JOIN plan_drafts d ON d.session_id=p.session_id AND d.revision=p.revision
@@ -77,7 +80,7 @@ func readProjects(ctx context.Context, db interface {
 		var project, issue string
 		var session SessionSummary
 		var activity int64
-		if err := rows.Scan(&project, &session.ID, &issue, &session.Branch, &session.Revision, &session.ActiveRevision, &session.Approval, &session.State, &activity); err != nil {
+		if err := rows.Scan(&project, &session.ID, &issue, &session.Branch, &session.Revision, &session.ActiveRevision, &session.Approval, &session.QuestionState, &session.State, &activity); err != nil {
 			return nil, err
 		}
 		session.Issue = rpc.Goal(issue)
@@ -92,7 +95,7 @@ func readProjects(ctx context.Context, db interface {
 }
 
 func (s SessionSummary) ApprovalTag() string {
-	if s.Approval != "pending" || s.State == "Finished" {
+	if s.Approval != "pending" || s.QuestionState != "" || s.State == "Finished" {
 		return ""
 	}
 	view := plan.View{PlanRevision: rpc.PlanRevision{

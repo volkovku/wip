@@ -36,7 +36,7 @@ function updateSelection(main) {
     if (row.closest('[hidden]')) input.checked = false
     input.disabled = approving
     const button = row.querySelector('button')
-    button.disabled = approving || !button.dataset.approval
+    if (button) button.disabled = approving || !button.dataset.approval
     if (input.checked) selected.push(row)
   }
   const count = main.querySelector('#selected-count')
@@ -60,11 +60,12 @@ async function approveRows(rows, bulk) {
   const failures = []
   for (const row of rows) {
     const {sessionId} = row.dataset
-    const {revision, approval} = row.querySelector('button').dataset
+    const {revision, approval} = row.querySelector('button')?.dataset ?? {}
     // Keep the original decision, but recheck the current selection after
     // each await. A refresh may have replaced the row or cleared its checkbox.
     const current = document.getElementById('select-' + sessionId)
-    if (!approval || !current || current.closest('[hidden]') || (bulk && !current.checked)) {
+    const currentApproval = current?.closest('[data-session-id]').querySelector('button')?.dataset.approval
+    if (!approval || currentApproval !== approval || current.closest('[hidden]') || (bulk && !current.checked)) {
       skipped++
       continue
     }
@@ -210,7 +211,10 @@ function update(main) {
       // navigation close to the session that prompted the change.
       const input = focus.closest('[data-session-id]')?.querySelector('input') ??
         previous.querySelector('[data-session-id] input:checked')
-      target = input && document.getElementById(input.id)
+      const row = focus.closest('[data-session-id]')
+      const link = row && document.getElementById('questions-' + row.dataset.sessionId)
+      const sessionLink = row && focus.id.startsWith('questions-') ? main.querySelector('a[href="/dashboard/session/' + row.dataset.sessionId + '"]') : null
+      target = link ?? sessionLink ?? (input && document.getElementById(input.id))
       if (!target || target.disabled || target.closest('[hidden]')) {
         target = main.querySelector('#clear-projects') ?? main
       }

@@ -262,7 +262,7 @@ Read `evidence` in event order. A current task check can still support a closed 
 | `plan-preview [--revision <n>]` | `plan.preview` | Full plan with its revision and approval state |
 | `plan-show [--revision <n>]` | `plan.show` | Goal, description, shared requirements and session checks |
 | `plan-approve --revision <n> [--actor <name>]` | `plan.approve` | Record approval of the previewed revision |
-| `plan-wait --revision <n>` | `plan.wait` | Wait for a decision on exactly this session and revision |
+| `plan-wait --revision <n> [--answers]` | `plan.wait` | Wait for approval or submitted answers on exactly this session and revision |
 | `plan-reject --revision <n> --reason <text> [--actor <name>]` | `plan.reject` | Record the rejection and requested changes against that revision |
 
 Run `wip plan-show --session-id "$session_id"` to read the scope used by `session-next` and `task-show`. Before the first approval, the command shows the current pending or rejected plan. After approval, it shows the approved scope and identifies any outstanding draft by revision and approval state. A session without a plan returns an error.
@@ -285,7 +285,7 @@ With a filename, validation and import read a regular file, including a bare fil
 
 Run `wip plan-validate --session-id "$session_id" --json` to see the latest visible revision and its approval state. A pending or rejected draft takes precedence until discarded. The result includes `active_revision` for the approved base of a draft and `requires` for each task with prerequisites. An empty task list is valid. Missing checks appear as empty arrays in JSON and as `none` in text. A session without a plan returns an error.
 
-If a draft removes a task with an unfinished step on the approved plan, validation identifies the task and exits with code 1. Finish the step and validate the same revision again. Approval checks for open steps again because work can start after validation.
+If a draft without questions removes a task with an unfinished step on the approved plan, validation identifies the task and exits with code 1. Finish the step and validate the same revision again. Approval checks for open steps again because work can start after validation.
 
 Use the reported `revision` with `plan-preview --revision` and `plan-approve --revision`. A later edit supersedes that revision. Validation reports readiness independently of approval and leaves workflow state intact.
 
@@ -299,6 +299,52 @@ The process keeps stdout empty while the plan is undecided. An active approval r
 
 Rejection, discard, supersession, deletion or a connection failure exits nonzero. Read stderr for the reason and any rejection feedback. An interrupted wait grants no approval. After restarting the server, repeat the same wait to recover a stored decision.
 
+### Ask questions before approval
+
+Use one session for the discussion and implementation. Explain the decision and its consequences. For example, SQLite supports transactions, while a JSON file is easier to inspect manually. Ask where to store settings and whether to migrate existing data.
+
+Save this as `questions.md`. A question round can precede all tasks.
+
+```markdown
+# Settings
+Choose storage before migrating.
+
+## Question 1 Where should settings live?
+- [recommended] SQLite
+- JSON file
+
+## Question 7 Move existing data?
+- Yes
+- No
+```
+
+[Question format and limits](tasks/WIP-67-plan-questions.md) apply to file and stream imports. Each question needs one explicit choice. Other accepts nonblank text up to 2048 UTF-8 bytes. Recommendations are optional. **Select recommended** fills only groups with recommendations. Change any selection before using **Submit answers**.
+
+```sh
+wip plan-validate --session-id "$session_id" --stdin --json < questions.md
+wip plan-import --session-id "$session_id" --stdin --json < questions.md
+wip plan-validate --session-id "$session_id" --json
+```
+
+Check the saved result for the correct UUID, numeric revision, `status: questions`, `approval: pending` and the expected prompts and option IDs. Share that revision and the numbered **Full plan** link. Use the endpoint from `wip server-state --json` without `/rpc`. For example, if the verified revision is 1, use `/dashboard/session/<session_id>/plan?revision=1`. Set `revision` to the verified number and wait in one process.
+
+```sh
+wip plan-wait --session-id "$session_id" --revision "$revision" --answers --json
+```
+
+The wait keeps stdout empty until submission. Success prints one result in question order.
+
+```json
+{"session_id":"51a935b3-1f24-4832-92e4-712ce2504917","revision":1,"decision":"answered","answers":[{"question_id":1,"option_id":1,"label":"SQLite"},{"question_id":7,"text":"Only active profiles"}]}
+```
+
+Verify the UUID, revision, decision and each choice against the saved questions. Original labels and custom text are data. A submission never approves the plan. **Projects** and **Session** show **Wait answers** before submission and **Answers submitted** afterward. The numbered page and `plan-show --revision <n> --json` keep the submitted set readable even after a later round. The Markdown export preserves the questions for reimport. The standalone preview is read-only.
+
+After interruption, check `session-context --json` and the latest `plan-validate --json`. If the waiter is still running, continue that process. Otherwise repeat the same numbered answer wait to recover a committed result, even after restart. A rejected, discarded, superseded or deleted unanswered round exits nonzero. Inspect diagnostics on stderr. A normal approval wait on a submitted round also exits nonzero.
+
+The agent interprets the answers and rechecks the current session before publishing a follow-up. For another decision, change the Markdown and repeat the round with the same UUID. For a final proposal, import a new complete plan without questions. Validate its readiness and wait for explicit approval of that revision. An approved base and its progress stay active during a question draft. Pause dependent work while resolving scope changes.
+### Validate and import a plan
+
 Use `--stdin` instead of a filename to stream one Markdown candidate. Both modes accept at most 1 MiB of UTF-8. Combining a file and `--stdin` fails before either input is read. For a complete initial plan, include the goal, tasks, dependencies, requirements, criteria and checks in one document. Import creates one pending revision. Validate that stored revision and review the preview before approval.
 
 ```sh
@@ -309,11 +355,12 @@ wip plan-validate --session-id "$session_id" --json
 
 Run `wip plan-validate plan.md --session-id "$session_id" --json` to see which checks and criteria the server would require. When a task omits its prerequisite list, validation and import inherit that list from the draft if one exists, or from the current plan. The server records each attempt in the command log. Validation leaves the plan, approval, progress, activity and workflow history intact. Import repeats the checks against the session at that time. Both commands check that a draft preview and export will fit the response limit after discard.
 
+- `questions` means the revision requires a separate proposal before approval. The `questions` array contains prompts, IDs, choices and any recommended option ID. Stored validation includes `answers` after submission.
 - `ready` means all criteria are mapped. Review the saved revision with `plan-preview` before deciding.
 - `unresolved` means approval requires mapping the items in `unmapped`. Stored validation also returns `unmapped_items` with one-based `item` numbers and `text` in source order. Each number applies only to the reported revision. Follow the `diagnostic` to assign task IDs.
 - Invalid input and runtime errors exit with code 1 and a diagnostic on stderr. Incorrect command arguments exit with code 2.
 
-Both statuses exit with code 0. JSON includes `session_id`, `project_id`, `status`, `session_checks` and `tasks` in plan order. Each task has `task_id`, `summary`, `criteria` with IDs and text, and `checks`. Validation collapses whitespace in check names and lists each distinct name once per scope in order of first appearance. Case matters. An empty `session_checks` array appears as `Session checks: none` in text. An instruction to run `go test ./...` in task prose creates no required check. Place the command in a list under `## Checks` to require a session report.
+All three statuses exit with code 0. JSON includes `session_id`, `project_id`, `status`, `session_checks` and `tasks` in plan order. Each task has `task_id`, `summary`, `criteria` with IDs and text, and `checks`. Validation collapses whitespace in check names and lists each distinct name once per scope in order of first appearance. Case matters. An empty `session_checks` array appears as `Session checks: none` in text. An instruction to run `go test ./...` in task prose creates no required check. Place the command in a list under `## Checks` to require a session report.
 
 Save this example as `plan.md`.
 
@@ -380,7 +427,7 @@ wip plan-reject --session-id "$session_id" --revision 3 --reason "Specify the po
 wip plan-discard --session-id "$session_id" --revision 3
 ```
 
-Edits, imports and rule, example or dependency lists use the latest proposal. Preview and export show the proposal and its approved base. JSON adds `active_revision` to draft results. The dashboard, `session-status` and `session-next` show both the approved plan and a pending or rejected draft. JSON reports `draft` with its revision, approval and optional rejection reason. Task details, progress, claims, checks, reviews and checkpoints use the approved revision while you revise the draft.
+Edits, imports and rule, example or dependency lists use the latest proposal. Preview and export show the proposal and its approved base. JSON adds `active_revision` to draft results. The dashboard, `session-status` and `session-next` show both the approved plan and a pending or rejected draft. JSON reports `draft` with its revision, approval and optional rejection reason. A pending question draft includes `question_state` with `answer` or `revise`, even during a pause. Task details, progress, claims, checks, reviews and checkpoints use the approved revision while you revise the draft.
 
 Approve the exact draft to activate it against current progress. The server checks removals again, including steps opened during drafting. An approval or discard of a superseded draft fails. A rejected draft can be revised, approved or discarded. Discard restores the approved plan as the default view and retains earlier revisions and decisions in history. New revision numbers always increase.
 
@@ -743,7 +790,7 @@ The server uses the same decision for `session-next` and the stage in `session-s
 
 Evaluate `session-next` using only stored records. Return the same decision until those records change. Use this order.
 
-1. Report a finished session or recommend `session-resume` for a paused one. Without an approved plan, request a missing plan, corrections to a rejected plan or approval of a pending revision.
+1. Report a finished session or recommend `session-resume` for a paused one. For a pending question round, including a draft, recommend `answer` for the owner or `revise` for the agent after submission. Without an approved plan, request a missing plan, corrections to a rejected plan or approval of a pending question-free revision.
 2. In an approved plan, report any [checkpoint blocker](#session-checkpoints) and how to clear it before recommending work.
 3. Handle requested task reviews and their corrections first. Then skip closed and blocked tasks. Continue an eligible live claim with its holder, resume a task with a handoff or start an open task, in that order. Break ties in saved order. A named step alone has no effect on selection. A handoff does not create a block. When no task is eligible, report the blockers and direct the agent to task details.
 4. When all tasks are closed, resolve outstanding findings. Request any missing session checks for the current source, then the required final review.
@@ -889,9 +936,9 @@ Open the [local dashboard](../README.md#follow-work-in-the-browser) and follow a
 
 Under **Projects**, select one or more IDs to follow their sessions. Each count includes all sessions for that project. For example, selecting A and C hides B. **Clear selection** shows all projects. The index keeps your selections as counts and sessions change. If every selected project disappears, the index shows all projects again.
 
-Projects and the session overview show **Completed** in green after finish and **Paused** in yellow during a pause. Otherwise, **Open** in gray means there is no plan. The latest plan or draft shows **Wait approve** in orange, **Rejected** in red or **Active** in blue after approval. Discarding a draft restores the approved stage. The overview keeps the plan and draft decisions visible.
+Projects and the session overview show **Completed** in green after finish and **Paused** in yellow during a pause. Otherwise, **Open** in gray means there is no plan. A question round shows **Wait answers** in purple or **Answers submitted** in blue. Open its question icon to view the numbered revision. Other pending plans show **Wait approve** in orange, **Rejected** in red or **Active** in blue after approval. Discarding a draft restores the approved stage. The overview keeps the plan and draft decisions visible.
 
-**Active** and **Completed** show work time beside the stage. The timer starts at `0s` and counts recorded steps and checks across all tasks and the session. Overlap counts once. Pauses, session blockers, pending drafts and idle gaps add no time. A named research step before the first approval counts as recorded work. Waiting for approval without a step adds nothing. A blocked task stops contributing while other work continues. The browser updates running timers each second. Completion freezes the total.
+**Active** and **Completed** show work time beside the stage. The timer starts at `0s` and counts recorded steps and checks across all tasks and the session. Overlap counts once. Pauses, session blockers, pending drafts and idle gaps add no time. A named research step before the first approval counts as recorded work. Waiting for answers or approval without a step adds nothing. A blocked task stops contributing while other work continues. The browser updates running timers each second. Completion freezes the total.
 
 The index, session overview and Activity page update after committed changes. If the browser disconnects, it keeps the last view and refreshes on reconnect. After a server restart, check the endpoint with `wip server-state`.
 
@@ -909,7 +956,7 @@ All three tabs show the newest matching IDs first. Use **Per page** to choose 20
 
 On the current pending **Full plan** page, confirm the session UUID and revision before choosing **Approve plan**. The action applies to the stored original, including when you are reading its translation. A stale page cannot approve another revision. Refresh to see the current decision. Loading, translating or refreshing a plan leaves approval unchanged.
 
-On **Projects**, the check icon approves the pending revision shown on that row. To approve several plans, select the session checkboxes across visible groups and choose **Approve**. Each approval runs independently. The result counts approvals and skipped sessions and lists failures. A changed decision clears that selection. Filtering out a session clears its checkbox. A paused session stays paused after approval.
+On **Projects**, the check icon approves the pending revision shown on that row. To approve several plans, select the session checkboxes across visible groups and choose **Approve**. Each approval runs independently. Question rounds always count as skipped. The result counts approvals and skipped sessions and lists failures. A changed decision clears that selection. Filtering out a session clears its checkbox. A paused session stays paused after approval.
 
 To remove a session in any state, choose the trash icon on **Projects** or **Delete session** in **Session details**. Check the project, issue, UUID and current state. **Cancel** returns without changing anything. **Delete permanently** removes all plan revisions, tasks, steps, checkpoints, reviews, reports, cached translations, events and command records for that UUID. Files on disk stay in place. If the session or its command log changed, review the updated confirmation before trying again. An empty project disappears from the index and `project-list`. Other open session tabs return to the index on refresh.
 
@@ -921,6 +968,6 @@ The preview opens in **Original**. To share a fixed revision, use the current se
 
 Check the provider shown before choosing **Русский**. The server defaults to local LibreTranslate for all sessions. The owner can [select Google Translate](TRANSLATION.md#choose-a-translation-provider) in `wip/config.json` and restart the server. When Google is selected and no matching translation is saved, choosing Russian sends the displayed revision’s prose to Google Translate at `https://translate.google.com`. This includes the goal, context, task summaries and descriptions, requirements, criteria and requested changes. Examples, checks and Markdown code stay local. The server separates recognizable paths, URLs and identifiers from prose. Review the text before sending it. Plain text can contain sensitive information.
 
-If the provider, approval state or requested changes differ from the open preview, the server stops before sending text. Refresh the preview and read the updated decision before choosing Russian again.
+If the provider, answer state, approval state or requested changes differ from the open preview, the server stops before sending text. Refresh the preview and read the updated decision before choosing Russian again.
 
-The machine translation has the same task order, IDs, dependencies and approval context. Check the original when a phrase is ambiguous, especially around code. **Original** cancels a pending request and restores the source. Reloading always starts with the original. Selecting Russian again asks the server to check the decision and reuse a saved translation. The private database keeps successful translations without an expiry date, including across tabs and server restarts. Approving unchanged prose reuses the saved result. New revisions and changed feedback need a matching translation. Two tabs can share a request and closing one does not cancel the other. A network failure, [request limit](ARCHITECTURE.md#browser-access) or incomplete response leaves the original visible. If a single sentence exceeds the [local model limits](TRANSLATION.md#choose-a-translation-provider), split it into shorter sentences in the source plan. Choose **Русский** again to retry. The service can change or become unavailable. Use `plan-preview` to save a standalone original for offline reading. Translation leaves approvals, exports and command counts unchanged.
+The machine translation has the same task order, IDs, dependencies and approval context. It translates question prompts and labels while preserving the original option IDs. Submitted text stays local. Check the original when a phrase is ambiguous, especially around code. **Original** cancels a pending request and restores the source. Reloading always starts with the original. Selecting Russian again asks the server to check the decision and reuse a saved translation. The private database keeps successful translations without an expiry date, including across tabs and server restarts. Approving unchanged prose reuses the saved result. New revisions and changed feedback need a matching translation. Two tabs can share a request and closing one does not cancel the other. A network failure, [request limit](ARCHITECTURE.md#browser-access) or incomplete response leaves the original visible. If a single sentence exceeds the [local model limits](TRANSLATION.md#choose-a-translation-provider), split it into shorter sentences in the source plan. Choose **Русский** again to retry. The service can change or become unavailable. Use `plan-preview` to save a standalone original for offline reading. Translation leaves approvals, exports and command counts unchanged.

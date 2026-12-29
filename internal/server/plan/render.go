@@ -22,7 +22,7 @@ func headingText(value string) string {
 
 func (def Definition) Markdown(revision rpc.PlanRevision) string {
 	var md strings.Builder
-	if len(def.Tasks) == 0 {
+	if len(def.Tasks) == 0 && len(def.Questions) == 0 {
 		md.WriteString(emptyExport)
 	}
 	fmt.Fprintf(&md, "<!-- wip: revision %d, approval %s", revision.Revision, revision.Approval)
@@ -43,6 +43,16 @@ func (def Definition) Markdown(revision rpc.PlanRevision) string {
 	for _, section := range def.Shared {
 		fmt.Fprintf(&md, "\n## %s\n", section.Title)
 		body(section.Markdown())
+	}
+	for _, q := range def.Questions {
+		fmt.Fprintf(&md, "\n## Question %d %s\n", q.ID, headingText(q.Prompt))
+		for _, option := range q.Options {
+			md.WriteString("- ")
+			if option.ID == q.Recommended {
+				md.WriteString(recommendation + " ")
+			}
+			body(option.Label)
+		}
 	}
 	for _, task := range def.Tasks {
 		fmt.Fprintf(&md, "\n## Task %d %s\n", task.ID, headingText(task.Summary))
@@ -71,12 +81,14 @@ func (def Definition) Render(revision rpc.PlanRevision, reason string) (string, 
 }
 
 type View struct {
+	Answers  []rpc.Answer
 	Progress map[int64]*TaskProgress
 	Definition
 	rpc.PlanRevision
 	Reason     string
 	Russian    bool
 	CanApprove bool
+	CanAnswer  bool
 	Provider   string
 }
 
@@ -84,6 +96,9 @@ type View struct {
 // preview. Rejection reasons may change without creating a new revision.
 func (view View) DecisionTag() string {
 	state := fmt.Sprintf("%s %d %d %s %s", view.SessionID, view.Revision, view.ActiveRevision, view.Approval, view.Reason)
+	if len(view.Answers) > 0 {
+		state += " answered"
+	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(state)))
 }
 
@@ -161,12 +176,41 @@ h3 { color: #245c55; }
       </div>{{end}}
     </div>
   </div>
+  {{if .CanAnswer}}<form id="plan-answers" class="card mb-3" data-revision="{{.Revision}}" data-answers="{{.DecisionTag}}">
+    <div class="card-body">
+      <h1 data-copy="goal">{{.Goal}}</h1>
+      <p>Session <code>{{.SessionID}}</code> · Revision {{.Revision}}</p>
+      {{with .Context}}<pre data-copy="context">{{.}}</pre>{{end}}
+      {{range .Questions}}{{$question := .}}
+      <fieldset data-question="{{.ID}}">
+        <legend>Question {{.ID}} <span data-copy="prompt-{{.ID}}">{{.Prompt}}</span></legend>
+        {{range .Options}}
+        <label class="answer-choice">
+          <input type="radio" name="question-{{$question.ID}}" value="{{.ID}}"{{if eq .ID $question.Recommended}} data-recommended{{end}} required>
+          <span data-copy="option-{{$question.ID}}-{{.ID}}">{{.Label}}</span>
+          {{if eq .ID $question.Recommended}}<span class="badge bg-blue-lt">Recommended</span>{{end}}
+        </label>
+        {{end}}
+        <label class="answer-choice"><input type="radio" name="question-{{.ID}}" value="other" required> Other</label>
+        <input id="other-{{.ID}}" type="text" class="form-control" aria-label="Other answer for question {{.ID}}" autocomplete="off">
+      </fieldset>
+      {{end}}
+      <div class="d-flex flex-wrap gap-2">
+        <button id="select-recommended" class="btn" type="button" disabled>Select recommended</button>
+        <button id="submit-answers" class="btn btn-primary" type="submit" disabled>Submit answers</button>
+      </div>
+      <p id="answers-status" role="status" class="mt-2 mb-0"></p>
+    </div>
+    <script src="/dashboard/answers.js" defer></script>
+  </form>{{end}}
   <script src="/dashboard/duration.js" data-session="{{.SessionID}}" defer></script>
   <script src="/dashboard/translate.js" defer></script>
-</nav>{{end}}<header><h1>{{.Goal}}</h1><p>Revision {{.Revision}} · Approval {{.Approval}}{{with .ActiveRevision}} · Active revision {{.}}{{end}}</p>{{with .Reason}}<h2>{{if $.Russian}}Запрошенные изменения{{else}}Requested changes{{end}}</h2><pre>{{.}}</pre>{{end}}</header>
-{{with .Context}}<pre>{{.}}</pre>{{end}}
+</nav>{{end}}{{if or (not .Dashboard) (not .CanAnswer)}}<header><h1{{if .Questions}} data-copy="goal"{{end}}>{{.Goal}}</h1><p>Revision {{.Revision}} · Approval {{.Approval}}{{with .ActiveRevision}} · Active revision {{.}}{{end}}</p>{{with .Reason}}<h2>{{if $.Russian}}Запрошенные изменения{{else}}Requested changes{{end}}</h2><pre>{{.}}</pre>{{end}}</header>
+{{with .Context}}<pre{{if $.Questions}} data-copy="context"{{end}}>{{.}}</pre>{{end}}{{end}}
 {{with .Unmapped}}<h2>Unmapped criteria</h2><p>Ask for explicit task IDs. Run plan-validate for numbered items, then use criterion-map with the reported revision before approval.</p><pre>{{.}}</pre>{{end}}
 {{range .Shared}}<h2>{{$.Label .Title}}</h2><pre>{{.Body}}</pre>{{end}}
+{{if or (not .Dashboard) (not .CanAnswer)}}{{range .Questions}}{{$question := .}}<section data-question-copy><h2>Question {{.ID}} <span data-copy="prompt-{{.ID}}">{{.Prompt}}</span></h2><ul>{{range .Options}}<li><span data-copy="option-{{$question.ID}}-{{.ID}}">{{.Label}}</span>{{if eq .ID $question.Recommended}} (Recommended){{end}}</li>{{end}}</ul></section>{{end}}{{end}}
+{{if .Answers}}<section><h2>Answers submitted</h2>{{range .Answers}}<h3>Question {{.QuestionID}}</h3>{{if .OptionID}}<p>{{.OptionID}}. {{.Label}}</p>{{else}}<pre>{{.Text}}</pre>{{end}}{{end}}</section>{{end}}
 {{range .Tasks}}<section>
 <h2>{{if $.Russian}}Задача{{else}}Task{{end}} {{.ID}} {{.Summary}}</h2>{{if or $.Dashboard $.Russian}}{{$taskID := .ID}}{{with index $.Progress .ID}}<span data-progress="{{$taskID}}"{{with .Since}} data-since="{{.}}"{{end}}>{{.Text}}</span>{{else}}<span data-progress="{{$taskID}}" hidden></span>{{end}}{{end}}
  {{if .ImportedClosed}}<p>Closed by import from a legacy checkbox without check reports.</p>{{end}}
@@ -180,7 +224,17 @@ h3 { color: #245c55; }
 
 // Both views must fit a normal CLI response with its quoted UUID and newline.
 func (def Definition) CheckSize(revision rpc.PlanRevision, reason string) error {
-	markdown, html, err := def.Render(revision, reason)
+	markdown := def.Markdown(revision)
+	view := View{Definition: def, PlanRevision: revision, Reason: reason}
+	// An ampersand takes ten bytes after HTML and JSON escaping. Reserve
+	// the largest Other answer for every group, including later decisions.
+	if len(def.Questions) > 0 {
+		worst := strings.Repeat("&", rpc.MaxAnswerBytes)
+		for _, q := range def.Questions {
+			view.Answers = append(view.Answers, rpc.Answer{QuestionID: q.ID, Text: worst})
+		}
+	}
+	html, err := view.HTML(false)
 	if err != nil {
 		return err
 	}

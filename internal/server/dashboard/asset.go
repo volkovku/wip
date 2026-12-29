@@ -5,7 +5,7 @@ import (
 	"net/http"
 )
 
-//go:embed index.js style.css tabler.min.css Tabler-LICENSE translate.js approval.js duration.js
+//go:embed index.js style.css tabler.min.css Tabler-LICENSE translate.js approval.js answers.js duration.js
 var assets embed.FS
 
 func asset(w http.ResponseWriter, r *http.Request) {

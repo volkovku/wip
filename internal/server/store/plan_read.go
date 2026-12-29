@@ -12,6 +12,8 @@ import (
 type planView struct {
 	rpc.PlanRevision
 	wasDraft    bool
+	questions   bool
+	answers     []rpc.Answer
 	definition  string
 	reason      string
 	finished    bool
@@ -39,15 +41,17 @@ func loadPlan(ctx context.Context, db planQuery, selector rpc.PlanSelector) (pla
 	view := planView{}
 	view.SessionID = selector.SessionID
 	var number sql.NullInt64
+	var answers []byte
 	err := db.QueryRowContext(ctx, `SELECT s.project_id,s.finished_at IS NOT NULL,pause.session_id IS NOT NULL,coalesce(pause.reason,''),p.revision,coalesce(p.definition,''),
- coalesce(substr(e.kind,6),'pending'),coalesce(e.reason,''),coalesce(d.base_revision,0)
+ coalesce(substr(e.kind,6),'pending'),coalesce(e.reason,''),coalesce(d.base_revision,0),coalesce(json_array_length(p.definition,'$.Questions'),0)>0,
+ (SELECT text FROM events WHERE session_id=p.session_id AND revision=p.revision AND kind='plan-answered')
  FROM sessions s
  LEFT JOIN session_pauses pause ON pause.session_id=s.session_id
  LEFT JOIN plans p ON p.session_id=s.session_id AND (? IS NULL OR p.revision=?)
  LEFT JOIN plan_drafts d ON d.session_id=p.session_id AND d.revision=p.revision
  `+lastDecision+`
  WHERE s.session_id=? AND (? IS NOT NULL OR `+currentPlan+`)
- ORDER BY p.revision DESC LIMIT 1`, selector.Revision, selector.Revision, selector.SessionID, selector.Revision).Scan(&view.ProjectID, &view.finished, &view.paused, &view.pauseReason, &number, &view.definition, &view.Approval, &view.reason, &view.ActiveRevision)
+ ORDER BY p.revision DESC LIMIT 1`, selector.Revision, selector.Revision, selector.SessionID, selector.Revision).Scan(&view.ProjectID, &view.finished, &view.paused, &view.pauseReason, &number, &view.definition, &view.Approval, &view.reason, &view.ActiveRevision, &view.questions, &answers)
 	if err == sql.ErrNoRows {
 		return view, rpc.ErrSessionNotFound
 	}
@@ -61,6 +65,11 @@ func loadPlan(ctx context.Context, db planQuery, selector rpc.PlanSelector) (pla
 		return view, rpc.ErrPlanNotFound
 	}
 	view.Revision = number.Int64
+	if answers != nil {
+		if err := json.Unmarshal(answers, &view.answers); err != nil {
+			return view, err
+		}
+	}
 	view.wasDraft = view.ActiveRevision != 0
 	if view.Approval == "approved" {
 		view.ActiveRevision = 0
@@ -73,7 +82,7 @@ func loadWorkflowPlan(ctx context.Context, tx *sql.Tx, session string) (planView
 	if err != nil || view.ActiveRevision == 0 {
 		return view, nil, err
 	}
-	draft := &rpc.PlanDraft{Revision: view.Revision, Approval: view.Approval, Reason: shortText(view.reason)}
+	draft := &rpc.PlanDraft{QuestionState: view.questionState(), Revision: view.Revision, Approval: view.Approval, Reason: shortText(view.reason)}
 	active, err := loadPlan(ctx, tx, rpc.PlanSelector{SessionID: session, Revision: &view.ActiveRevision})
 	return active, draft, err
 }
@@ -103,7 +112,7 @@ type planViewReader interface {
 
 func readPlanView(ctx context.Context, db planViewReader, selector rpc.PlanSelector) (plan.View, error) {
 	view, err := loadPlan(ctx, db, selector)
-	result := plan.View{PlanRevision: view.PlanRevision, Reason: view.reason}
+	result := plan.View{PlanRevision: view.PlanRevision, Reason: view.reason, Answers: view.answers}
 	if err != nil {
 		return result, err
 	}
@@ -115,7 +124,8 @@ func readPlanView(ctx context.Context, db planViewReader, selector rpc.PlanSelec
 				return result, err
 			}
 		}
-		result.CanApprove = latest.Revision == view.Revision
+		result.CanApprove = latest.Revision == view.Revision && !view.questions
+		result.CanAnswer = latest.Revision == view.Revision && view.questions && len(view.answers) == 0
 	}
 	if err := json.Unmarshal([]byte(view.definition), &result.Definition); err != nil {
 		return result, err
@@ -130,7 +140,8 @@ func ReadPlan(db *sql.DB) rpc.PlanReader {
 		if err != nil {
 			return view.PlanRevision, "", "", err
 		}
-		markdown, html, err := view.Definition.Render(view.PlanRevision, view.Reason)
+		markdown := view.Definition.Markdown(view.PlanRevision)
+		html, err := view.HTML(false)
 		return view.PlanRevision, markdown, html, err
 	}
 }

@@ -55,6 +55,7 @@ const (
 	CodeTaskOpen             = -32050
 	CodeUnmappedCriteria     = -32051
 	CodeUnmappedItemNotFound = -32052
+	CodeQuestions            = -32053
 	CodeStaleReview          = -32060
 	CodeInvalidCorrection    = -32061
 )

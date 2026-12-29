@@ -118,7 +118,7 @@ func (result SessionContext) validContext(raw json.RawMessage, id string, task *
 	if !result.Work.valid() || !result.valid(id) || result.Goal == "" || result.Branch == "" || result.WorkingTree == "" || result.Reason == "" || !ValidActor(result.Actor) || result.Completed < 0 || result.Total < result.Completed || result.Blocked < 0 || result.Blocked > result.Total-result.Completed {
 		return false
 	}
-	if !validDraft(fields, result.Draft, result.Revision, result.Approval) || !validReviewTaskID(fields, result.ReviewTaskID, result.Action, result.Completed, result.Total) || !validDeliveryTask(fields, result.DeliveryTask, result.Action, result.Completed, result.Total) || !validDecision(result.Revision, result.Approval, result.Action, result.Total, result.Completed, result.ReviewTaskID, result.DeliveryTask) {
+	if !validDraft(fields, result.Draft, result.Revision, result.Approval) || !validReviewTaskID(fields, result.ReviewTaskID, result.Action, result.Completed, result.Total) || !validDeliveryTask(fields, result.DeliveryTask, result.Action, result.Completed, result.Total) || !validDecision(result.Revision, result.Approval, result.Draft, result.Action, result.Total, result.Completed, result.ReviewTaskID, result.DeliveryTask) {
 		return false
 	}
 	switch result.State {

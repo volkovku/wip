@@ -77,7 +77,8 @@ func legacy(parts []heading) (Definition, error) {
 	var criteria int
 	for i := 1; i < len(parts); i++ {
 		part := parts[i]
-		if part.level == 1 || part.level == 2 && strings.HasPrefix(strings.ReplaceAll(part.title, "\t", " "), "Task ") {
+		kind, _, numbered := strings.Cut(strings.ReplaceAll(part.title, "\t", " "), " ")
+		if part.level == 1 || part.level == 2 && (kind == "Question" || kind == "Task" && numbered) {
 			return Definition{}, rpc.ErrInvalidPlan
 		}
 		var body strings.Builder

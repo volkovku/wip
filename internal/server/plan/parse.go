@@ -13,7 +13,8 @@ import (
 )
 
 type Definition struct {
-	Legacy        bool `json:"-"`
+	Questions     []rpc.Question `json:",omitempty"`
+	Legacy        bool           `json:"-"`
 	Goal, Context string
 	Shared        []Section
 	Unmapped      string `json:",omitempty"`
@@ -143,7 +144,7 @@ const emptyExport = "<!-- wip: no tasks -->\n"
 // Name only recognized sections and numeric IDs. Headings can contain arbitrary input.
 func sectionIssue(tasks []Task, kind string, err error) error {
 	switch kind {
-	case "Requires", "Checks", "Criterion", "Requirement", "Examples", "Unmapped":
+	case "Question", "Requires", "Checks", "Criterion", "Requirement", "Examples", "Unmapped":
 	default:
 		kind = "section"
 	}
@@ -174,11 +175,22 @@ func Parse(markdown string) (Definition, error) {
 		}
 	}
 	plan := Definition{Goal: parts[0].title, Context: parts[0].body}
-	tasks, requirements, criteria := ids{}, ids{}, ids{}
+	tasks, requirements, criteria, questions := ids{}, ids{}, ids{}, ids{}
 	seen := map[string]bool{}
 	for _, part := range parts[1:] {
 		kind, rest, _ := strings.Cut(strings.ReplaceAll(part.title, "\t", " "), " ")
 		rest = strings.TrimSpace(rest)
+		if kind == "Question" {
+			if part.level != 2 || len(plan.Tasks) > 0 {
+				return Definition{}, sectionIssue(plan.Tasks, kind, rpc.ErrInvalidPlan)
+			}
+			q, err := parseQuestion(questions, rest, part.body)
+			if err != nil {
+				return Definition{}, err
+			}
+			plan.Questions = append(plan.Questions, q)
+			continue
+		}
 		if part.level == 2 && kind == "Task" {
 			part.body = strings.TrimPrefix(part.body, "<!-- "+closure+" -->")
 			part.body = strings.TrimPrefix(part.body, "\n")
@@ -263,7 +275,7 @@ func Parse(markdown string) (Definition, error) {
 			plan.Shared = append(plan.Shared, section)
 		}
 	}
-	if len(plan.Tasks) == 0 && !empty {
+	if len(plan.Tasks) == 0 && len(plan.Questions) == 0 && !empty {
 		return Definition{}, rpc.PlanIssue{Location: "Task", Err: rpc.ErrInvalidPlan}
 	}
 	return plan, nil

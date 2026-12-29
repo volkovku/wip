@@ -45,6 +45,10 @@
       <span>{{.Status.Workflow.Blocked}} blocked</span>
       <span>{{if .Next.Revision}}Plan {{.Next.Revision}} {{.Next.Approval}}{{else}}No plan{{end}}</span>
       {{with .Next.Draft}}<span>Draft {{.Revision}} {{.Approval}}</span>{{end}}
+      {{$action := .Next.Action}}{{with .Next.Draft}}{{$action = .QuestionState}}{{end}}
+      {{if or (eq $action "answer") (eq $action "revise")}}
+      <a id="question-link" href="/dashboard/session/{{.Status.SessionID}}/plan?revision={{if .Next.Draft}}{{.Next.Draft.Revision}}{{else}}{{.Next.Revision}}{{end}}">{{if eq $action "answer"}}Answer questions{{else}}Read answers{{end}}</a>
+      {{end}}
     </div>
     {{with .Next.Draft}}{{with .Reason}}<p>{{.}}</p>{{end}}{{end}}
     <p class="alert alert-info"><strong>{{.Next.Actor}}</strong> · {{.Next.Reason}}</p>

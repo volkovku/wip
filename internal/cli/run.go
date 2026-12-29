@@ -14,6 +14,7 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
+	Answers      bool
 	Activity     string
 	Edit         rpc.PlanEdit
 	Text         string
@@ -441,6 +442,10 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 		decision := command("plan-"+action, "plan."+action, description, op)
 		decision.Flags().StringVar(&op.SessionID, "session-id", "", "Session UUID")
 		decision.Flags().String("revision", "", "Required positive revision number")
+		if action == "wait" {
+			decision.Flags().BoolVar(&op.Answers, "answers", false, "Wait for submitted answers instead of approval")
+			decision.Long = "Wait for approval of the specified revision. Use --answers for a question round. With --json, success prints one approved or answered result. Answers require a separate plan revision for approval."
+		}
 		if action != "wait" {
 			decision.Flags().StringVar(&op.Actor, "actor", "", "Actor name (default owner)")
 		}
@@ -493,7 +498,7 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 		}
 		return cmd
 	}
-	planFile("plan-import", "plan.import", "Import a Markdown plan")
+	planFile("plan-import", "plan.import", "Import a Markdown plan. Question sections allow a preliminary revision before tasks")
 	validate := planFile("plan-validate", "plan.validate", "Inspect a stored plan or Markdown candidate")
 	validate.Use = "plan-validate [file | --stdin]"
 	validate.Long = `Inspect the latest draft, even if rejected, or the current plan if no draft exists.
@@ -504,7 +509,7 @@ See the mapped criteria and required checks for each task and the session.
   wip plan-validate <file> --session-id <id>
   wip plan-validate --stdin --session-id <id>
 
-Valid plans exit 0. The status is ready for approval or unresolved
+Valid plans exit 0. The status is questions for a preliminary round, ready for approval or unresolved
 when criteria need task IDs. Invalid plans and runtime failures exit 1.`
 	closeStep := &Operation{}
 	finish := command("step-finish", "step.finish", "Finish an open step", closeStep)

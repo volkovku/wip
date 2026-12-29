@@ -62,6 +62,7 @@ func (history History) MarshalJSON() ([]byte, error) {
 }
 
 type Event struct {
+	Answers         []Answer          `json:"answers,omitempty"`
 	Checkpoint      *CheckpointReport `json:"checkpoint,omitempty"`
 	CorrectionBatch *CorrectionBatch  `json:"correction_batch,omitempty"`
 	CorrectionCheck *CorrectionCheck  `json:"correction_check,omitempty"`
@@ -143,6 +144,9 @@ func validEvents(raw json.RawMessage, events []Event, task *int64) bool {
 }
 
 func (event Event) validFields(fields map[string]json.RawMessage) bool {
+	if event.Kind != "plan-answered" && fields["answers"] != nil {
+		return false
+	}
 	if event.Kind != "comment-added" && event.Kind != "decision-added" && fields["text"] != nil {
 		return false
 	}
@@ -168,6 +172,8 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 		return false
 	}
 	switch event.Kind {
+	case "plan-answered":
+		return event.TaskID == nil && event.StepID == nil && event.Revision != nil && event.Actor == "dashboard" && validAnswers(event.Answers)
 	case "review-task-added", "delivery-task-added":
 		return event.TaskID != nil && event.Revision != nil && event.StepID == nil && event.Actor == ""
 	case "task-check", "session-verify":

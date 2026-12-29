@@ -51,7 +51,7 @@ func validateStored(ctx context.Context, db *sql.DB, session string) (rpc.PlanVa
 		return rpc.PlanValidation{}, err
 	}
 	// A step can start on the approved plan after the draft removes its task.
-	if view.ActiveRevision != 0 {
+	if view.ActiveRevision != 0 && !view.questions {
 		if err := checkTasks(ctx, tx, session, view.definition); err != nil {
 			return rpc.PlanValidation{}, err
 		}
@@ -63,7 +63,9 @@ func validateStored(ctx context.Context, db *sql.DB, session string) (rpc.PlanVa
 	if err := loadDependencies(ctx, tx, session, view.Revision, &def); err != nil {
 		return rpc.PlanValidation{}, err
 	}
-	return validationResult(def, view.PlanRevision)
+	result, err := validationResult(def, view.PlanRevision)
+	result.Answers = view.answers
+	return result, err
 }
 
 func validationResult(def plan.Definition, revision rpc.PlanRevision) (rpc.PlanValidation, error) {
@@ -76,8 +78,14 @@ func validationResult(def plan.Definition, revision rpc.PlanRevision) (rpc.PlanV
 		SessionChecks:  plan.RequiredChecks(def.Shared),
 		Tasks:          make([]rpc.ValidationTask, 0, len(def.Tasks)),
 	}
+	if len(def.Questions) > 0 {
+		result.Questions = def.Questions
+		result.Status = "questions"
+	}
 	if def.Unmapped != "" {
-		result.Status = "unresolved"
+		if len(def.Questions) == 0 {
+			result.Status = "unresolved"
+		}
 		result.Unmapped = def.Unmapped
 		result.Diagnostic = "Ask for explicit task IDs, then edit the export and reimport before approval."
 		if revision.Revision != 0 {

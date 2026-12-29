@@ -467,3 +467,18 @@ func TestSessionContextFlags(t *testing.T) {
 		t.Fatal(help)
 	}
 }
+
+func TestQuestionHelp(t *testing.T) {
+	for cmd, phrases := range map[string][]string{
+		"plan-wait":     {"--answers", "answered", "approval"},
+		"plan-validate": {"questions", "--stdin"},
+		"plan-import":   {"Question", "--stdin"},
+	} {
+		got := invoke(cmd, "--help")
+		for _, phrase := range phrases {
+			if !strings.Contains(got.stdout, phrase) || got.code != 0 || len(got.calls) != 0 {
+				t.Fatalf("missing %q in %s", phrase, got.stdout)
+			}
+		}
+	}
+}

@@ -56,17 +56,23 @@
             </div>
             <div class="col-12 col-md-2 text-secondary project-branch">{{.Branch}}</div>
             <div class="col-auto session-stage">
-              {{with stage .State .Approval}}<span class="badge bg-{{.Color}}-lt">{{.Label}}</span>{{end}}
-              {{if .ApprovalTag}}<span>r{{.Revision}}</span>{{end}}
+              {{with stage .State .Approval .QuestionState}}<span class="badge bg-{{.Color}}-lt">{{.Label}}</span>{{end}}
+              {{if or .ApprovalTag .QuestionState}}<span>r{{.Revision}}</span>{{end}}
               {{with .WorkTime}}{{if .Text}}<span data-work-time{{with .Since}} data-since="{{.}}"{{end}}>{{.Text}}</span>{{end}}{{end}}
             </div>
             <div class="col-auto text-secondary ms-auto">
               <time datetime="{{.Activity}}" title="{{.Activity}}">{{.Activity}}</time>
             </div>
             <div class="col-auto d-flex gap-1">
+              {{if .QuestionState}}
+              <a id="questions-{{.ID}}" class="btn btn-icon btn-ghost-primary" href="/dashboard/session/{{.ID}}/plan?revision={{.Revision}}" aria-label="{{if eq .QuestionState "answer"}}Answer questions{{else}}Read answers{{end}} for revision {{.Revision}}" title="{{if eq .QuestionState "answer"}}Answer questions{{else}}Read answers{{end}} for revision {{.Revision}}">
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2c-1 1-2 1-2 3M12 17v.1"/></svg>
+              </a>
+              {{else}}
               <button id="approve-{{.ID}}" {{if not .ApprovalTag}}disabled{{else}}data-revision="{{.Revision}}" data-approval="{{.ApprovalTag}}"{{end}} type="button" class="btn btn-icon btn-ghost-success" aria-label="Approve plan{{if .ApprovalTag}} revision {{.Revision}}{{end}}" title="Approve plan{{if .ApprovalTag}} revision {{.Revision}}{{end}}">
                 <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"/></svg>
               </button>
+              {{end}}
               <a class="btn btn-icon btn-ghost-danger" href="/dashboard/session/{{.ID}}/delete" aria-label="Delete session" title="Delete session">
                 <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>
               </a>

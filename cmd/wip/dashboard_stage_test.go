@@ -1,6 +1,8 @@
 package main_test
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -58,4 +60,78 @@ func TestDashboardSessionStage(t *testing.T) {
 	change("session-review", approvalReport)
 	change("session-finish")
 	stage("green", "Completed", "Plan 1 approved")
+}
+
+func TestQuestionSessionStage(t *testing.T) {
+	c := newEditor(t, questionPlan)
+	defer output(t, c.cmd("server-stop"))
+	origin := c.answerOrigin()
+	path := "/dashboard/session/" + c.id
+	stage := func(color, label, revision string) {
+		t.Helper()
+		for _, url := range []string{origin + "/dashboard/", origin + path} {
+			html := dashboardPage(t, url, 200, `class="badge bg-`+color+`-lt">`+label+`</span>`)
+			if revision != "" && (!strings.Contains(html, `href="`+path+`/plan?revision=`+revision+`"`) || strings.Contains(html, "data-approval=") || strings.Contains(html, "data-work-time")) {
+				t.Fatal(html)
+			}
+		}
+	}
+	stage("purple", "Wait answers", "1")
+	c.run("session-pause", "--reason", "Pause")
+	stage("yellow", "Paused", "")
+	c.run("session-resume")
+	if got := postAnswers(c.answerRequest(origin, "1", answerBody)); got != 204 {
+		t.Fatal(got)
+	}
+	stage("blue", "Answers submitted", "1")
+	c.stream("plan-import", questionPlan)
+	stage("purple", "Wait answers", "2")
+	c.stream("plan-import", "# Goal\n## Task 1 First")
+	stage("orange", "Wait approve", "")
+	c.run("plan-approve", "--revision", "3")
+	stage("blue", "Active", "")
+	c.stream("plan-import", questionPlan)
+	stage("purple", "Wait answers", "4")
+	c.run("plan-discard", "--revision", "4")
+	stage("blue", "Active", "")
+}
+
+func TestQuestionPausedDraft(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Task 1 Save")
+	defer output(t, c.cmd("server-stop"))
+	c.run("plan-approve", "--revision", "1")
+	c.run("session-pause", "--reason", "Choose scope")
+	c.stream("plan-import", questionPlan)
+	origin := c.answerOrigin()
+	path := "/dashboard/session/" + c.id
+	check := func(action, label string) {
+		t.Helper()
+		c.expectNext("session-resume", `"question_state":"`+action+`"`)
+		if got := c.run("session-next"); strings.Contains(got, "Approve revision") || !strings.Contains(got, label) {
+			t.Fatal(got)
+		}
+		for _, url := range []string{origin + "/dashboard/", origin + path} {
+			html := dashboardPage(t, url, 200, `class="badge bg-yellow-lt">Paused</span>`, `href="`+path+`/plan?revision=2"`, label)
+			if strings.Contains(html, "data-approval=") || strings.Contains(html, "data-work-time") {
+				t.Fatal(html)
+			}
+		}
+	}
+	check("answer", "Answer questions")
+	req := c.answerRequest(origin, "2", answerBody)
+	req.Header.Set("X-Wip-Answers", fmt.Sprintf("%x", sha256.Sum256([]byte(c.id+" 2 1 pending "))))
+	if got := postAnswers(req); got != 204 {
+		t.Fatal(got)
+	}
+	check("revise", "Read answers")
+	c.run("plan-discard", "--revision", "2")
+	c.expectNext("session-resume")
+	if got := c.run("session-next"); strings.Contains(got, "Draft") {
+		t.Fatal(got)
+	}
+	for _, url := range []string{origin + "/dashboard/", origin + path} {
+		if got := dashboardPage(t, url, 200, "Paused"); strings.Contains(got, "Read answers") || strings.Contains(got, "Answer questions") {
+			t.Fatal(got)
+		}
+	}
 }

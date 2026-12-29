@@ -31,6 +31,7 @@ func PlanScope(db *sql.DB) rpc.PlanScopeReader {
 		}
 		var def struct {
 			Goal, Context string
+			Questions     []rpc.Question
 			Shared        []plan.Section
 		}
 		if err := json.Unmarshal([]byte(view.definition), &def); err != nil {
@@ -40,6 +41,8 @@ func PlanScope(db *sql.DB) rpc.PlanScopeReader {
 			PlanRevision:       view.PlanRevision,
 			Draft:              draft,
 			Goal:               def.Goal,
+			Questions:          def.Questions,
+			Answers:            view.answers,
 			Description:        def.Context,
 			SharedRequirements: []rpc.Rule{},
 			SessionChecks:      plan.RequiredChecks(def.Shared),

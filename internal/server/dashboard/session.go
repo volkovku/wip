@@ -26,7 +26,7 @@ func overviewStage(next rpc.SessionNext, state string) stageBadge {
 	} else if next.Approval != nil {
 		approval = *next.Approval
 	}
-	return sessionStage(state, approval)
+	return sessionStage(state, approval, next.Action)
 }
 
 type stageBadge struct {
@@ -37,7 +37,7 @@ func (s stageBadge) ShowTime() bool {
 	return s.Label == "Active" || s.Label == "Completed"
 }
 
-func sessionStage(state, approval string) stageBadge {
+func sessionStage(state, approval, action string) stageBadge {
 	switch strings.ToLower(state) {
 	case "finished":
 		return stageBadge{"Completed", "green"}
@@ -46,6 +46,12 @@ func sessionStage(state, approval string) stageBadge {
 	}
 	switch approval {
 	case "pending":
+		switch action {
+		case "answer":
+			return stageBadge{"Wait answers", "purple"}
+		case "revise":
+			return stageBadge{"Answers submitted", "blue"}
+		}
 		return stageBadge{"Wait approve", "orange"}
 	case "rejected":
 		return stageBadge{"Rejected", "red"}

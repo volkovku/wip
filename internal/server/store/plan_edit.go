@@ -195,6 +195,7 @@ func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, defin
 		return rpc.PlanRevision{}, err
 	}
 	scope.revision = &revision
+	questionsOnly := len(definition.Questions) > 0 && len(definition.Tasks) == 0
 	result := rpc.PlanRevision{StartResult: rpc.StartResult{SessionID: scope.SessionID, ProjectID: scope.ProjectID}, Revision: revision, Approval: "pending"}
 	var previous planView
 	var prior plan.Definition
@@ -210,6 +211,16 @@ func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, defin
 		}
 		if err := json.Unmarshal([]byte(previous.definition), &prior); err != nil {
 			return result, err
+		}
+		if method == "plan.import" && previous.questions && len(prior.Tasks) == 0 && len(definition.Tasks) > 0 {
+			previous, err = priorTaskPlan(ctx, tx, previous)
+			if err != nil {
+				return result, err
+			}
+			prior = plan.Definition{}
+			if err := json.Unmarshal([]byte(previous.definition), &prior); err != nil {
+				return result, err
+			}
 		}
 		active := prior
 		if previous.ActiveRevision != 0 && method == "plan.import" {
@@ -233,7 +244,7 @@ func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, defin
 		for i := range definition.Tasks {
 			definition.Tasks[i].ImportedClosed = closed[definition.Tasks[i].ID]
 		}
-		if result.ActiveRevision == 0 {
+		if result.ActiveRevision == 0 && !questionsOnly {
 			if err := reopenChangedTasks(ctx, tx, scope, active, definition); err != nil {
 				return result, err
 			}
@@ -248,11 +259,11 @@ func saveRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, defin
 	if err != nil {
 		return result, err
 	}
-	if result.ActiveRevision == 0 {
+	if result.ActiveRevision == 0 && !questionsOnly {
 		if err := updateTasks(ctx, tx, scope.SessionID, string(body)); err != nil {
 			return result, err
 		}
-	} else {
+	} else if len(definition.Questions) == 0 {
 		if err := checkTasks(ctx, tx, scope.SessionID, string(body)); err != nil {
 			return result, err
 		}

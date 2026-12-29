@@ -9,6 +9,7 @@ import (
 )
 
 type PlanSelector struct {
+	Answers   bool   `json:"answers,omitempty"`
 	SessionID string `json:"session_id"`
 	Revision  *int64 `json:"revision,omitempty"`
 }

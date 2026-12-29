@@ -3,9 +3,19 @@ const russian = document.querySelector('#russian')
 const status = document.querySelector('#translation-status')
 const controls = document.querySelector('nav')
 const source = [...document.body.childNodes].filter(node => node !== controls)
+const form = controls.querySelector("#plan-answers")
+const labels = new Map(Array.from(form?.querySelectorAll("[data-copy]") ?? [], el => [el.dataset.copy, el.textContent]))
 let pending
 
 function show(nodes, translated) {
+  if (form) {
+    for (const el of form.querySelectorAll("[data-copy]")) {
+      const selector = '[data-copy="' + el.dataset.copy + '"]'
+      const copy = nodes.find(node => node.matches?.(selector) || node.querySelector?.(selector))
+      el.textContent = (copy?.matches(selector) ? copy : copy?.querySelector(selector))?.textContent ?? labels.get(el.dataset.copy)
+    }
+    nodes = nodes.filter(node => !node.matches?.("[data-question-copy],header,[data-copy=context]"))
+  }
   for (const node of [...document.body.childNodes]) {
     if (node !== controls) node.remove()
   }

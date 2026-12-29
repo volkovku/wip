@@ -37,6 +37,8 @@ func (d *Dashboard) approve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	case errors.Is(err, rpc.ErrStaleRevision), errors.Is(err, rpc.ErrScopeClosed):
 		http.Error(w, "The plan or its decision changed. Refresh and review the current revision.", http.StatusConflict)
+	case errors.Is(err, rpc.ErrQuestions):
+		http.Error(w, rpc.ErrQuestions.Error(), http.StatusUnprocessableEntity)
 	case errors.Is(err, rpc.ErrUnmappedCriteria):
 		http.Error(w, "Map all criteria before approving this plan.", http.StatusUnprocessableEntity)
 	case errors.Is(err, rpc.ErrActiveTask):

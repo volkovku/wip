@@ -41,6 +41,12 @@ func readDecision(ctx context.Context, db *sql.DB, selector rpc.PlanSelector) (r
 		return result, err
 	}
 	result = rpc.PlanWaitResult{SessionID: selected.SessionID, Revision: selected.Revision, Decision: selected.Approval, Reason: selected.reason}
+	if selector.Answers && len(selected.answers) > 0 {
+		result.Decision = "answered"
+		result.Reason = ""
+		result.Answers = selected.answers
+		return result, nil
+	}
 	if selected.Approval == "discarded" || selected.Approval == "rejected" {
 		return result, nil
 	}
@@ -48,8 +54,13 @@ func readDecision(ctx context.Context, db *sql.DB, selector rpc.PlanSelector) (r
 	if err != nil {
 		return result, err
 	}
+	if selector.Answers && !selected.questions {
+		return rpc.PlanWaitResult{}, rpc.ErrQuestions
+	}
 	if selected.Revision != latest.Revision && selected.Revision != latest.ActiveRevision {
 		result.Decision = "superseded"
+	} else if len(selected.answers) > 0 {
+		result.Decision = "answered"
 	}
 	return result, nil
 }

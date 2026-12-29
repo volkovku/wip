@@ -222,6 +222,10 @@ func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, e
 		return result, err
 	}
 	decision := planAction(w.view)
+	if decision.Action == "continue" && w.draft != nil && w.draft.QuestionState != "" {
+		decision.Action = w.draft.QuestionState
+		decision.Revision = w.draft.Revision
+	}
 	result.Action = decision.Action
 	switch decision.Action {
 	case "finished":
@@ -233,6 +237,11 @@ func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, e
 		}
 	case "import":
 		result.Reason = "Import a plan"
+	case "revise":
+		result.Reason = fmt.Sprintf("Read the answers for revision %d and prepare a new revision", decision.Revision)
+	case "answer":
+		result.Actor = "owner"
+		result.Reason = fmt.Sprintf("Answer the questions on Full plan for revision %d", decision.Revision)
 	case "approve":
 		result.Actor = "owner"
 		result.Reason = fmt.Sprintf("Approve revision %d", w.view.Revision)

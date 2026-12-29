@@ -211,3 +211,29 @@
 .counts dd {
   margin: 0;
 }
+
+#plan-answers fieldset {
+  min-width: 0;
+  margin-bottom: 1.5rem;
+}
+
+#plan-answers legend {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.answer-choice {
+  display: flex;
+  align-items: baseline;
+  gap: .625rem;
+  padding-block: .4rem;
+  cursor: pointer;
+}
+
+.answer-choice input {
+  flex-shrink: 0;
+}
+
+#plan-answers .form-control {
+  max-width: 36rem;
+}

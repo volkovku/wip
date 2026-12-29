@@ -103,6 +103,12 @@ func readEventRange(ctx context.Context, tx *sql.Tx, id string, filter *int64, e
 			return nil, err
 		}
 
+		if event.Kind == "plan-answered" {
+			if err := json.Unmarshal([]byte(event.Text), &event.Answers); err != nil {
+				return nil, err
+			}
+			event.Text = ""
+		}
 		if raw != nil {
 			event.Report, err = rpc.ParseHandoff(raw)
 			if err != nil {

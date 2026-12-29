@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {execFileSync} from 'node:child_process'
+import {execFileSync, spawn} from 'node:child_process'
 import {readlinkSync, writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {join} from 'node:path'
@@ -748,6 +748,218 @@ try {
     console.log('Only the pending draft offers approval')
   }
 
+  async function deleteFixtures(ids) {
+    for (const id of ids) {
+      await clickLink('a[href="/dashboard/session/'+id+'/delete"]')
+      await clickLink('form[method="post"] button')
+    }
+  }
+
+  async function checkQuestionForm() {
+    const id=create('Questions','Settings storage')
+    async function waitForDecision(revision, answers) {
+      const flags = ['plan-wait','--session-id',id,'--revision',String(revision),'--json']
+      if (answers) flags.push('--answers')
+      const child=spawn(binary,flags)
+      let stdout='', stderr=''
+      child.stdout.on('data',data=>{ stdout+=data })
+      child.stderr.on('data',data=>{ stderr+=data })
+      const done=new Promise(resolve=>child.once('close',code=>resolve(code)))
+      const deadline=Date.now()+5000
+      while (!JSON.parse(session(id,'session-history','--commands','--json')).commands.rows.some(row=>row.command==='plan-wait' && row.outcome==='running')) {
+        assert(Date.now()<deadline && child.exitCode===null,'Waiter did not start')
+        await new Promise(resolve=>setTimeout(resolve,25))
+      }
+      assert.equal(stdout,'')
+      return async ()=>{
+        assert.equal(await done,0,stderr)
+        assert.equal(stderr,'')
+        return JSON.parse(stdout)
+      }
+    }
+    const plan=sessionUrl(id)+'/plan?revision='
+    const path=join(dir,'questions.md')
+    writeFileSync(path,'# Settings\nChoose storage before migrating.\n## Question 1 Where should settings live?\n- [recommended] SQLite\n- JSON file\n## Question 7 Move existing data?\n- Yes\n- No\n')
+    session(id,'plan-import',path)
+    await go(plan+'latest')
+    assert.equal(await page.$('#approve-plan'),null)
+    assert.equal(await page.$$eval('input:checked',els=>els.length),0)
+    assert(await page.$eval('#submit-answers',el=>el.disabled))
+    await inspect('questions')
+    assert(await page.$eval('#plan-answers',form=>form.querySelector('h1').offsetTop<form.querySelector('fieldset').offsetTop && form.querySelector('pre').offsetTop<form.querySelector('fieldset').offsetTop))
+    const firstWait=await waitForDecision(1,true)
+    await page.focus('#select-recommended')
+    await page.keyboard.press('Enter')
+    assert.equal(await page.$$eval('input:checked',els=>els.length),1)
+    await page.focus('input[name="question-1"]:checked')
+    await page.keyboard.press('Tab')
+    assert(await page.$eval('input[name="question-1"][value="1"]',el=>el.checked))
+    assert.equal(await page.$eval('#other-1',el=>el===document.activeElement),true)
+    await page.click('#other-7')
+    await page.keyboard.type('   ')
+    assert(await page.$eval('#submit-answers',el=>el.disabled))
+    await page.keyboard.press('Backspace')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.press('Backspace')
+    assert(await page.$eval('#submit-answers',el=>el.disabled))
+    await page.keyboard.type('Custom settings')
+    assert(await page.$eval('#submit-answers',el=>!el.disabled))
+    if(!quick) {
+      await page.click('#russian')
+      await page.waitForFunction(()=>document.querySelector('#russian').getAttribute('aria-pressed')==='true',{timeout:55000})
+      assert.match(await page.$eval('legend',el=>el.textContent),/[а-яё]/i)
+      assert.equal(await value('#other-7'),'Custom settings')
+      await inspect('translated-questions')
+    }
+    await page.evaluate(()=>{
+      const send=window.fetch
+      window.answerPosts=0
+      window.fetch=async (url,options)=>{
+        if (!url.includes('/plan/answers?')) return send(url,options)
+        window.answerPosts++
+        if (window.answerPosts===1) return new Response('',{status:503})
+        return send(url,options)
+      }
+    })
+    const stale=await browser.newPage()
+    await stale.goto(plan+'1',{waitUntil:'domcontentloaded'})
+    await stale.click('#select-recommended')
+    await stale.click('input[name="question-7"][value="1"]')
+    await page.bringToFront()
+    await page.click('#submit-answers')
+    await page.waitForFunction(()=>!document.querySelector('#submit-answers').disabled)
+    assert.equal(await value('#other-7'),'Custom settings')
+    await page.focus('#submit-answers')
+    await navigate(()=>page.keyboard.press('Enter'))
+    await waitText('Answers submitted')
+    assert.equal(page.url(),plan+'1')
+    assert.equal(await page.$('#submit-answers'),null)
+    const result=await firstWait()
+    assert.deepEqual(result,{session_id:id,revision:1,decision:'answered',answers:[{question_id:1,option_id:1,label:'SQLite'},{question_id:7,text:'Custom settings'}]})
+    console.log('Question round 1',JSON.stringify(result))
+    await stale.click('#submit-answers')
+    await stale.waitForFunction(()=>document.querySelector('#answers-status').textContent.includes('changed'))
+    assert(await stale.$eval('#submit-answers',el=>el.disabled))
+    await stale.close()
+    await go(plan+'1')
+    await waitText('Custom settings')
+    writeFileSync(path,'# Settings\n## Question 2 Migrate existing data?\n- Yes\n- [recommended] No\n')
+    session(id,'plan-import',path)
+    await go(plan+'latest')
+    await page.click('#select-recommended')
+    const secondWait=await waitForDecision(2,true)
+    await navigate(()=>page.click('#submit-answers'))
+    await waitText('Answers submitted')
+    const again=await secondWait()
+    assert.deepEqual(again.answers,[{question_id:2,option_id:2,label:'No'}])
+    console.log('Question round 2',JSON.stringify(again))
+    await go(plan+'1')
+    await waitText('Custom settings')
+    writeFileSync(path,'# Settings\n## Task 1 Save\n')
+    session(id,'plan-import',path)
+    await go(plan+'latest')
+    assert(await page.$('#approve-plan'))
+    assert.equal(await page.$('#submit-answers'),null)
+    assert.equal(JSON.parse(session(id,'session-next','--json')).action,'approve')
+    const approvalWait=await waitForDecision(3,false)
+    await navigate(()=>page.click('#approve-plan'))
+    await waitText('Approval approved')
+    assert.equal(await page.$('#approve-plan'),null)
+    assert.equal((await approvalWait()).decision,'approved')
+    assert.equal(JSON.parse(session(id,'session-next','--json')).action,'start')
+    console.log('Question history retained and explicit approval released revision 3')
+    await go(root)
+    await deleteFixtures([id])
+    assert.equal(JSON.parse(cli("session-list","--project-id","Questions","--json")).length,0)
+  }
+
+  async function checkMixedQuestions() {
+    const file=join(dir,'mixed.md')
+    const questions=join(dir,'mixed-questions.md')
+    writeFileSync(file,'# Plan\n## Task 1 First\n')
+    writeFileSync(questions,'# Plan\n## Question 1 Where?\n- [recommended] Local\n- Remote\n')
+    const ready=create('Mixed','Ready')
+    const round=create('Mixed','Round')
+    session(ready,'plan-import',file)
+    session(round,'plan-import',questions)
+    await go(root)
+    const row=id=>'[data-session-id="'+id+'"]'
+    const stage=async (tab,selector,label)=>tab.waitForFunction((s,t)=>document.querySelector(s)?.textContent===t,{},selector,label)
+    await stage(page,row(round)+' .session-stage .badge','Wait answers')
+    const link='#questions-'+round
+    assert(await page.$eval(link,el=>el.title && el.title===el.getAttribute('aria-label') && el.href.endsWith('/plan?revision=1')))
+    assert.equal(await page.$(row(round)+' [data-approval]'),null)
+    await page.click('#select-'+ready)
+    await page.click('#select-'+round)
+    await page.click('#approve-selected')
+    await waitText('1 approved, 1 skipped')
+    assert.equal(JSON.parse(session(round,'session-next','--json')).action,'answer')
+    const overview=await browser.newPage()
+    await overview.goto(sessionUrl(round),{waitUntil:'domcontentloaded'})
+    await stage(overview,'main .bg-purple-lt','Wait answers')
+    await page.bringToFront()
+    await page.focus(link)
+    session(round,'comment-add','Live reorder')
+    await page.waitForFunction(id=>document.getElementById('select-'+id).closest('[data-project]').querySelector('[data-session-id]').dataset.sessionId===id,{},round)
+    assert(await page.$eval(link,el=>el===document.activeElement))
+    assert(await page.$eval('#select-'+round,el=>el.checked))
+    await navigate(()=>page.keyboard.press('Enter'))
+    assert.equal(page.url(),sessionUrl(round)+'/plan?revision=1')
+    await page.click('#select-recommended')
+    await navigate(()=>page.click('#submit-answers'))
+    await stage(overview,'main .bg-blue-lt','Answers submitted')
+    await go(root)
+    await stage(page,row(round)+' .session-stage .badge','Answers submitted')
+    session(round,'plan-import',questions)
+    await stage(overview,'main .bg-purple-lt','Wait answers')
+    await stage(page,row(round)+' .session-stage .badge','Wait answers')
+    await page.focus(link)
+    session(round,'plan-import',file)
+    await page.waitForSelector('#approve-'+round+'[data-revision="3"]')
+    const sessionLink=row(round)+' a[href="/dashboard/session/'+round+'"]'
+    assert(await page.$eval(sessionLink,el=>el===document.activeElement))
+    await navigate(()=>page.keyboard.press('Enter'))
+    assert.equal(page.url(),sessionUrl(round))
+    await go(root)
+    await page.focus('#approve-'+round)
+    session(round,'plan-import',questions)
+    await page.waitForSelector(link+'[href$="revision=4"]')
+    assert(await page.$eval(link,el=>el===document.activeElement))
+    await navigate(()=>page.keyboard.press('Enter'))
+    assert.equal(page.url(),sessionUrl(round)+'/plan?revision=4')
+    await overview.close()
+    await go(root)
+    const next=create('Mixed','Queued')
+    const first=create('Mixed','First')
+    session(next,'plan-import',file)
+    session(first,'plan-import',file)
+    await page.waitForSelector('#approve-'+first+'[data-approval]')
+    await page.click('#select-'+first)
+    await page.click('#select-'+next)
+    await page.evaluate(()=>{
+      const send=window.fetch
+      window.posts=[]
+      window.fetch=async (url,options)=>{
+        if(options?.method==='POST') {
+          window.posts.push(url)
+          if (window.posts.length===1) await new Promise(resolve=>{window.releaseFirst=resolve})
+        }
+        return send(url,options)
+      }
+    })
+    await page.click('#approve-selected')
+    await page.waitForFunction(()=>!!window.releaseFirst)
+    session(next,'plan-import',questions)
+    await page.waitForSelector('#questions-'+next)
+    await page.evaluate(()=>window.releaseFirst())
+    await waitText('1 approved, 1 skipped')
+    assert.deepEqual(await page.evaluate(()=>window.posts),['/dashboard/session/'+first+'/plan/approve?revision=1'])
+    assert.equal(JSON.parse(session(next,'session-next','--json')).action,'answer')
+    console.log('Mixed question and approval stages, keyboard focus and live queue replacement passed')
+    await deleteFixtures([round,ready,first,next])
+    assert.equal(JSON.parse(cli("session-list","--project-id","Mixed","--json")).length,0)
+  }
+
   async function scenario(name, run) {
     const start = performance.now()
     try {
@@ -761,6 +973,8 @@ try {
     await scenario("approval-focus", checkLiveDecisionFocus)
     await scenario("approval-queue", checkQueuedApproval)
     await scenario("approval", checkProjectApproval)
+    await scenario("questions", checkQuestionForm)
+    await scenario("mixed-questions", checkMixedQuestions)
   }
   if (quick && selected !== "approval") {
     await scenario("timers", async () => {

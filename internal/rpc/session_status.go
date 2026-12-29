@@ -290,5 +290,5 @@ func statusWorkflowValid(raw json.RawMessage) bool {
 	if w.LatestReports == nil || !validSummaries(fields["latest_reports"], w.LatestReports, nil) || fields["omitted_reports"] != nil && (w.OmittedReports <= 0 || w.ReportsHint != "session-history") || w.Revision == nil && (len(w.LatestReports) > 0 || w.OmittedReports != 0) || w.Reason == "" || w.Completed < 0 || w.Blocked < 0 || w.Completed > w.Total || w.Blocked > w.Total-w.Completed {
 		return false
 	}
-	return validDecision(w.Revision, w.Approval, w.Stage, w.Total, w.Completed, w.ReviewTaskID, w.DeliveryTask) && (w.Stage != "draft-decision" || w.Draft != nil)
+	return validDecision(w.Revision, w.Approval, w.Draft, w.Stage, w.Total, w.Completed, w.ReviewTaskID, w.DeliveryTask) && (w.Stage != "draft-decision" || w.Draft != nil)
 }

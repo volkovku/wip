@@ -199,6 +199,13 @@ func (d *Dashboard) translatePlan(ctx context.Context, view *plan.View, target s
 		}
 	}
 	sections(view.Shared)
+	for i := range view.Questions {
+		q := &view.Questions[i]
+		p.add(&q.Prompt)
+		for j := range q.Options {
+			p.add(&q.Options[j].Label)
+		}
+	}
 	for i := range view.Tasks {
 		task := &view.Tasks[i]
 		p.add(&task.Summary)

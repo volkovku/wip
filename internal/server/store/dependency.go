@@ -95,6 +95,19 @@ func updateDependencies(ctx context.Context, tx *sql.Tx, method string, p rpc.Pl
 	return err
 }
 
+// A questions-only proposal pauses task planning. Skip those rounds and
+// discarded branches, but respect an ordinary empty plan or removed edges.
+func priorTaskPlan(ctx context.Context, tx *sql.Tx, current planView) (planView, error) {
+	var revision int64
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(max(p.revision),0) FROM plans p
+ WHERE p.session_id=? AND p.revision<? AND `+currentPlan+`
+ AND (coalesce(json_array_length(p.definition,'$.Questions'),0)=0 OR json_array_length(p.definition,'$.Tasks')>0)`, current.SessionID, current.Revision).Scan(&revision)
+	if err != nil || revision == 0 {
+		return current, err
+	}
+	return loadPlan(ctx, tx, rpc.PlanSelector{SessionID: current.SessionID, Revision: &revision})
+}
+
 // A missing Requires section keeps the previous edges of a retained task.
 // Explicit lists replace that task's prerequisites. Check the entire graph
 // before inserting any edge so forward references work in either order.

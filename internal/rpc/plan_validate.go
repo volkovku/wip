@@ -15,6 +15,8 @@ type PlanValidationParams struct {
 }
 
 type PlanValidation struct {
+	Answers   []Answer   `json:"answers,omitempty"`
+	Questions []Question `json:"questions,omitempty"`
 	StartResult
 	Revision       int64            `json:"revision,omitempty"`
 	Approval       string           `json:"approval,omitempty"`
@@ -109,10 +111,16 @@ func (r PlanValidation) valid(session string, stored bool) bool {
 			}
 		}
 	}
+	if !validQuestions(r.Questions) || !answersMatch(r.Questions, r.Answers) || !stored && r.Answers != nil || (r.Status == "questions") != (len(r.Questions) > 0) {
+		return false
+	}
+	if r.Status == "questions" && r.Unmapped == "" {
+		return r.Diagnostic == "" && r.UnmappedItems == nil
+	}
 	if r.Status == "ready" {
 		return r.Unmapped == "" && r.Diagnostic == "" && r.UnmappedItems == nil
 	}
-	if r.Status != "unresolved" || r.Unmapped == "" || r.Diagnostic == "" {
+	if r.Status != "unresolved" && r.Status != "questions" || r.Unmapped == "" || r.Diagnostic == "" {
 		return false
 	}
 	for i, entry := range r.UnmappedItems {
@@ -153,6 +161,10 @@ func planValidate(ctx context.Context, fields map[string]json.RawMessage, valida
 				rejection.Message = "Use a nonempty list with one task ID per item."
 			}
 		case CodeDuplicatePlanID:
+			if strings.HasPrefix(issue.Location, "Question ") {
+				rejection.Message = "Duplicate ID. Give each Question a unique ID."
+				break
+			}
 			rejection.Message = "Duplicate ID. Give each Task, Requirement or Criterion a unique ID within its kind."
 		case CodeTaskNotFound:
 			rejection.Message = "Restore the missing task or correct its ID."

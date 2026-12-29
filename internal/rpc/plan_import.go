@@ -23,13 +23,15 @@ type PlanRevision struct {
 	Approval       string `json:"approval"`
 }
 type PlanDraft struct {
-	Revision int64  `json:"revision"`
-	Approval string `json:"approval"`
-	Reason   string `json:"reason,omitempty"`
+	Revision      int64  `json:"revision"`
+	Approval      string `json:"approval"`
+	Reason        string `json:"reason,omitempty"`
+	QuestionState string `json:"question_state,omitempty"`
 }
 type PlanImporter func(context.Context, PlanImportParams, time.Time, json.RawMessage) (json.RawMessage, error)
 
 var ErrInvalidPlan = errors.New("invalid plan Markdown")
+var ErrQuestions = errors.New("question revisions require a new plan without questions before approval")
 var ErrUnmappedCriteria = errors.New("unmapped criteria. Run wip plan-validate and use criterion-map with explicit task IDs before approval")
 var ErrDuplicatePlanID = errors.New("duplicate plan ID")
 var ErrActiveTask = errors.New("active task")
@@ -122,6 +124,8 @@ func planResult(result json.RawMessage, err error) (json.RawMessage, *Error) {
 		return nil, &Error{CodeDuplicateDependency, err.Error()}
 	case errors.Is(err, ErrDependencyCycle):
 		return nil, &Error{CodeDependencyCycle, err.Error()}
+	case errors.Is(err, ErrQuestions):
+		return nil, &Error{CodeQuestions, ErrQuestions.Error()}
 	case errors.Is(err, ErrUnmappedCriteria):
 		return nil, &Error{CodeUnmappedCriteria, ErrUnmappedCriteria.Error()}
 	case errors.Is(err, ErrInvalidPlan):

@@ -28,7 +28,7 @@ func importRevision(ctx context.Context, tx *sql.Tx, scope *transitionScope, def
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(revision),0)+1 FROM plans WHERE session_id=?", scope.SessionID).Scan(&revision); err != nil {
 		return rpc.PlanRevision{}, err
 	}
-	if revision == 1 && len(definition.Tasks) == 0 {
+	if revision == 1 && len(definition.Tasks) == 0 && len(definition.Questions) == 0 {
 		return rpc.PlanRevision{}, rpc.ErrInvalidPlan
 	}
 	if revision > 1 && definition.Legacy {

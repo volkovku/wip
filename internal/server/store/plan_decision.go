@@ -40,6 +40,9 @@ func decidePlan(db *sql.DB, now func() time.Time, command, kind, approval string
 			if err := json.Unmarshal([]byte(current.definition), &def); err != nil {
 				return nil, err
 			}
+			if approval == "approved" && len(def.Questions) > 0 {
+				return nil, rpc.ErrQuestions
+			}
 			if approval == "approved" && def.Unmapped != "" {
 				return nil, rpc.ErrUnmappedCriteria
 			}

@@ -10,6 +10,8 @@ The Linux executable starts one local server. Only the server accesses SQLite. T
 
 Use `project-list` and `session-list` to recover an ID. Within a session, import a Markdown plan or add individual tasks. Changes to order, dependencies, requirements, criteria or required checks create a revision for approval. Hand off a claim, pause work or record a decision without losing that revision. After task completion, `session-next` points to outstanding verification, review or closure.
 
+For open decisions, [ask questions on Full plan](docs/WORKFLOW.md#ask-questions-before-approval). Use `plan-wait --answers` to collect the choices and publish a new proposal for explicit approval.
+
 Start a handoff with `plan-show` to read the active goal, description, shared requirements and session checks. If another agent is editing a draft, the default view keeps the approved scope. Save a portable record of the plan, progress, checkpoint and review evidence with `session-export`.
 
 Use `session-context` for a compact handoff with the current claim, version, source and outstanding checks. See [session context](docs/WORKFLOW.md#session-context) for field limits and task selection.

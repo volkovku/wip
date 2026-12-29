@@ -72,3 +72,44 @@ func TestPlanDependencyRoundTrip(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestQuestionDependencies(t *testing.T) {
+	const bare = "# Goal\n## Task 1 First\n## Task 2 Second\n## Task 3 Third"
+	const initial = "# Goal\n## Task 1 First\n## Task 2 Second\n### Requires\n- 1\n## Task 3 Third"
+	c := newEditor(t, initial)
+	defer output(t, c.cmd("server-stop"))
+	check := func(want string) {
+		t.Helper()
+		c.stream("plan-validate", bare)
+		c.stream("plan-import", bare)
+		validation := c.run("plan-validate", "--json")
+		list := c.run("dependency-list", "2", "--json")
+		if want == "" {
+			if strings.Contains(validation, `"requires"`) || !strings.Contains(list, `"prerequisites":[]`) {
+				t.Fatal(validation, list)
+			}
+		} else if !strings.Contains(validation, `"requires":[`+want+`],"task_id":2`) || !strings.Contains(list, `"task_id":`+want+`,"status":"open"`) {
+			t.Fatal(validation, list)
+		}
+	}
+	c.stream("plan-import", questionPlan)
+	check("1")
+	c.run("plan-approve", "--revision", "3")
+	c.reject("blocked", "task-start", "2")
+	c.stream("plan-import", questionPlan)
+	c.stream("plan-import", questionPlan)
+	check("1")
+	c.run("plan-approve", "--revision", "6")
+	c.reject("blocked", "task-start", "2")
+	c.stream("plan-import", strings.Replace(initial, "- 1", "- 3", 1))
+	c.stream("plan-import", questionPlan)
+	check("3")
+	c.run("plan-discard", "--revision", "9")
+	c.stream("plan-import", questionPlan)
+	check("1")
+	c.run("dependency-remove", "2", "--requires", "1")
+	c.stream("plan-import", questionPlan)
+	check("")
+	c.run("plan-approve", "--revision", "14")
+	c.run("task-start", "2")
+}

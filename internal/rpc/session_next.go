@@ -65,7 +65,7 @@ func (result SessionNext) validNext(raw json.RawMessage, id string) bool {
 	if !result.valid(id) || result.Completed < 0 || result.Total < result.Completed || !ValidActor(result.Actor) || result.Reason == "" {
 		return false
 	}
-	if !validDecision(result.Revision, result.Approval, result.Action, result.Total, result.Completed, result.ReviewTaskID, result.DeliveryTask) || !result.validTask() || result.Action == "draft-decision" && result.Draft == nil {
+	if !validDecision(result.Revision, result.Approval, result.Draft, result.Action, result.Total, result.Completed, result.ReviewTaskID, result.DeliveryTask) || !result.validTask() || result.Action == "draft-decision" && result.Draft == nil {
 		return false
 	}
 	return true

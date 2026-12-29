@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/volkovku/wip/internal/rpc"
@@ -32,17 +31,30 @@ func StartStep(db *sql.DB, now func() time.Time) rpc.StepStarter {
 	}
 }
 
+// Preserve pre-plan task scopes and otherwise require membership in the
+// workflow definition, including the approved base during a draft.
+func scopedTask(ctx context.Context, tx *sql.Tx, session string, taskID int64) (string, error) {
+	view, _, err := loadWorkflowPlan(ctx, tx, session)
+	if err != nil && err != rpc.ErrPlanNotFound {
+		return "", err
+	}
+	var state string
+	err = tx.QueryRowContext(ctx, `SELECT state FROM tasks WHERE session_id=? AND task_id=?
+ AND NOT EXISTS (SELECT 1 FROM retired_tasks WHERE session_id=tasks.session_id AND task_id=tasks.task_id)
+ AND (?=0 OR EXISTS (SELECT 1 FROM json_each(?,'$.Tasks') WHERE json_extract(value,'$.ID')=tasks.task_id))`, session, taskID, view.Revision, view.definition).Scan(&state)
+	if err == sql.ErrNoRows {
+		return "", rpc.ErrTaskNotFound
+	}
+	return state, err
+}
+
 func openStep(ctx context.Context, tx *sql.Tx, step *transitionScope, at int64, name string) (rpc.StepStartResult, error) {
 	if step.TaskID != nil {
-		var state string
-		err := tx.QueryRowContext(ctx, "SELECT state FROM tasks WHERE session_id=? AND task_id=? AND NOT EXISTS (SELECT 1 FROM retired_tasks WHERE session_id=tasks.session_id AND task_id=tasks.task_id)", step.SessionID, *step.TaskID).Scan(&state)
-		if errors.Is(err, sql.ErrNoRows) {
-			return rpc.StepStartResult{}, rpc.ErrTaskNotFound
-		}
+		task, err := scopedTask(ctx, tx, step.SessionID, *step.TaskID)
 		if err != nil {
 			return rpc.StepStartResult{}, err
 		}
-		if state != "open" {
+		if task == "closed" {
 			return rpc.StepStartResult{}, rpc.ErrScopeClosed
 		}
 	}

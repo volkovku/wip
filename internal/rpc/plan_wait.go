@@ -8,10 +8,11 @@ import (
 )
 
 type PlanWaitResult struct {
-	SessionID string `json:"session_id"`
-	Revision  int64  `json:"revision"`
-	Decision  string `json:"decision"`
-	Reason    string `json:"reason,omitempty"`
+	SessionID string   `json:"session_id"`
+	Revision  int64    `json:"revision"`
+	Decision  string   `json:"decision"`
+	Answers   []Answer `json:"answers,omitempty"`
+	Reason    string   `json:"reason,omitempty"`
 }
 
 type PlanWaiter func(context.Context, PlanSelector) (PlanWaitResult, error)
@@ -29,8 +30,18 @@ func WaitPlan(ctx context.Context, endpoint, credential string, selector PlanSel
 	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || result.SessionID != id.String() || result.Revision != *selector.Revision {
 		return PlanWaitResult{}, ErrProtocol
 	}
+	if result.Decision != "answered" && result.Answers != nil {
+		return PlanWaitResult{}, ErrProtocol
+	}
 	switch result.Decision {
+	case "answered":
+		if result.Reason != "" || selector.Answers && !validAnswers(result.Answers) || !selector.Answers && result.Answers != nil {
+			return PlanWaitResult{}, ErrProtocol
+		}
 	case "approved", "discarded", "superseded":
+		if selector.Answers && result.Decision == "approved" {
+			return PlanWaitResult{}, ErrProtocol
+		}
 		if result.Reason != "" {
 			return PlanWaitResult{}, ErrProtocol
 		}
@@ -45,7 +56,15 @@ func WaitPlan(ctx context.Context, endpoint, credential string, selector PlanSel
 }
 
 func planWait(ctx context.Context, fields map[string]json.RawMessage, wait PlanWaiter) (json.RawMessage, *Error) {
+	var answers bool
+	if raw, ok := fields["answers"]; ok {
+		if jsonv2.Unmarshal(raw, &answers) != nil || !answers {
+			return nil, &Error{CodeInvalidParams, "Invalid params"}
+		}
+		delete(fields, "answers")
+	}
 	selector, rejection := parsePlanSelector(fields)
+	selector.Answers = answers
 	if rejection != nil || selector.Revision == nil {
 		return nil, &Error{CodeInvalidParams, "Invalid params"}
 	}

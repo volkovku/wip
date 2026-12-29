@@ -62,7 +62,8 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	plan := strings.HasPrefix(r.URL.Path, "/dashboard/session/") && strings.HasSuffix(r.URL.Path, "/plan")
 	deletion := r.URL.Path == "/dashboard/delete" || strings.HasPrefix(r.URL.Path, "/dashboard/session/") && strings.HasSuffix(r.URL.Path, "/delete")
 	approval := strings.HasPrefix(r.URL.Path, "/dashboard/session/") && strings.HasSuffix(r.URL.Path, "/plan/approve")
-	if r.Method != http.MethodGet && !((plan || deletion || approval) && r.Method == http.MethodPost) {
+	answers := strings.HasPrefix(r.URL.Path, "/dashboard/session/") && strings.HasSuffix(r.URL.Path, "/plan/answers")
+	if r.Method != http.MethodGet && !((plan || deletion || approval || answers) && r.Method == http.MethodPost) {
 		headers.Set("Allow", "GET")
 		http.Error(w, "GET required", http.StatusMethodNotAllowed)
 		return
@@ -73,6 +74,8 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case answers:
+		d.answers(w, r)
 	case approval:
 		d.approve(w, r)
 	case r.URL.Path == "/dashboard/delete":
@@ -93,7 +96,7 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.index(w, r)
 	case r.URL.Path == "/dashboard/events":
 		d.events(w, r)
-	case r.URL.Path == "/dashboard/index.js", r.URL.Path == "/dashboard/style.css", r.URL.Path == "/dashboard/tabler.min.css", r.URL.Path == "/dashboard/translate.js", r.URL.Path == "/dashboard/approval.js", r.URL.Path == "/dashboard/duration.js":
+	case r.URL.Path == "/dashboard/index.js", r.URL.Path == "/dashboard/style.css", r.URL.Path == "/dashboard/tabler.min.css", r.URL.Path == "/dashboard/translate.js", r.URL.Path == "/dashboard/approval.js", r.URL.Path == "/dashboard/answers.js", r.URL.Path == "/dashboard/duration.js":
 		asset(w, r)
 	default:
 		http.NotFound(w, r)

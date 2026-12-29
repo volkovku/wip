@@ -17,13 +17,8 @@ func addNote(db *sql.DB, now func() time.Time, command, kind string) rpc.NoteWri
 	return func(ctx context.Context, params rpc.NoteParams, started time.Time, id json.RawMessage) (json.RawMessage, error) {
 		return transition(ctx, db, now, started, id, params.SessionID, command, kind, func(tx *sql.Tx, scope *transitionScope, at int64) (any, error) {
 			if params.TaskID != nil {
-				var exists bool
-				err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE session_id=? AND task_id=? AND NOT EXISTS (SELECT 1 FROM retired_tasks WHERE session_id=tasks.session_id AND task_id=tasks.task_id))`, params.SessionID, params.TaskID).Scan(&exists)
-				if err != nil {
+				if _, err := scopedTask(ctx, tx, params.SessionID, *params.TaskID); err != nil {
 					return nil, err
-				}
-				if !exists {
-					return nil, rpc.ErrTaskNotFound
 				}
 			}
 			scope.TaskID = params.TaskID

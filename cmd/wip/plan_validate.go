@@ -43,7 +43,11 @@ func validationText(result rpc.PlanValidation) string {
 			out.WriteString("Tasks: none\n")
 		}
 	}
-	if result.Status == "ready" && result.Approval == "approved" {
+	if len(result.Answers) > 0 {
+		out.WriteString("Answers submitted. Prepare a new revision.\n")
+	} else if result.Status == "questions" {
+		out.WriteString("Questions for the owner. Publish a new plan before approval.\n")
+	} else if result.Status == "ready" && result.Approval == "approved" {
 		out.WriteString("Ready\n")
 	} else if result.Status == "ready" {
 		out.WriteString("Ready for approval\n")
@@ -52,6 +56,8 @@ func validationText(result rpc.PlanValidation) string {
 	} else {
 		out.WriteString("Importable with unresolved criteria\n")
 	}
+	writeQuestions(&out, result.Questions)
+	writeAnswers(&out, result.Answers)
 	if len(result.SessionChecks) == 0 {
 		out.WriteString("Session checks: none\n")
 	} else {
