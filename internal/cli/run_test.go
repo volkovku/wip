@@ -163,7 +163,7 @@ func TestCanonicalHelp(t *testing.T) {
 		"project-list",
 		"requirement-add", "requirement-delete", "requirement-edit", "requirement-list",
 		"server-start", "server-state", "server-stop",
-		"session-export", "session-finish", "session-history", "session-list", "session-next",
+		"session-context", "session-export", "session-finish", "session-history", "session-list", "session-next",
 		"session-pause", "session-resume", "session-review", "session-start",
 		"session-status", "session-verify", "step-finish", "step-start",
 		"task-add", "task-block", "task-check", "task-delete", "task-done",
@@ -453,4 +453,17 @@ func TestPlanWaitFlags(t *testing.T) {
 	checkUsageError(t, "plan-wait", "--revision", "1")
 	checkUsageError(t, "plan-wait", "--session-id", session, "--revision", "0")
 	checkUsageError(t, "plan-wait", "--session-id", session, "--revision", "1", "--actor", "owner")
+}
+
+func TestSessionContextFlags(t *testing.T) {
+	id := "51a935b3-1f24-4832-92e4-712ce2504918"
+	for _, args := range [][]string{{}, {"--session-id", "bad"}, {"--session-id", id, "--task-id", "0"}, {"--session-id", id, "--task-id", "1.5"}, {"--session-id", id, "extra"}} {
+		got := invoke(append([]string{"session-context"}, args...)...)
+		if got.code != 2 || len(got.calls) != 0 || got.stdout != "" {
+			t.Fatal(got)
+		}
+	}
+	if help := invoke("session-context", "--help").stdout; !strings.Contains(help, "--task-id") || !strings.Contains(help, "--session-id") {
+		t.Fatal(help)
+	}
 }

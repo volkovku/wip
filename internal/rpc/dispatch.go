@@ -134,6 +134,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = sessionExport(ctx, params, sessions.Export)
 	case "session.history":
 		reply.Result, reply.Error = sessionHistory(ctx, params, sessions, invocation.ID)
+	case "session.context":
+		reply.Result, reply.Error = sessionContext(ctx, params, sessions)
 	case "session.next":
 		reply.Result, reply.Error = sessionNext(ctx, params, sessions)
 	case "session.verify":

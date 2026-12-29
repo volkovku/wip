@@ -162,3 +162,9 @@ Require `--session-id` and test the CLI and authenticated RPC methods with isola
 - [x] [WIP-46 — Handle long plans and translation failures](tasks/WIP-46-translation-recovery.md)
 - [x] [WIP-48 — Select Google Translate or embedded LibreTranslate in configuration](tasks/WIP-48-embed-libretranslate.md)
 - [x] [WIP-47 — Cache plan translations across visits and restarts](tasks/WIP-47-cache-plan-translations.md)
+
+## 10. Streamline agent handoffs
+
+- [x] [WIP-61 — Identify the first outstanding session check](tasks/WIP-61-session-check-diagnostics.md)
+- [x] [WIP-62 — Read compact session context](tasks/WIP-62-session-context.md)
+- [x] [WIP-63 — Import an initial plan from standard input](tasks/WIP-63-plan-stdin.md)

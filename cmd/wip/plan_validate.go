@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,15 +10,17 @@ import (
 	"github.com/volkovku/wip/internal/server/bootstrap"
 )
 
-func planValidate(ctx context.Context, op cli.Operation) error {
+func planValidate(op cli.Operation) error {
 	params := rpc.PlanValidationParams{SessionID: op.SessionID}
-	if op.PlanFile != "" {
+	if op.PlanFile != "" || op.Stdin {
 		file, err := planFileParams(op)
 		if err != nil {
 			return err
 		}
 		params.Markdown = &file.Markdown
 	}
+	ctx, cancel := requestContext()
+	defer cancel()
 	result, err := bootstrap.ValidatePlan(ctx, params)
 	if err != nil {
 		var rejection *rpc.Error

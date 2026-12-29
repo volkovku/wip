@@ -76,6 +76,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `session-start` | `session.start` | `project_id`, `issue`, `branch`, `working_tree` |
 | `session-status` | `session.status` | `session_id` |
 | `session-export` | `session.export` | `session_id` |
+| `session-context` | `session.context` | `session_id`, optional positive integer `task_id` |
 | `session-next` | `session.next` | `session_id` |
 | `session-verify` | `session.verify` | `session_id`, `report` |
 | `checkpoint-set` | `checkpoint.set` | `session_id`, `report` |

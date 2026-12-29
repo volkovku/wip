@@ -152,30 +152,39 @@ func TestSuiteInvalidationAcrossSourceFields(t *testing.T) {
 		strings.TrimSuffix(invalid, "}") + `,"source_digest":"B"}`,
 		bindSnapshot(invalid, "B"),
 	}
+	expectState := func(outcome string) {
+		t.Helper()
+		c.expectNext("verify", `Check #1 \"Suite\" (`+outcome+`).`)
+		checks := c.context().Checks
+		if checks.Pending != 1 || checks.First == nil || checks.First.Name != "Suite" || checks.First.Outcome != outcome {
+			t.Fatal(checks)
+		}
+	}
 	for _, report := range forms {
 		c.run("session-verify", current)
 		c.run("session-verify", late)
 		c.run("session-verify", bindSnapshot(invalid, "A"))
 		c.expectNext("review")
 		c.run("session-verify", report)
-		c.expectNext("verify")
+		expectState("invalidated")
 		c.run("session-verify", late)
 		for _, duplicate := range forms {
 			reject(duplicate)
 		}
 		c.run("session-verify", bindSnapshot(invalid, "A"))
-		c.expectNext("verify")
+		expectState("invalidated")
 	}
 	c.run("session-verify", current)
 	c.run("session-verify", late)
 	c.run("session-verify", strings.TrimSuffix(invalid, "}")+`,"source_digest":""}`)
+	expectState("invalidated")
 	reject(bindSnapshot(invalid, "B"))
 	c.run("session-verify", current)
 	second := c.saveSnapshot(first, "A")
 	c.run("session-verify", current)
 	c.saveSnapshot(second, "B")
 	reject(bindSnapshot(invalid, "B"))
-	c.expectNext("verify")
+	expectState("missing")
 }
 
 func TestFinalReviewSource(t *testing.T) {

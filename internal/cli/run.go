@@ -459,16 +459,20 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 	planFile := func(name, method, description string) *cobra.Command {
 		plan := &Operation{}
 		cmd := command(name, method, description, plan)
-		cmd.Use = name + " <file>"
+		cmd.Use = name + " <file> | --stdin"
+		cmd.Flags().BoolVar(&plan.Stdin, "stdin", false, "Read Markdown from standard input (up to 1 MiB)")
 		cmd.Flags().StringVar(&plan.SessionID, "session-id", "", "Session UUID")
-		cmd.Args = oneArgument
-		if method == "plan.validate" {
-			cmd.Args = func(cmd *cobra.Command, args []string) error {
-				if err := validateFlags(cmd); err != nil {
-					return err
-				}
+		cmd.Args = func(cmd *cobra.Command, args []string) error {
+			if err := validateFlags(cmd); err != nil {
+				return err
+			}
+			if plan.Stdin {
+				return cobra.NoArgs(cmd, args)
+			}
+			if method == "plan.validate" {
 				return cobra.MaximumNArgs(1)(cmd, args)
 			}
+			return oneArgument(cmd, args)
 		}
 		cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 && strings.TrimSpace(args[0]) == "" {
@@ -483,13 +487,14 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 	}
 	planFile("plan-import", "plan.import", "Import a Markdown plan")
 	validate := planFile("plan-validate", "plan.validate", "Inspect a stored plan or Markdown candidate")
-	validate.Use = "plan-validate [file]"
+	validate.Use = "plan-validate [file | --stdin]"
 	validate.Long = `Inspect the latest draft, even if rejected, or the current plan if no draft exists.
-Supply a file to check a Markdown candidate against the current session.
+Supply a file or --stdin to check a Markdown candidate against the current session.
 See the mapped criteria and required checks for each task and the session.
 
   wip plan-validate --session-id <id>
   wip plan-validate <file> --session-id <id>
+  wip plan-validate --stdin --session-id <id>
 
 Valid plans exit 0. The status is ready for approval or unresolved
 when criteria need task IDs. Invalid plans and runtime failures exit 1.`
@@ -591,6 +596,20 @@ when criteria need task IDs. Invalid plans and runtime failures exit 1.`
 		return validateSessionID(history.SessionID)
 	}
 	checkpointCommands(command, oneArgument)
+	compact := &Operation{}
+	compactCmd := command("session-context", "session.context", "Show handoff context and outstanding checks", compact)
+	compactCmd.Flags().StringVar(&compact.SessionID, "session-id", "", "Session UUID")
+	compactCmd.Flags().String("task-id", "", "Select a task without changing the recommendation")
+	compactCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("task-id") {
+			id, err := positiveID(cmd.Flags().Lookup("task-id").Value.String())
+			if err != nil {
+				return fmt.Errorf("--task-id must be a positive decimal integer")
+			}
+			compact.TaskID = &id
+		}
+		return validateSessionID(compact.SessionID)
+	}
 	next := &Operation{}
 	nextCmd := command("session-next", "session.next", "Show the next action", next)
 	nextCmd.Flags().StringVar(&next.SessionID, "session-id", "", "Session UUID")

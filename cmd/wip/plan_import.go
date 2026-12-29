@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,7 +11,13 @@ import (
 )
 
 func planFileParams(op cli.Operation) (rpc.PlanImportParams, error) {
-	markdown, err := readText(op.PlanFile, "plan")
+	var markdown string
+	var err error
+	if op.Stdin {
+		markdown, err = readBoundedText(os.Stdin, "plan from standard input")
+	} else {
+		markdown, err = readText(op.PlanFile, "plan")
+	}
 	if err != nil {
 		return rpc.PlanImportParams{}, localInputError{err}
 	}
@@ -22,11 +27,13 @@ func planFileParams(op cli.Operation) (rpc.PlanImportParams, error) {
 	return rpc.PlanImportParams{SessionID: op.SessionID, Markdown: markdown}, nil
 }
 
-func planImport(ctx context.Context, op cli.Operation) error {
+func planImport(op cli.Operation) error {
 	params, err := planFileParams(op)
 	if err != nil {
 		return err
 	}
+	ctx, cancel := requestContext()
+	defer cancel()
 	result, err := bootstrap.ImportPlan(ctx, params)
 	if err != nil {
 		return planError(err)

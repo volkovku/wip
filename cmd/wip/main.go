@@ -33,6 +33,10 @@ func main() {
 	os.Exit(cli.RunWithReporting(os.Args[1:], os.Stdout, os.Stderr, run, report))
 }
 
+func requestContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), 10*time.Second)
+}
+
 func execute(op cli.Operation) error {
 	if op.Command == "password-status" {
 		return passwordStatus(op)
@@ -46,7 +50,13 @@ func execute(op cli.Operation) error {
 	if op.Command == "plan-wait" {
 		return planWait(context.Background(), op)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if op.Command == "plan-import" {
+		return planImport(op)
+	}
+	if op.Command == "plan-validate" {
+		return planValidate(op)
+	}
+	ctx, cancel := requestContext()
 	defer cancel()
 	var state rpc.State
 	switch op.Command {
@@ -70,10 +80,6 @@ func execute(op cli.Operation) error {
 		return planShow(ctx, op)
 	case "plan-preview":
 		return planPreview(ctx, op)
-	case "plan-import":
-		return planImport(ctx, op)
-	case "plan-validate":
-		return planValidate(ctx, op)
 	case "task-edit":
 		return taskEdit(ctx, op)
 	case "task-move":
@@ -146,6 +152,8 @@ func execute(op cli.Operation) error {
 		return sessionFinish(ctx, op)
 	case "session-history":
 		return sessionHistory(ctx, op)
+	case "session-context":
+		return sessionContext(ctx, op)
 	case "session-next":
 		return sessionNext(ctx, op)
 	case "session-verify":

@@ -34,12 +34,16 @@ func readText(input, kind string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("%s file must be a regular file", kind)
 	}
-	data, err := io.ReadAll(io.LimitReader(file, rpc.MaxIssueBytes+1))
+	return readBoundedText(file, kind+" file")
+}
+
+func readBoundedText(input io.Reader, label string) (string, error) {
+	data, err := io.ReadAll(io.LimitReader(input, rpc.MaxIssueBytes+1))
 	if err != nil {
-		return "", fmt.Errorf("read %s file: %s", kind, err)
+		return "", fmt.Errorf("read %s: %s", label, err)
 	}
 	if len(data) > rpc.MaxIssueBytes {
-		return "", fmt.Errorf("%s file exceeds 1 MiB", kind)
+		return "", fmt.Errorf("%s exceeds 1 MiB", label)
 	}
 	return string(data), nil
 }

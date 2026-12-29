@@ -40,12 +40,12 @@ func TestReleaseWorkflow(t *testing.T) {
 		t.Helper()
 		return strings.TrimSpace(output(t, session(args...)))
 	}
-	plan := home + "/plan.md"
-	if err := os.WriteFile(plan, []byte("# Reader\n\n## Checks\n- Build\n\n## Unmapped criteria\n- Confirm the fixture\n\n## Task 1 Resize\n"), 0600); err != nil {
-		t.Fatal(err)
+	const plan = "# Reader\n\n## Checks\n- Build\n\n## Unmapped criteria\n- Confirm the fixture\n\n## Task 1 Resize\n"
+	for _, action := range []string{"plan-validate", "plan-import"} {
+		cmd := session(action, "--stdin")
+		cmd.Stdin = strings.NewReader(plan)
+		output(t, cmd)
 	}
-	call("plan-validate", plan)
-	call("plan-import", plan)
 	call("plan-reject", "--revision", "1", "--reason", "Clarify resize")
 	call("plan-edit", "--goal", "Keep duplicate links distinct on resize", "--description", "Retain the selected occurrence")
 	call("task-add", "--summary", "Temporary")
@@ -164,7 +164,7 @@ func TestReleaseWorkflow(t *testing.T) {
 		if got := run("session-list", "--project-id", "reader"); !strings.Contains(got, id) {
 			t.Fatal(got)
 		}
-		return []string{call("session-status", "--json"), call("session-export", "--json"), call("plan-export", "--revision", "1"), call("plan-export"), call("session-history", "--json")}
+		return []string{call("session-status", "--json"), call("session-context", "--json"), call("session-export", "--json"), call("plan-export", "--revision", "1"), call("plan-export"), call("session-history", "--json")}
 	}
 	before := verify()
 	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id, 200, "1 of 1 complete")

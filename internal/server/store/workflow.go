@@ -170,7 +170,11 @@ WHERE item.type='object' AND (?=0 OR json_extract(item.value,'$.ID')=? OR ?) ORD
 			if marked && w.source == nil {
 				return
 			}
-			if w.source == nil || eventID > w.sourceBoundary && source == *w.source {
+			// A current invalidation may omit the base or both identifiers.
+			// Keep passes bound to the exact pair and respect the run boundary.
+			invalidates := summary.Outcome == "invalidated" && w.source != nil &&
+				(strings.Trim(source.Digest, " ") == "" || source.Digest == w.source.Digest)
+			if w.source == nil || eventID > w.sourceBoundary && (source == *w.source || invalidates) {
 				w.applicable = append(w.applicable, summary)
 				w.applicableEvents = append(w.applicableEvents, eventID)
 			}
@@ -201,7 +205,7 @@ WHERE item.type='object' AND (?=0 OR json_extract(item.value,'$.ID')=? OR ?) ORD
 		}
 	}
 	if selected != 0 && len(w.tasks) > 0 {
-		err = tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? AND (revision IS NULL OR revision<=?) OR revision=? AND kind IN ('plan-imported','plan-edited','plan-approved','plan-rejected','task-added','task-edited','task-moved','task-deleted','dependency-added','dependency-removed','check-added','check-edited','check-deleted','requirement-added','requirement-edited','requirement-deleted','example-added','example-edited','example-deleted','criterion-added','criterion-mapped','criterion-edited','criterion-deleted'))`, id, selected, view.Revision, view.Revision).Scan(&w.tasks[0].version)
+		err = view.readTaskVersion(ctx, tx, &w.tasks[0])
 	}
 	return w, err
 }
@@ -247,15 +251,15 @@ func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, e
 			if w.finalFindings.recommend(&result) {
 				return result, nil
 			}
-			var body sql.NullString
-			if err := tx.QueryRowContext(ctx, `SELECT json_extract(value,'$.Body') FROM json_each(?,'$.Shared') WHERE json_extract(value,'$.Title')='Checks'`, w.view.definition).Scan(&body); err != nil && err != sql.ErrNoRows {
+			checks, err := w.sessionChecks(ctx, tx)
+			if err != nil {
 				return result, err
 			}
 			result.Action = "review"
 			result.Reason = "Review the completed work"
-			if body.Valid && !plan.ChecksPassed(body.String, w.applicable) {
+			if first := checks.First; first != nil {
 				result.Action = "verify"
-				result.Reason = "Run the final session checks"
+				result.Reason = fmt.Sprintf("Run the final session checks. Check #%d %q (%s).", first.Position, excerpt(first.Name, 256), first.Outcome)
 			} else if w.reviewCurrent && w.review.Decision == "approved" {
 				if w.draft != nil {
 					result.Action = "draft-decision"
@@ -361,4 +365,21 @@ func (w workflow) blockedReason() string {
 		parts = append(parts, part)
 	}
 	return "Blocked. " + strings.Join(parts, ", ") + ". See task-show for details"
+}
+
+func (w workflow) sessionChecks(ctx context.Context, tx *sql.Tx) (rpc.ContextChecks, error) {
+	var body string
+	err := tx.QueryRowContext(ctx, `SELECT json_extract(value,'$.Body') FROM json_each(?,'$.Shared') WHERE json_extract(value,'$.Title')='Checks'`, w.view.definition).Scan(&body)
+	if err == sql.ErrNoRows {
+		return rpc.ContextChecks{}, nil
+	}
+	if err != nil {
+		return rpc.ContextChecks{}, err
+	}
+	return plan.PendingChecks(body, w.applicable), nil
+}
+
+func (view planView) readTaskVersion(ctx context.Context, tx *sql.Tx, task *taskState) error {
+	err := tx.QueryRowContext(ctx, `SELECT max(event_id) FROM events WHERE session_id=? AND (task_id=? AND (revision IS NULL OR revision<=?) OR revision=? AND kind IN ('plan-imported','plan-edited','plan-approved','plan-rejected','task-added','task-edited','task-moved','task-deleted','dependency-added','dependency-removed','check-added','check-edited','check-deleted','requirement-added','requirement-edited','requirement-deleted','example-added','example-edited','example-deleted','criterion-added','criterion-mapped','criterion-edited','criterion-deleted'))`, view.SessionID, task.TaskID, view.Revision, view.Revision).Scan(&task.version)
+	return err
 }

@@ -142,6 +142,18 @@ All four queries return the canonical `session_id` and unchanged `project_id`. W
 
 Pause, block, dependency and handoff records influence these reads.
 
+### Session context
+
+Run `wip session-context --session-id "$session_id" --json` to resume work. The server reads one snapshot of the session. The response includes project and checkout identity, session state, revision, approval, draft, progress and the same action, actor and reason as `session-next`. With no plan, revision and approval are null.
+
+The `task_id` is the recommendation. The `task` object shows the selected task, version, status, claim, block reason and unmet prerequisites. It defaults to the current review or delivery task, the recommended task or the first live claim, including during a pause. When none applies it is null. Use `--task-id N` to select another current task without changing the recommendation. Read `task-show` for the full contract and reports.
+
+The `checkpoint` object gives its event ID, revision, base commit and snapshot identifiers. Compare its revision with the active plan before using it. The `source` pair identifies the current source for final checks, if known. Read `checkpoint-show` for evidence and recovery details.
+
+The `checks` object gives distinct required and pending counts and the first outstanding check in plan order, even while a task is active. The first entry is null when no check is pending. A passing report for a shorter name or another source does not satisfy the requirement. Use the [approved check names](#required-checks) when reporting.
+
+The context lists up to three claims, blockers and unmet prerequisites in each list. The corresponding `omitted_*` counts indicate additional entries. Long values end in an ellipsis and `truncated` identifies abbreviated fields. Consult the full queries before using abbreviated identifiers for a write.
+
 ### Build and validate a plan without a file
 
 Run `wip server-start`, then use these commands from an empty directory. The working tree can be absent. The example creates two tasks and uses the revision returned by validation for the preview and approval.
@@ -208,6 +220,7 @@ Every command below requires `--session-id <session_id>`. The CLI passes this va
 | `session-export` | `session.export` | Save a [session report](#session-export) with the plan, progress and review evidence |
 | `session-pause [--actor <name>] [--reason <text>]` | `session.pause` | Pause work and retain the current task, claims and open steps |
 | `session-resume [--actor <name>]` | `session.resume` | Continue the same session and preserve existing blockers |
+| `session-context [--task-id N]` | `session.context` | Compact handoff, claim, checkpoint and outstanding checks |
 | `session-next` | `session.next` | One action, who can take it and why, or an explicit blocked or complete result |
 | `session-history [<task_id>] [--commands]` | `session.history` | Workflow events by default. Use `--commands` for the [invocation log and summary](#retrospective-analysis) |
 | `checkpoint-set <report>` | `checkpoint.set` | Save a [session checkpoint](#session-checkpoints) |
@@ -240,9 +253,9 @@ Read `evidence` in event order. A current task check can still support a closed 
 
 | CLI command | JSON-RPC method | Result |
 | --- | --- | --- |
-| `plan-import <file>` | `plan.import` | Import a new plan revision |
+| `plan-import <file> or --stdin` | `plan.import` | Import a new plan revision |
 | `plan-edit [--goal <text>] [--description <text>]` | `plan.edit` | Set the plan goal or its description in a new pending revision |
-| `plan-validate [file]` | `plan.validate` | Inspect the stored plan or a Markdown candidate and its required checks |
+| `plan-validate [file or --stdin]` | `plan.validate` | Inspect the stored plan or a Markdown candidate and its required checks |
 | `plan-draft` | `plan.draft` | Copy the approved revision into a new pending draft |
 | `plan-discard --revision <n> [--actor <name>]` | `plan.discard` | Discard the current draft and resume its approved base |
 | `plan-export [--revision <n>]` | `plan.export` | Render the stored revision as Markdown |
@@ -285,6 +298,14 @@ wip plan-wait --session-id "$session_id" --revision "$revision" --json
 The process keeps stdout empty while the plan is undecided. An active approval returns immediately. Exit code 0 prints one JSON object with the matching `session_id`, numeric `revision` and `"decision":"approved"`. In text mode these values appear on a single line. Check all three before running `wip session-next --session-id "$session_id"`. Do not run `plan-approve` again.
 
 Rejection, discard, supersession, deletion or a connection failure exits nonzero. Read stderr for the reason and any rejection feedback. An interrupted wait grants no approval. After restarting the server, repeat the same wait to recover a stored decision.
+
+Use `--stdin` instead of a filename to stream one Markdown candidate. Both modes accept at most 1 MiB of UTF-8. Combining a file and `--stdin` fails before either input is read. For a complete initial plan, include the goal, tasks, dependencies, requirements, criteria and checks in one document. Import creates one pending revision. Validate that stored revision and review the preview before approval.
+
+```sh
+wip plan-validate --session-id "$session_id" --stdin < plan.md
+wip plan-import --session-id "$session_id" --stdin < plan.md
+wip plan-validate --session-id "$session_id" --json
+```
 
 Run `wip plan-validate plan.md --session-id "$session_id" --json` to see which checks and criteria the server would require. When a task omits its prerequisite list, validation and import inherit that list from the draft if one exists, or from the current plan. The server records each attempt in the command log. Validation leaves the plan, approval, progress, activity and workflow history intact. Import repeats the checks against the session at that time. Both commands check that a draft preview and export will fit the response limit after discard.
 
@@ -505,6 +526,8 @@ wip plan-approve --revision 3 --session-id "$session_id"
 
 Each change prints the pending revision. The list shows the latest proposal, including a rejected draft. JSON contains `session_id`, `project_id`, `revision`, `approval`, `scope` (`session` or `task`), `task_id` for a task and `checks` in first appearance order. The list is empty when there are no checks in that scope. Draft results include `active_revision`. The active checks and reports remain visible through `task-show` until approval.
 
+Before reporting, match the `check-list --json` revision and approval to the approved plan. Verify `scope` and, for task checks, the selected `task_id`. A pending or rejected draft can rename a check while the approved name still applies. In that case use `plan-show --json` for the active `session_checks` and `task-show <id> --json` for the active task’s `checks`. For example, if the draft renames `Build` to `Compile`, report `Build` until the new revision is approved.
+
 The names are inert text. Defining a check creates no result. Use `task-check` for a task and `session-verify` for the suite. See [report input](#report-input) and [reopening tasks](#reopening-tasks).
 
 ### Task progress
@@ -712,6 +735,8 @@ Evaluate `session-next` using only stored records. Return the same decision unti
 Bind approval to the plan's requirements, task definitions and acceptance criteria. Changing those requires a new approval. Updating progress leaves the approval intact.
 
 Once all tasks in an approved plan are closed and all corrections have passed, the server recommends `verify` while any required session check remains pending. It recommends `review` once they all pass or when the plan has no required session checks. Submit a review only on an unpaused session after plan approval, task completion and passing required session checks. Only a final approval for the current source and attempt allows closure. A request for changes requires at least one nonblank finding and leads to `correct`. Submit another review after corrections. Invalidating a required check returns the session to `verify` until a fresh report passes. After approval, complete any requested delivery and finish open steps before running `session-finish`. The server rechecks these conditions and records the finish time once.
+
+For `verify`, the reason names the first pending check by its position in the plan and its state on the current source. For example, `Run the final session checks. Check #2 "Firefox dashboard" (missing).` means a report for `Firefox` alone cannot satisfy that check. Long names are abbreviated. Read the [approved check names](#required-checks) for the full name.
 
 Agents run checks outside `wip`. The `task-check` and `session-verify` commands accept reports. Store the check name, outcome, reporter, relevant task or session, plan revision and step times. Preserve any supplied source revision, digest or evidence reference as metadata. Commands and references in a report are inert text.
 

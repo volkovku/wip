@@ -18,7 +18,7 @@ import (
 const querySession = `{"session_id":"` + stepSession + `"}`
 
 func queryServer(db *sql.DB) http.Handler {
-	return rpc.Handler(endpoint, credential, func() {}, rpc.SessionMethods{TrackQuery: store.TrackQuery(db, time.Now), Next: store.SessionNext(db), TaskList: store.TaskList(db), TaskShow: store.TaskShow(db), Status: store.SessionStatus(db)})
+	return rpc.Handler(endpoint, credential, func() {}, rpc.SessionMethods{TrackQuery: store.TrackQuery(db, time.Now), Context: store.SessionContext(db), Next: store.SessionNext(db), TaskList: store.TaskList(db), TaskShow: store.TaskShow(db), Status: store.SessionStatus(db)})
 }
 
 func TestQueryTracking(t *testing.T) {
@@ -202,4 +202,49 @@ func TestWorkflowStages(t *testing.T) {
 	check("verify", 2, 2, 0)
 	seed("UPDATE sessions SET finished_at=last_activity_at")
 	check("finished", 2, 2, 0)
+}
+
+func TestSessionContextTracking(t *testing.T) {
+	_, db := stepServer(t, time.Now)
+	handler := queryServer(db)
+	for _, params := range []string{"{}", `{"session_id":"bad"}`, `{"session_id":"` + stepSession + `","task_id":0}`, `{"session_id":"` + stepSession + `","extra":1}`} {
+		if got := sendStep(handler, "session.context", params).Body.String(); !hasErrorCode(got, rpc.CodeInvalidParams) {
+			t.Fatal(got)
+		}
+	}
+	first := sendStep(handler, "session.context", querySession).Body.String()
+	if second := sendStep(handler, "session.context", querySession).Body.String(); first != second || !strings.Contains(first, `"action":"import"`) {
+		t.Fatal(first, second)
+	}
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM command_invocations WHERE command='session-context' AND outcome='succeeded'").Scan(&count); err != nil || count != 2 {
+		t.Fatal(count, err)
+	}
+}
+
+func TestSessionContextDecoding(t *testing.T) {
+	_, db := stepServer(t, time.Now)
+	reply := sendStep(queryServer(db), "session.context", querySession)
+	var body struct{ Result json.RawMessage }
+	if err := json.Unmarshal(reply.Body.Bytes(), &body); err != nil || len(body.Result) == 0 {
+		t.Fatal(reply.Body.String())
+	}
+	for _, raw := range []string{
+		strings.Replace(string(body.Result), stepSession, "51a935b3-1f24-4832-92e4-712ce2504918", 1),
+		strings.Replace(string(body.Result), `"pending":0`, `"pending":1`, 1),
+		strings.Replace(string(body.Result), `"task":null`, `"unexpected":null`, 1),
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var request struct{ ID json.RawMessage }
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Error(err)
+			}
+			w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(request.ID) + `,"result":` + raw + `}`))
+		}))
+		_, err := rpc.GetSessionContext(t.Context(), server.URL, credential, stepSession, nil)
+		server.Close()
+		if err != rpc.ErrProtocol {
+			t.Fatal(raw, err)
+		}
+	}
 }

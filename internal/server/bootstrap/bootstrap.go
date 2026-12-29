@@ -209,6 +209,7 @@ func Serve() error {
 		Export:           store.ExportSession(db),
 		Status:           store.SessionStatus(db),
 		Next:             store.SessionNext(db),
+		Context:          store.SessionContext(db),
 		TaskShow:         store.TaskShow(db),
 		History:          store.History(db),
 		TaskList:         store.TaskList(db),

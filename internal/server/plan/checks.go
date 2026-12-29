@@ -48,15 +48,18 @@ func (items *checkItems) Open(parent ast.Node, reader text.Reader, ctx parser.Co
 	return node, state
 }
 
-// ChecksPassed applies the same matching rules to shared and task-local lists.
-func ChecksPassed(body string, reports []rpc.CheckSummary) bool {
-	_, _, state := FirstPendingCheck(body, reports)
-	return state == ""
-}
-
 // FirstPendingCheck returns the first unmet item, counting positions in the
 // original list. Source offsets preserve inline Markdown in names.
 func FirstPendingCheck(body string, reports []rpc.CheckSummary) (int, string, string) {
+	summary := PendingChecks(body, reports)
+	if summary.First == nil {
+		return 0, "", ""
+	}
+	return summary.First.Position, summary.First.Name, summary.First.Outcome
+}
+
+// PendingChecks counts distinct checks but keeps the original list position.
+func PendingChecks(body string, reports []rpc.CheckSummary) rpc.ContextChecks {
 	outcomes := map[string]string{}
 	for _, report := range reports {
 		if report.CriterionID == 0 {
@@ -65,19 +68,29 @@ func FirstPendingCheck(body string, reports []rpc.CheckSummary) (int, string, st
 	}
 	names, ok := checkNames(body)
 	if !ok {
-		return 1, "", "missing"
+		return rpc.ContextChecks{Required: 1, Pending: 1, First: &rpc.PendingCheck{Position: 1, Outcome: "missing"}}
 	}
+	var result rpc.ContextChecks
+	seen := map[string]bool{}
 	for i, name := range names {
 		state := outcomes[name]
-		if name == "" || state == "passed" {
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		result.Required++
+		if state == "passed" {
 			continue
 		}
 		if state == "" {
 			state = "missing"
 		}
-		return i + 1, name, state
+		result.Pending++
+		if result.First == nil {
+			result.First = &rpc.PendingCheck{Position: i + 1, Name: name, Outcome: state}
+		}
 	}
-	return 0, "", ""
+	return result
 }
 
 func checkNames(body string) ([]string, bool) {

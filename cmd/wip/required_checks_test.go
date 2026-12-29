@@ -181,6 +181,54 @@ func TestRequiredChecksEvidence(t *testing.T) {
 	c.expectNext("finished")
 }
 
+func TestRequiredChecksRecommendation(t *testing.T) {
+	long := "Браузер " + strings.Repeat("界", 100)
+	c := newEditor(t, "# Goal\n## Checks\n- Build\n- Firefox dashboard\n- "+long+"\n## Task 1 Resize")
+	defer output(t, c.cmd("server-stop"))
+	c.run("plan-approve", "--revision", "1")
+	c.run("task-done", "1")
+	c.reviewEvent("checkpoint-set", `{"reporter":"Ada","revision":1,"if_event_id":0,"base_commit":"base","initial_snapshot":"/missing/start","verified_snapshot":"/missing/B","verified_digest":"B","check_refs":[],"environment":{},"next_action":"Run checks"}`)
+	report := func(name, digest, outcome string) {
+		c.run("session-verify", strings.NewReplacer("go test ./ui", name, `"source_digest":"A"`, `"source_digest":"`+digest+`"`, "passed", outcome).Replace(earlyPass))
+	}
+	pending := func(want string) {
+		t.Helper()
+		before := c.run("session-history", "--json")
+		reason := "Run the final session checks. " + want
+		var next rpc.SessionNext
+		raw := c.run("session-next", "--json")
+		if err := json.Unmarshal([]byte(raw), &next); err != nil || next.Action != "verify" || next.Reason != reason {
+			t.Fatalf("want %q, got %q (%v)", reason, next.Reason, err)
+		}
+		if c.run("session-next", "--json") != raw || !strings.Contains(c.run("session-next"), reason) {
+			t.Fatal("inconsistent next action")
+		}
+		var status rpc.SessionStatus
+		if err := json.Unmarshal([]byte(c.run("session-status", "--json")), &status); err != nil || status.Workflow.Reason != reason {
+			t.Fatal(status.Workflow, err)
+		}
+		if c.run("session-history", "--json") != before {
+			t.Fatal("reads changed history")
+		}
+	}
+	report("Firefox", "B", "passed")
+	report("Firefox dashboard", "A", "passed")
+	pending(`Check #1 "Build" (missing).`)
+	report("Build", "B", "passed")
+	pending(`Check #2 "Firefox dashboard" (missing).`)
+	report("Firefox dashboard", "B", "failed")
+	pending(`Check #2 "Firefox dashboard" (failed).`)
+	report("Firefox dashboard", "B", "invalidated")
+	pending(`Check #2 "Firefox dashboard" (invalidated).`)
+	output(t, c.cmd("server-stop"))
+	url := strings.TrimSuffix(strings.TrimSpace(output(t, c.cmd("server-start"))), "/rpc") + "/dashboard/session/" + c.id
+	dashboardPage(t, url, 200, "Run the final session checks. Check #2 &#34;Firefox dashboard&#34; (invalidated).")
+	report("Firefox dashboard", "B", "passed")
+	pending(`Check #3 "Браузер ` + strings.Repeat("界", 80) + `…" (missing).`)
+	report(long, "B", "passed")
+	c.expectNext("review")
+}
+
 func TestRequiredChecksDraft(t *testing.T) {
 	c := newEditor(t, "# Goal\n## Task 1 First\n### Checks\n- go test ./ui\n## Task 2 Second")
 	defer output(t, c.cmd("server-stop"))
@@ -212,4 +260,49 @@ func TestRequiredChecksDraft(t *testing.T) {
 	if got := c.run("session-history", "--json"); strings.Count(got, `"kind":"task-reopened"`) != 3 || !strings.Contains(got, `"kind":"check-edited"`) || !strings.Contains(got, `"name":"go test ./ui"`) {
 		t.Fatal(got)
 	}
+}
+
+func TestRequiredChecksDraftNames(t *testing.T) {
+	c := newEditor(t, "# Goal\n## Checks\n- Build\n## Task 1 First\n### Checks\n- go test ./ui\n## Task 2 Second")
+	defer output(t, c.cmd("server-stop"))
+	c.run("plan-approve", "--revision", "1")
+	c.run("session-verify", strings.Replace(earlyPass, "go test ./ui", "Build", 1))
+	before := c.run("task-show", "1", "--json")
+	c.run("check-edit", "go test ./ui", "--new-name", "Resize", "--task-id", "1")
+	c.run("check-edit", "Build", "--new-name", "Compile")
+	checkProposal := func(approval string) {
+		t.Helper()
+		for _, expected := range []struct {
+			args   []string
+			scope  string
+			taskID int64
+			name   string
+		}{
+			{[]string{"check-list", "--json"}, "session", 0, "Compile"},
+			{[]string{"check-list", "--task-id", "1", "--json"}, "task", 1, "Resize"},
+		} {
+			var proposal rpc.PlanList
+			raw := c.run(expected.args...)
+			if err := json.Unmarshal([]byte(raw), &proposal); err != nil || proposal.Approval != approval || proposal.Revision != 3 || proposal.ActiveRevision != 1 {
+				t.Fatal(raw, err)
+			}
+			if proposal.Scope != expected.scope || proposal.TaskID != expected.taskID || proposal.Checks == nil || !slices.Equal(*proposal.Checks, []string{expected.name}) {
+				t.Fatal(raw)
+			}
+		}
+		var scope rpc.PlanScope
+		raw := c.run("plan-show", "--json")
+		if err := json.Unmarshal([]byte(raw), &scope); err != nil || scope.Revision != 1 || scope.Approval != "approved" || !slices.Equal(scope.SessionChecks, []string{"Build"}) {
+			t.Fatal(raw, err)
+		}
+		if got := c.context(); got.Checks.Pending != 0 || got.Checks.Required != 1 || got.Draft.Approval != approval || got.Action != "start" {
+			t.Fatal(got)
+		}
+		if got := c.run("task-show", "1", "--json"); got != before || !strings.Contains(got, `"checks":"- go test ./ui"`) {
+			t.Fatal(got)
+		}
+	}
+	checkProposal("pending")
+	c.run("plan-reject", "--revision", "3", "--reason", "Clarify focus")
+	checkProposal("rejected")
 }

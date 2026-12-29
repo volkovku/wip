@@ -34,6 +34,7 @@ type SessionMethods struct {
 	TaskShow        func(context.Context, string, int64) (TaskDetail, error)
 	TaskList        func(context.Context, string) (TaskList, error)
 	Next            func(context.Context, string) (SessionNext, error)
+	Context         func(context.Context, string, *int64) (SessionContext, error)
 	TrackQuery      QueryTracker
 	ReportRejection RejectionWriter
 	AddComment      NoteWriter

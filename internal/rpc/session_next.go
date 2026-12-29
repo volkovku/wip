@@ -64,10 +64,17 @@ func (result SessionNext) validNext(raw json.RawMessage, id string) bool {
 	return true
 }
 func (result SessionNext) validTask() bool {
-	if result.Action == "start" || result.Action == "resume" || result.Action == "continue" || result.Action == "task-review" {
-		return result.TaskID != nil && *result.TaskID > 0 && result.Summary != nil && *result.Summary != ""
+	if !validNextTaskID(result.Action, result.TaskID) {
+		return false
 	}
-	return result.TaskID == nil && result.Summary == nil
+	return result.Summary == nil && result.TaskID == nil || result.Summary != nil && result.TaskID != nil && *result.Summary != ""
+}
+
+func validNextTaskID(action string, task *int64) bool {
+	if action == "start" || action == "resume" || action == "continue" || action == "task-review" {
+		return task != nil && *task > 0
+	}
+	return task == nil
 }
 func sessionNext(ctx context.Context, fields map[string]json.RawMessage, methods SessionMethods) (json.RawMessage, *Error) {
 	id := querySessionID(fields)
