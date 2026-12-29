@@ -63,21 +63,52 @@ func (clock *workClock) progress(state string, global []boundary, now time.Time)
 // The dashboard includes live steps. Stored delivery totals include only
 // completed attempts so repeated reads of the same history stay identical.
 func (clock workClock) elapsed(global []boundary, includeRunning bool) (int64, int64, bool) {
+	var elapsed int64
+	last, running := clock.intervals(global, includeRunning, func(start, end int64) {
+		elapsed += end - start
+	})
+	return elapsed, last, running
+}
+
+// Emit each unblocked interval once and return the final boundary and
+// whether work continues beyond it.
+func (clock workClock) intervals(global []boundary, includeRunning bool, visit func(int64, int64)) (int64, bool) {
 	clock.points = slices.Clone(clock.points)
 	clock.endAttempt(nil, includeRunning)
 	points := append(clock.points, global...)
 	slices.SortFunc(points, func(a, b boundary) int { return cmp.Compare(a.at, b.at) })
-	var elapsed, last int64
+	var last int64
 	var steps, blocks int
 	for _, p := range points {
 		if steps > 0 && blocks == 0 {
-			elapsed += p.at - last
+			visit(last, p.at)
 		}
 		last = p.at
 		steps += p.steps
 		blocks += p.blocks
 	}
-	return elapsed, last, steps > 0 && blocks == 0
+	return last, steps > 0 && blocks == 0
+}
+
+// Apply task-specific holds before merging. Session pauses and checkpoint
+// blockers apply to the union, including steps without a task.
+func (c *taskClocks) workTime(now time.Time, finished bool) plan.WorkTime {
+	var union workClock
+	for _, clock := range c.clocks {
+		last, running := clock.intervals(nil, true, func(start, end int64) {
+			if start < end {
+				union.points = append(union.points, boundary{at: start, steps: 1}, boundary{at: end, steps: -1})
+			}
+		})
+		if running {
+			union.points = append(union.points, boundary{at: last, steps: 1})
+		}
+	}
+	elapsed, last, running := union.elapsed(c.global, true)
+	if running && !finished {
+		elapsed += max(0, now.UnixMicro()-last)
+	}
+	return plan.Duration(elapsed, running && !finished, now)
 }
 
 type taskClocks struct {
@@ -126,13 +157,17 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
  FROM events e JOIN review_activity a USING(event_id)
  WHERE e.session_id=?1 AND e.kind='task-review'
  UNION ALL
+ SELECT e.kind, e.event_id, e.recorded_at, 0, NULL, NULL, 0, 0, 0, a.report
+ FROM events e JOIN review_activity a USING(event_id)
+ WHERE e.session_id=?1 AND e.kind='correction-check'
+ UNION ALL
  SELECT e.kind, e.event_id, e.recorded_at, coalesce(e.task_id,0), s.started_at, s.finished_at, 0, 0,
         coalesce(json_extract(cp.report,'$.blocker'),'')<>'', NULL
  FROM events e
  LEFT JOIN steps s USING(session_id,step_id)
  LEFT JOIN checkpoints cp ON cp.event_id=e.event_id
  WHERE e.session_id=?1 AND e.kind IN
- ('step-started','task-check','task-blocked','task-unblocked','task-completed','task-reopened',
+ ('step-started','task-check','session-verify','task-blocked','task-unblocked','task-completed','task-reopened',
  'session-paused','session-resumed','checkpoint-set')
  ORDER BY 2`, session)
 	if err != nil {
@@ -160,20 +195,32 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 		var event, at, id, dependent, prerequisite int64
 		var start, end sql.NullInt64
 		var blocker bool
-		var order []byte
-		if err := rows.Scan(&kind, &event, &at, &id, &start, &end, &dependent, &prerequisite, &blocker, &order); err != nil {
+		var details []byte
+		if err := rows.Scan(&kind, &event, &at, &id, &start, &end, &dependent, &prerequisite, &blocker, &details); err != nil {
 			return nil, err
 		}
 		switch kind {
 		case "imported-closed":
 			// Checked items have no completion event in the original import.
 			clocks.closed[id] = true
-		case "step-started", "task-check":
-			if id != 0 && start.Valid {
+		case "step-started", "task-check", "session-verify":
+			if start.Valid {
 				c := clocks.clock(id)
 				c.recorded = true
 				c.attempt = append(c.attempt, workStep{start.Int64, end})
 			}
+		case "correction-check":
+			// Each attempt has reported timestamps but no step. Count it only
+			// in session work, including failed attempts and task reviews.
+			var interval struct {
+				Start time.Time `json:"started_at"`
+				End   time.Time `json:"finished_at"`
+			}
+			if err := json.Unmarshal(details, &interval); err != nil {
+				return nil, err
+			}
+			clock := clocks.clock(0)
+			clock.attempt = append(clock.attempt, workStep{interval.Start.UnixMicro(), sql.NullInt64{Int64: interval.End.UnixMicro(), Valid: true}})
 		case "session-paused":
 			clocks.global = append(clocks.global, boundary{at: at, blocks: 1})
 		case "session-resumed":
@@ -183,11 +230,11 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 		case "task-unblocked":
 			hold(id, at, -1)
 		case "review-requested":
-			if _, pending := reviews[id]; pending || order == nil {
+			if _, pending := reviews[id]; pending || details == nil {
 				continue
 			}
 			var tasks []int64
-			if err := json.Unmarshal(order, &tasks); err != nil {
+			if err := json.Unmarshal(details, &tasks); err != nil {
 				return nil, err
 			}
 			if i := slices.Index(tasks, id); i >= 0 {
@@ -256,8 +303,11 @@ func taskProgress(ctx context.Context, tx *sql.Tx, w workflow) (map[int64]*plan.
 			return nil, err
 		}
 	}
+	return c.progress(w, time.Now()), nil
+}
+
+func (c *taskClocks) progress(w workflow, now time.Time) map[int64]*plan.TaskProgress {
 	result := make(map[int64]*plan.TaskProgress, len(w.tasks))
-	now := time.Now()
 	for _, task := range w.tasks {
 		result[task.TaskID] = c.clock(task.TaskID).progress(task.Status, c.global, now)
 	}
@@ -268,5 +318,5 @@ func taskProgress(ctx context.Context, tx *sql.Tx, w workflow) (map[int64]*plan.
 			result[id] = c.clock(id).progress("closed", c.global, now)
 		}
 	}
-	return result, nil
+	return result
 }

@@ -3,6 +3,7 @@ package dashboard_test
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -12,6 +13,10 @@ import (
 	"github.com/volkovku/wip/internal/server/dashboard"
 	"github.com/volkovku/wip/internal/server/store"
 )
+
+func liveTasks(body string) int {
+	return len(regexp.MustCompile(`<span [^>]*data-progress="[^"]+"[^>]*data-since=`).FindAllString(body, -1))
+}
 
 func TestDashboardDuration(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -32,7 +37,7 @@ func TestDashboardDuration(t *testing.T) {
 			t.Helper()
 			for _, page := range []string{strings.TrimSuffix(path, "/plan?revision=1"), path} {
 				body := previewPage(t, view, page)
-				if !strings.Contains(body, ">"+first+"</span>") || !strings.Contains(body, ">"+second+"</span>") || strings.Count(body, "data-since=") != live {
+				if !strings.Contains(body, ">"+first+"</span>") || !strings.Contains(body, ">"+second+"</span>") || liveTasks(body) != live {
 					t.Fatalf("%s at %s: expected %q, %q and %d timers", page, time.Now(), first, second, live)
 				}
 			}
@@ -179,7 +184,7 @@ func TestDashboardDurationWhilePrerequisiteReopens(t *testing.T) {
 		time.Sleep(7 * time.Second)
 		check(store.ReopenTask(db, time.Now)(ctx, first, time.Now(), request))
 		time.Sleep(time.Minute)
-		if body := previewPage(t, view, path); !strings.Contains(body, "Blocked · 7s") || strings.Contains(body, "data-since=") {
+		if body := previewPage(t, view, path); !strings.Contains(body, "Blocked · 7s") || liveTasks(body) != 0 {
 			t.Error("dependent task keeps running")
 		}
 		check(store.CompleteTask(db, time.Now)(ctx, first, time.Now(), request))
@@ -272,14 +277,14 @@ func TestDashboardDurationBeforeFirstApproval(t *testing.T) {
 			if !strings.Contains(body, ">Blocked · 0s</span>") {
 				t.Errorf("%s counted a step blocked by a prerequisite before approval", page)
 			}
-			if !strings.Contains(body, ">Open · 5s</span>") || strings.Contains(body, "data-since=") {
+			if !strings.Contains(body, ">Open · 5s</span>") || liveTasks(body) != 0 {
 				t.Errorf("%s resumed a checkpoint-blocked step on approval", page)
 			}
 		}
 		report.Blocker, report.NextAction = "", "Resume"
 		save()
 		time.Sleep(3 * time.Second)
-		if body := previewPage(t, view, path); !strings.Contains(body, ">Open · 8s</span>") || !strings.Contains(body, "data-since=") {
+		if body := previewPage(t, view, path); !strings.Contains(body, ">Open · 8s</span>") || liveTasks(body) != 1 {
 			t.Error("expected the clock to resume only after the checkpoint cleared")
 		}
 	})
@@ -359,7 +364,7 @@ func TestDashboardDurationEarlyReview(t *testing.T) {
 					t.Helper()
 					for _, page := range []string{strings.TrimSuffix(path, "/plan?revision=1"), path} {
 						body := previewPage(t, view, page)
-						if !strings.Contains(body, ">"+text+"</span>") || strings.Contains(body, "data-since=") != running {
+						if !strings.Contains(body, ">"+text+"</span>") || (liveTasks(body) != 0) != running {
 							t.Errorf("%s at %s: expected %q, running=%t", page, time.Now(), text, running)
 						}
 					}
@@ -401,4 +406,143 @@ func TestDashboardDurationEarlyReview(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestSessionDuration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		view, db, id, path := translationFixture(t, "# Goal\n## Task 1 First\n## Task 2 Other\n", nil)
+		ctx := t.Context()
+		req := json.RawMessage("1")
+		check := func(_ json.RawMessage, err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		expect := func(text string, running bool) {
+			t.Helper()
+			for _, target := range []string{"http://127.0.0.1:1234/dashboard/", strings.TrimSuffix(path, "/plan?revision=1")} {
+				body := previewPage(t, view, target)
+				clock := regexp.MustCompile(`<span data-work-time[^>]*>[^<]*</span>`).FindString(body)
+				if text == "" && clock != "" || text != "" && !strings.HasSuffix(clock, ">"+text+"</span>") || strings.Contains(clock, "data-since=") != running {
+					t.Fatalf("%s: expected %q, running=%t, got %q", target, text, running, clock)
+				}
+			}
+		}
+		first := rpc.TaskChange{TaskStartParams: rpc.TaskStartParams{SessionID: id, TaskID: 1, Actor: "agent"}, Reason: "Hold"}
+		other := rpc.TaskChange{TaskStartParams: rpc.TaskStartParams{SessionID: id, TaskID: 2, Actor: "agent"}, Reason: "Hold"}
+		session := rpc.SessionChange{SessionID: id, Actor: "agent", Reason: "Hold"}
+		expect("", false)
+		check(store.ApprovePlan(db, time.Now)(ctx, rpc.PlanDecisionParams{SessionID: id, Revision: 1}, time.Now(), req))
+		expect("0s", false)
+		check(store.StartTask(db, time.Now)(ctx, first.TaskStartParams, time.Now(), req))
+		time.Sleep(30 * time.Second)
+		check(store.StartTask(db, time.Now)(ctx, other.TaskStartParams, time.Now(), req))
+		time.Sleep(15 * time.Second)
+		check(store.BlockTask(db, time.Now)(ctx, other, time.Now(), req))
+		time.Sleep(15 * time.Second)
+		expect("1m 00s", true)
+		check(store.UnblockTask(db, time.Now)(ctx, other, time.Now(), req))
+		check(store.CompleteTask(db, time.Now)(ctx, other, time.Now(), req))
+		time.Sleep(30 * time.Second)
+		expect("1m 30s", true)
+		check(store.PauseSession(db, time.Now)(ctx, session, time.Now(), req))
+		time.Sleep(5 * time.Minute)
+		expect("", false)
+		check(store.ResumeSession(db, time.Now)(ctx, session, time.Now(), req))
+		time.Sleep(30 * time.Second)
+		check(store.CompleteTask(db, time.Now)(ctx, first, time.Now(), req))
+		time.Sleep(time.Hour)
+		expect("2m 00s", false)
+		check(store.DraftPlan(db, time.Now)(ctx, id, time.Now(), req))
+		expect("", false)
+		check(store.DiscardPlan(db, time.Now)(ctx, rpc.PlanDecisionParams{SessionID: id, Revision: 2}, time.Now(), req))
+		expect("2m 00s", false)
+		check(store.StartStep(db, time.Now)(ctx, rpc.StepStartParams{SessionID: id, Name: "Retry"}, time.Now(), req))
+		time.Sleep(120*time.Hour + 2*time.Second)
+		expect("120h 02m 02s", true)
+		check(store.FinishStep(db, time.Now)(ctx, rpc.StepFinishParams{SessionID: id, StepID: 3, Outcome: "failed"}, time.Now(), req))
+		time.Sleep(time.Minute)
+		check(store.RecordCheck(db, time.Now)(ctx, rpc.CheckParams{SessionID: id, Report: rpc.CheckReport{CheckSummary: rpc.CheckSummary{Name: "Smoke", Outcome: "passed", Reporter: "tester", FinishedAt: time.Now().Format(time.RFC3339)}, Revision: 1, StartedAt: time.Now().Add(-3 * time.Second).Format(time.RFC3339)}}, time.Now(), req))
+		expect("120h 02m 05s", false)
+		review := &rpc.ReviewReport{Decision: "approved", Findings: []string{}, Revision: 1, Reporter: "reviewer"}
+		check(store.RecordReview(db, time.Now)(ctx, rpc.ReviewParams{SessionID: id, Report: review}, time.Now(), req))
+		check(store.FinishSession(db, time.Now)(ctx, session, time.Now(), req))
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		reopened, err := store.Open(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reopened.Close()
+		view, err = dashboard.New("127.0.0.1:1234", reopened, make(chan struct{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Hour)
+		expect("120h 02m 05s", false)
+	})
+}
+
+func TestSessionDurationCorrections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		view, db, id, path := translationFixture(t, "# Goal\n## Task 1 First\n", nil)
+		ctx := t.Context()
+		req := json.RawMessage("1")
+		check := func(data json.RawMessage, err error) json.RawMessage {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return data
+		}
+		expect := func(text string) {
+			t.Helper()
+			for _, target := range []string{"http://127.0.0.1:1234/dashboard/", strings.TrimSuffix(path, "/plan?revision=1")} {
+				body := previewPage(t, view, target)
+				if !strings.Contains(body, "<span data-work-time>"+text+"</span>") {
+					t.Fatalf("%s: expected stopped session clock %q", target, text)
+				}
+			}
+			if !strings.Contains(previewPage(t, view, path), ">Closed · 10s</span>") {
+				t.Fatal("corrections changed task duration")
+			}
+		}
+		check(store.ApprovePlan(db, time.Now)(ctx, rpc.PlanDecisionParams{SessionID: id, Revision: 1}, time.Now(), req))
+		task := rpc.TaskStartParams{SessionID: id, TaskID: 1, Actor: "agent"}
+		session := rpc.SessionChange{SessionID: id, Actor: "agent", Reason: "Hold"}
+		start := time.Now()
+		check(store.StartTask(db, time.Now)(ctx, task, time.Now(), req))
+		time.Sleep(10 * time.Second)
+		check(store.CompleteTask(db, time.Now)(ctx, rpc.TaskChange{TaskStartParams: task}, time.Now(), req))
+		base, digest := "base", "A"
+		review := &rpc.ReviewReport{SourceRevision: &base, SourceDigest: &digest, Decision: "changes_requested", Findings: []string{"Fix"}, Revision: 1, Reporter: "reviewer"}
+		var decision rpc.ReviewResult
+		if err := json.Unmarshal(check(store.RecordReview(db, time.Now)(ctx, rpc.ReviewParams{SessionID: id, Report: review}, time.Now(), req)), &decision); err != nil {
+			t.Fatal(err)
+		}
+		batch := json.RawMessage(fmt.Sprintf(`{"reporter":"lead","revision":1,"review_id":%d,"corrections":[{"finding":1,"location":"reader.go","trigger":"Resize","check":"Smoke"}]}`, decision.EventID))
+		check(store.AddCorrections(db, time.Now)(ctx, rpc.ReviewActivityParams{SessionID: id, Report: batch}, time.Now(), req))
+		expect("10s")
+		time.Sleep(2 * time.Second)
+		check(store.PauseSession(db, time.Now)(ctx, session, time.Now(), req))
+		time.Sleep(3 * time.Second)
+		check(store.ResumeSession(db, time.Now)(ctx, session, time.Now(), req))
+		attempt := func(offset time.Duration, outcome string) {
+			report := json.RawMessage(fmt.Sprintf(`{"reporter":"tester","revision":1,"review_id":%d,"finding":1,"name":"Smoke","outcome":"%s","started_at":"%s","finished_at":"%s","source_revision":"base","source_digest":"A"}`, decision.EventID, outcome, start.Add(offset).Format(time.RFC3339Nano), time.Now().Format(time.RFC3339Nano)))
+			check(store.CheckCorrection(db, time.Now)(ctx, rpc.ReviewActivityParams{SessionID: id, Report: report}, time.Now(), req))
+		}
+		time.Sleep(10 * time.Second)
+		attempt(8*time.Second, "failed")
+		expect("22s")
+		time.Sleep(3 * time.Second)
+		attempt(20*time.Second, "passed")
+		expect("25s")
+		review.Decision, review.Findings = "approved", []string{}
+		check(store.RecordReview(db, time.Now)(ctx, rpc.ReviewParams{SessionID: id, Report: review}, time.Now(), req))
+		check(store.FinishSession(db, time.Now)(ctx, session, time.Now(), req))
+		time.Sleep(time.Hour)
+		expect("25s")
+	})
 }

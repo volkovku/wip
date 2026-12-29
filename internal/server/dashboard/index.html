@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/dashboard/tabler.min.css">
   <link rel="stylesheet" href="/dashboard/style.css">
   <script defer src="/dashboard/index.js"></script>
+  <script defer src="/dashboard/duration.js"></script>
 </head>
 <body class="wip-ui">
   <header class="navbar">
@@ -15,7 +16,7 @@
       <span class="badge bg-secondary-lt" role="status">Connecting</span>
     </div>
   </header>
-  <main class="container-fluid page-body">
+  <main class="container-fluid page-body" tabindex="-1">
     <h1>Projects</h1>
     {{if .}}
     <fieldset id="projects" hidden>
@@ -26,9 +27,17 @@
         <span>{{.ID}} ({{len .Sessions}})</span>
       </label>
       {{end}}
-      <button type="button" class="btn" id="clear-projects">Clear selection</button>
+      <button type="button" class="btn" id="clear-projects" title="Clear project filters">Clear selection</button>
     </fieldset>
+    <div id="session-actions" class="d-flex flex-wrap gap-2 align-items-center mt-3">
+      <span id="selected-count" aria-live="polite">0 selected</span>
+      <button id="approve-selected" class="btn btn-primary" type="button" disabled>Approve</button>
+      <form id="delete-selection" method="post" action="/dashboard/delete">
+        <button id="delete-selected" class="btn btn-outline-danger" type="submit" disabled>Delete</button>
+      </form>
+    </div>
     {{end}}
+    <div id="action-result" aria-live="polite"></div>
     {{range .}}
     <section class="card mt-3" data-project="{{key .ID}}">
       <div class="card-header">
@@ -36,21 +45,31 @@
       </div>
       <ul class="list-group list-group-flush">
         {{range .Sessions}}
-        <li class="list-group-item">
+        <li class="list-group-item" data-session-id="{{.ID}}">
           <div class="row align-items-center g-2">
-            <div class="col-12 col-md">
+            <div class="col-auto">
+              <input type="checkbox" id="select-{{.ID}}" aria-label="Select session {{.ID}}" data-decision="{{.Revision}}-{{.Approval}}" form="delete-selection" name="session" value="{{.ID}}">
+            </div>
+            <div class="col">
               <h3 class="mb-1">{{.Issue}}</h3>
               <code><a href="/dashboard/session/{{.ID}}">{{.ID}}</a></code>
             </div>
             <div class="col-12 col-md-2 text-secondary project-branch">{{.Branch}}</div>
-            <div class="col-auto">
-              <span class="badge {{if eq .State "Open"}}bg-green-lt{{else if eq .State "Paused"}}bg-yellow-lt{{else}}bg-secondary-lt{{end}}">{{.State}}</span>
+            <div class="col-auto session-stage">
+              {{with stage .State .Approval}}<span class="badge bg-{{.Color}}-lt">{{.Label}}</span>{{end}}
+              {{if .ApprovalTag}}<span>r{{.Revision}}</span>{{end}}
+              {{with .WorkTime}}{{if .Text}}<span data-work-time{{with .Since}} data-since="{{.}}"{{end}}>{{.Text}}</span>{{end}}{{end}}
             </div>
             <div class="col-auto text-secondary ms-auto">
               <time datetime="{{.Activity}}" title="{{.Activity}}">{{.Activity}}</time>
             </div>
-            <div class="col-12 col-sm-auto text-end">
-              <a class="btn btn-ghost-danger" href="/dashboard/session/{{.ID}}/delete">Delete session</a>
+            <div class="col-auto d-flex gap-1">
+              <button id="approve-{{.ID}}" {{if not .ApprovalTag}}disabled{{else}}data-revision="{{.Revision}}" data-approval="{{.ApprovalTag}}"{{end}} type="button" class="btn btn-icon btn-ghost-success" aria-label="Approve plan{{if .ApprovalTag}} revision {{.Revision}}{{end}}" title="Approve plan{{if .ApprovalTag}} revision {{.Revision}}{{end}}">
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"/></svg>
+              </button>
+              <a class="btn btn-icon btn-ghost-danger" href="/dashboard/session/{{.ID}}/delete" aria-label="Delete session" title="Delete session">
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>
+              </a>
             </div>
           </div>
         </li>

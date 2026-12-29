@@ -104,6 +104,231 @@ try {
   const session=(id,...args)=>cli(...args,'--session-id',id)
   const sessionUrl=id=>root+'session/'+id
 
+  async function checkLiveDecisionFocus() {
+    const file=dir+'/focus.md'
+    writeFileSync(file, '# Focus\n## Task 1 First\n')
+    const id=create('Focus','Focus after a decision')
+    session(id,'plan-import',file)
+    await go(root)
+    const rowApproval='#approve-'+id
+    const checkbox='#select-'+id
+    const assertFocus=async selector=>{
+      assert(await page.$eval(selector,el=>el===document.activeElement && !el.disabled),
+        'Live decision should restore focus to the session checkbox')
+    }
+    await page.focus(rowApproval)
+    await assertFocus(rowApproval)
+    session(id,'plan-approve','--revision','1')
+    await page.waitForSelector(rowApproval+':disabled')
+    await assertFocus(checkbox)
+    session(id,'plan-draft')
+    await page.waitForSelector(rowApproval+'[data-revision="2"]')
+    await page.focus(checkbox)
+    await page.keyboard.press('Space')
+    await waitText('1 selected')
+    await page.focus('#approve-selected')
+    await assertFocus('#approve-selected')
+    session(id,'plan-edit','--goal','Changed draft')
+    await page.waitForSelector(rowApproval+'[data-revision="3"]')
+    await waitText('0 selected')
+    await assertFocus(checkbox)
+    await clickLink('a[href="/dashboard/session/'+id+'/delete"]')
+    await clickLink('form[method="post"] button')
+    console.log('Keyboard focus survives external approval and a superseded sole selection')
+  }
+
+  async function checkQueuedApproval() {
+    const file=dir+'/queued.md'
+    writeFileSync(file, '# Queued\n## Task 1 First\n')
+    const first=create('A','First')
+    const queued=create('B','Queued')
+    for (const id of [first,queued]) session(id,'plan-import',file)
+    await go(root)
+    const filter='#projects input[value="QQ"]'
+    await page.click('#select-'+first)
+    await page.click('#select-'+queued)
+    await page.evaluate(()=>{
+      const request=window.fetch
+      window.fetch=async (url,options)=>{
+        if (options?.method==='POST' && !window.releaseApproval) {
+          await new Promise(resolve=>{ window.releaseApproval=resolve })
+        }
+        return request(url,options)
+      }
+    })
+    await page.click('#approve-selected')
+    await page.waitForFunction(()=>!!window.releaseApproval)
+    await page.evaluate(()=>{ window.beforeRefresh=document.querySelector('#approve-selected') })
+    session(first,'comment-add','Live change during approval')
+    await page.waitForFunction(()=>!window.beforeRefresh.isConnected)
+    assert(await page.$eval('#approve-selected',el=>el.disabled))
+    await page.$eval(filter,el=>el.click())
+    const hidden=await page.$eval('#select-'+queued,el=>!!el.closest('[hidden]') || !el.checked)
+    await page.evaluate(()=>window.releaseApproval())
+    await page.waitForFunction(()=>document.querySelector('#action-result').textContent.includes('approved'))
+    assert.match(session(first,'plan-show'),/approved/)
+    assert.match(session(queued,'plan-show'),hidden?/pending/:/approved/,'A hidden or unchecked session cannot be approved')
+    await page.click('#clear-projects')
+    for (const id of [first,queued]) {
+      await clickLink('a[href="/dashboard/session/'+id+'/delete"]')
+      await clickLink('form[method="post"] button')
+    }
+    console.log('Queued approval respects project filters during live refresh')
+  }
+
+  async function checkSessionClock(id) {
+    const overview=await browser.newPage()
+    await overview.goto(sessionUrl(id),{waitUntil:'domcontentloaded'})
+    await overview.waitForFunction(()=>document.querySelector('[role=status]')?.textContent==='Live')
+    const clock='[data-work-time]'
+    const indexClock='[data-session-id="'+id+'"] '+clock
+    const pages=[[page,indexClock],[overview,clock]]
+    const expect=async (text,running)=>{
+      for (const [tab,selector] of pages) {
+        await tab.waitForFunction((s,label,live)=>{
+          const el=document.querySelector(s)
+          return el?.textContent===label && el.hasAttribute('data-since')===live
+        },{},selector,text,running)
+      }
+    }
+    await expect('0s',false)
+    session(id,'task-start','1','--actor','Agent')
+    for (const [tab,selector] of pages) {
+      await tab.waitForSelector(selector+'[data-since]')
+      await tab.waitForFunction(s=>document.querySelector(s)?.textContent!=='0s',{},selector)
+    }
+    session(id,'session-pause','--reason','Waiting')
+    for (const [tab,selector] of pages) {
+      await tab.waitForSelector(selector,{hidden:true})
+      await tab.waitForSelector('.bg-yellow-lt')
+    }
+    session(id,'session-resume')
+    session(id,'task-done','1')
+    await page.waitForSelector(indexClock+':not([data-since])')
+    const idle=await page.$eval(indexClock,el=>el.textContent)
+    await expect(idle,false)
+    session(id,'session-review',JSON.stringify({reporter:'reviewer',revision:1,decision:'approved',findings:[]}))
+    session(id,'session-finish')
+    await waitText('Completed')
+    await overview.waitForSelector('.bg-green-lt')
+    await expect(idle,false)
+    await go(root)
+    await expect(idle,false)
+    await overview.close()
+    console.log('Both session clocks tick, hide on pause, hold idle and freeze after completion and reload')
+  }
+
+  async function checkProjectApproval() {
+    await go(root)
+    await waitText('wip session-start')
+    const file=dir+'/approval.md'
+    writeFileSync(file, '# Approval\n## Task 1 First\n')
+    const first=create('A','Duplicate issue')
+    const other=create('B','Duplicate issue')
+    const stale=create('C','Duplicate issue')
+    for (const id of [first,stale]) session(id,'plan-import',file)
+    const select=id=>'#select-'+id
+    const approve=id=>'#approve-'+id
+    const row=id=>'[data-session-id="'+id+'"]'
+    const group=project=>'#projects input[value="'+Buffer.from(project).toString('base64url')+'"]'
+    await page.waitForSelector(approve(stale)+'[data-approval]')
+    await page.click(group('A'))
+    await page.click(group('C'))
+    assert(!(await visibleText()).includes(other))
+    assert(await page.$eval('#approve-selected',el=>el.disabled))
+    assert(await page.$eval('#delete-selected',el=>el.disabled))
+    assert(await page.$eval(approve(other),el=>el.disabled))
+    for (const [selector,label] of [[approve(first),'Approve plan revision 1'],[row(first)+' a[title]','Delete session']]) {
+      assert(await page.$eval(selector,(el,name)=>el.title===name && el.getAttribute('aria-label')===name,label))
+    }
+    await page.focus(select(first))
+    await page.keyboard.press('Space')
+    await page.click(select(stale))
+    await waitText('2 selected')
+    await page.click('#clear-projects')
+    await page.click(select(other))
+    await waitText('3 selected')
+    await inspect('selected')
+    const columns=await page.$$eval('[data-session-id]',rows=>rows.map(row=>[
+      row.querySelector('.project-branch').getBoundingClientRect().left,
+      row.querySelector('.badge').getBoundingClientRect().left
+    ]))
+    for (const coords of columns) assert.deepEqual(coords,columns[0],'Desktop session columns align')
+    await page.focus(select(first))
+    const reordered=create('A','New row')
+    await waitText(reordered)
+    assert(await page.$eval(select(first),el=>el===document.activeElement && el.checked))
+    session(first,'comment-add','Refresh')
+    await page.waitForFunction(id=>document.querySelector('[data-session-id]').dataset.sessionId===id,{},first)
+    session(stale,'plan-edit','--goal','Newer')
+    await page.waitForSelector(approve(stale)+'[data-revision="2"]')
+    await waitText('2 selected')
+    assert(await page.$eval(select(first),el=>el.checked))
+    assert(!await page.$eval(select(stale),el=>el.checked))
+    await page.click('#approve-selected')
+    await waitText('1 approved, 1 skipped')
+    await page.waitForSelector(approve(first)+':disabled')
+    assert.match(session(first,'plan-show'),/approved/)
+    assert.match(session(stale,'plan-show'),/pending/)
+    await checkSessionClock(first)
+    const full=sessionUrl(stale)+'/plan?revision=2'
+    await go(full)
+    assert(await page.$('#approve-plan'))
+    assert(await page.$('a[href="/dashboard/session/'+stale+'"]'))
+    await clickLink('a[href="/dashboard/"]')
+    await page.focus(approve(stale))
+    await page.keyboard.press('Enter')
+    await waitText('1 approved, 0 skipped')
+    assert.match(session(stale,'plan-show'),/approved/)
+    await go(full)
+    assert.equal(await page.$('#approve-plan'),null)
+    await go(root)
+    await page.click(select(other))
+    await page.click(group('A'))
+    await waitText('0 selected')
+    await page.click(group('C'))
+    await page.click(select(first))
+    await page.click(select(stale))
+    await clickLink('#delete-selected')
+    assert.match(await visibleText(),/finished/)
+    assert((await visibleText()).includes(first) && (await visibleText()).includes(stale))
+    assert(!(await visibleText()).includes(other))
+    await inspect('bulk-delete')
+    await clickLink('a[href="/dashboard/"]')
+    await waitText(first)
+    assert.equal(await page.$$eval('#projects input:checked',els=>els.length),2)
+    await page.click(select(first))
+    await page.click(select(stale))
+    await clickLink('#delete-selected')
+    session(stale,'session-status')
+    const staleReply=await clickLink('form[method="post"] button')
+    assert.equal(staleReply.status(),409)
+    assert.match(await visibleText(),/changed/)
+    assert((await visibleText()).includes(first) && (await visibleText()).includes(stale))
+    const tabs=await Promise.all([first,stale].map(async id=>{
+      const tab=await browser.newPage()
+      await tab.goto(sessionUrl(id),{waitUntil:'domcontentloaded'})
+      await tab.waitForFunction(()=>document.querySelector('[role=status]')?.textContent==='Live')
+      return tab
+    }))
+    await clickLink('form[method="post"] button')
+    for (const tab of tabs) {
+      await tab.waitForFunction(url=>location.href===url,{},root)
+      await tab.close()
+    }
+    assert.equal(await page.$$eval('#projects input:checked',els=>els.length),1)
+    assert.match(await visibleText(),/A \(1\)/)
+    assert(!(await visibleText()).includes(first) && !(await visibleText()).includes(stale))
+    await page.click('#clear-projects')
+    assert(!await page.$eval(select(other),el=>el.checked))
+    for (const id of [reordered,other]) {
+      await clickLink('a[href="/dashboard/session/'+id+'/delete"]')
+      await clickLink('form[method="post"] button')
+    }
+    await waitText('wip session-start')
+    console.log('Mixed approval, superseded selection, row approval, filtering, bulk conflict, cancellation, confirmation, open tabs and empty state passed')
+  }
+
   async function checkProjects() {
     await go(root)
     assert.match(await visibleText(),/wip session-start/)
@@ -518,6 +743,9 @@ try {
     console.log('Only the pending draft offers approval')
   }
 
+  await checkLiveDecisionFocus()
+  await checkQueuedApproval()
+  await checkProjectApproval()
   await checkProjects()
   await checkKeyboard()
   await checkLongText()

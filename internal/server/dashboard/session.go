@@ -17,7 +17,44 @@ import (
 //go:embed session.html
 var sessionHTML string
 
-var sessionPage = template.Must(template.New("session").Funcs(template.FuncMap{"eventLabel": eventLabel}).Parse(sessionHTML))
+var sessionPage = template.Must(template.New("session").Funcs(template.FuncMap{"eventLabel": eventLabel, "stage": overviewStage}).Parse(sessionHTML))
+
+func overviewStage(next rpc.SessionNext, state string) stageBadge {
+	approval := ""
+	if next.Draft != nil {
+		approval = next.Draft.Approval
+	} else if next.Approval != nil {
+		approval = *next.Approval
+	}
+	return sessionStage(state, approval)
+}
+
+type stageBadge struct {
+	Label, Color string
+}
+
+func (s stageBadge) ShowTime() bool {
+	return s.Label == "Active" || s.Label == "Completed"
+}
+
+func sessionStage(state, approval string) stageBadge {
+	switch strings.ToLower(state) {
+	case "finished":
+		return stageBadge{"Completed", "green"}
+	case "paused":
+		return stageBadge{"Paused", "yellow"}
+	}
+	switch approval {
+	case "pending":
+		return stageBadge{"Wait approve", "orange"}
+	case "rejected":
+		return stageBadge{"Rejected", "red"}
+	case "approved":
+		return stageBadge{"Active", "blue"}
+	default:
+		return stageBadge{"Open", "secondary"}
+	}
+}
 
 func validSessionID(id string) bool {
 	parsed, err := uuid.Parse(id)

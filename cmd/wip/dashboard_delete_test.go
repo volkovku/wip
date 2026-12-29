@@ -55,7 +55,7 @@ func TestDashboardDeleteSession(t *testing.T) {
 	target := page + "/delete"
 	indexPage := dashboardPage(t, origin+"/dashboard/", 200, first, second)
 	for _, id := range []string{first, second} {
-		link := `href="/dashboard/session/` + id + `/delete">Delete session</a>`
+		link := `href="/dashboard/session/` + id + `/delete" aria-label="Delete session" title="Delete session">`
 		if strings.Count(indexPage, link) != 1 {
 			t.Fatalf("missing or duplicate index action for %s", id)
 		}
@@ -134,4 +134,95 @@ func TestDashboardDeleteSession(t *testing.T) {
 	target = origin + "/dashboard/session/" + id + "/delete"
 	postDeletion(t, target, origin, deletionToken(t, dashboardPage(t, target, 200, "finished")), 303)
 	checkSessionCounts(t, db, 0, 0)
+}
+
+func TestDashboardBulkDelete(t *testing.T) {
+	cmd, _ := sessionServer(t)
+	run := func(args ...string) string { return strings.TrimSpace(output(t, cmd(args...))) }
+	defer run("server-stop")
+	origin := strings.TrimSuffix(run("server-start"), "/rpc")
+	start := func(project string) string {
+		return run("session-start", "--project-id", project, "--issue", "Same <issue>", "--branch", "main", "--working-tree", "/missing")
+	}
+	first, second, other := start("A"), start("B"), start("A")
+	run("session-pause", "--session-id", second, "--reason", "Wait")
+	target := origin + "/dashboard/delete"
+	request := func(from string, body string, want int) string {
+		t.Helper()
+		req, err := http.NewRequest("POST", target, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if from != "" {
+			req.Header.Set("Origin", from)
+		}
+		client := http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		data, err := io.ReadAll(res.Body)
+		if err != nil || res.StatusCode != want || want == 303 && res.Header.Get("Location") != "/dashboard/" {
+			t.Fatalf("bulk deletion: %d %q %v", res.StatusCode, data, err)
+		}
+		return string(data)
+	}
+	values := url.Values{"session": {first, second}}
+	preview := request(origin, values.Encode(), 200)
+	for _, part := range []string{first, second, "Same &lt;issue&gt;", "paused", "open", "Cancel", "Delete permanently", "stay on disk"} {
+		if !strings.Contains(preview, part) || strings.Contains(preview, other) {
+			t.Fatalf("incorrect selection: %q", preview)
+		}
+	}
+	dashboardPage(t, origin+"/dashboard/", 200, first, second, other)
+	values.Set("confirmation", deletionToken(t, preview))
+	request("", values.Encode(), 403)
+	request("https://example.invalid", values.Encode(), 403)
+	for _, bad := range []string{"", "session=bad", "session=" + first + "&session=" + first, values.Encode() + "&confirmation=extra", "session=" + first + "&confirmation=", "session=" + strings.Repeat("x", 65537)} {
+		request(origin, bad, 400)
+	}
+	run("session-status", "--session-id", second)
+	conflict := request(origin, values.Encode(), 409)
+	if !strings.Contains(conflict, first) || !strings.Contains(conflict, second) || !strings.Contains(conflict, "changed") {
+		t.Fatal(conflict)
+	}
+	dashboardPage(t, origin+"/dashboard/", 200, first, second, other)
+	values.Set("confirmation", deletionToken(t, conflict))
+	streams := []chan string{dashboardStream(t, origin+"/dashboard/events"), dashboardStream(t, origin+"/dashboard/events?session="+first), dashboardStream(t, origin+"/dashboard/events?session="+second)}
+	for _, stream := range streams {
+		<-stream
+	}
+	request(origin, values.Encode(), 303)
+	for _, stream := range streams {
+		select {
+		case msg := <-stream:
+			if msg != "data: refresh" {
+				t.Fatal(msg)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("missing refresh")
+		}
+	}
+	request(origin, values.Encode(), 409)
+	run("server-stop")
+	origin = strings.TrimSuffix(run("server-start"), "/rpc")
+	target = origin + "/dashboard/delete"
+	if got := run("project-list"); got != "A\t1" {
+		t.Fatal(got)
+	}
+	if got := run("session-list"); !strings.Contains(got, other) || strings.Contains(got, first) || strings.Contains(got, second) {
+		t.Fatal(got)
+	}
+	last := start("C")
+	values = url.Values{"session": {other, last}}
+	values.Set("confirmation", deletionToken(t, request(origin, values.Encode(), 200)))
+	single := origin + "/dashboard/session/" + last + "/delete"
+	postDeletion(t, single, origin, deletionToken(t, dashboardPage(t, single, 200)), 303)
+	missing := request(origin, values.Encode(), 409)
+	if !strings.Contains(missing, other) || !strings.Contains(missing, last) || strings.Contains(missing, "Delete permanently") {
+		t.Fatal(missing)
+	}
+	dashboardPage(t, origin+"/dashboard/", 200, other)
 }

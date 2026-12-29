@@ -22,6 +22,7 @@
 }
 
 .wip-ui time,
+[data-work-time],
 [data-progress],
 .activity-pages {
   font-variant-numeric: tabular-nums;
@@ -48,6 +49,33 @@
 #projects input {
   flex-shrink: 0;
   accent-color: var(--tblr-primary);
+}
+
+[data-session-id] .col {
+  min-width: 0;
+  min-inline-size: min(12rem, 80%);
+}
+
+@media (min-width: 1200px) {
+  .session-stage {
+    width: 15rem;
+  }
+}
+
+[data-session-id]:has(input:checked) {
+  background: var(--tblr-primary-lt);
+}
+
+[data-session-id] input {
+  accent-color: var(--tblr-primary);
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  cursor: pointer;
+}
+
+#action-result {
+  white-space: pre-line;
 }
 
 #projects label:has(:checked) {

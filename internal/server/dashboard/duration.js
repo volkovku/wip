@@ -8,7 +8,7 @@
       const hours = Math.floor(minutes / 60)
       const elapsed = hours ? hours + 'h ' + pad(minutes % 60) + 'm ' + pad(seconds % 60) + 's'
         : minutes ? minutes + 'm ' + pad(seconds % 60) + 's' : seconds + 's'
-      badge.textContent = badge.textContent.split(' · ')[0] + ' · ' + elapsed
+      badge.textContent = badge.hasAttribute('data-work-time') ? elapsed : badge.textContent.split(' · ')[0] + ' · ' + elapsed
     }
   }
   tick()

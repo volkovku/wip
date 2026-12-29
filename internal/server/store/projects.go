@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/volkovku/wip/internal/rpc"
+	"github.com/volkovku/wip/internal/server/plan"
 )
 
 type Project struct {
@@ -16,16 +17,57 @@ type Project struct {
 
 type SessionSummary struct {
 	ID, Issue, Branch, State, Activity string
+	Approval                           string
+	Revision, ActiveRevision           int64
+	WorkTime                           plan.WorkTime
 }
 
 // Projects reads all groups from one SQLite statement, closing the snapshot
 // before the caller starts rendering.
 func Projects(ctx context.Context, db *sql.DB) ([]Project, error) {
-	rows, err := db.QueryContext(ctx, `SELECT project_id, session_id, issue_value, branch,
+	return readProjects(ctx, db, "0, 0, '',", "")
+}
+
+// DashboardProjects includes the latest proposal without loading plan bodies.
+func DashboardProjects(ctx context.Context, db *sql.DB) ([]Project, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	projects, err := readProjects(ctx, tx, `coalesce(p.revision,0), coalesce(d.base_revision,0), CASE WHEN p.revision IS NULL THEN '' ELSE coalesce(substr(e.kind,6),'pending') END,`,
+		`LEFT JOIN plans p ON p.session_id=s.session_id AND p.revision=(
+		SELECT max(p.revision) FROM plans p WHERE p.session_id=s.session_id AND `+currentPlan+`)
+		LEFT JOIN plan_drafts d ON d.session_id=p.session_id AND d.revision=p.revision
+		`+lastDecision)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	for _, project := range projects {
+		for i := range project.Sessions {
+			session := &project.Sessions[i]
+			if session.State != "Finished" && (session.State != "Open" || session.Approval != "approved") {
+				continue
+			}
+			clocks, err := readTaskClocks(ctx, tx, session.ID)
+			if err != nil {
+				return nil, err
+			}
+			session.WorkTime = clocks.workTime(now, session.State == "Finished")
+		}
+	}
+	return projects, nil
+}
+
+func readProjects(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, columns, joins string) ([]Project, error) {
+	rows, err := db.QueryContext(ctx, `SELECT s.project_id, s.session_id, issue_value, branch, `+columns+`
  CASE WHEN finished_at IS NOT NULL THEN 'Finished'
       WHEN EXISTS (SELECT 1 FROM session_pauses p WHERE p.session_id = s.session_id) THEN 'Paused'
       ELSE 'Open' END, last_activity_at
- FROM sessions s ORDER BY project_id, last_activity_at DESC, session_id`)
+ FROM sessions s `+joins+` ORDER BY s.project_id, last_activity_at DESC, s.session_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +77,7 @@ func Projects(ctx context.Context, db *sql.DB) ([]Project, error) {
 		var project, issue string
 		var session SessionSummary
 		var activity int64
-		if err := rows.Scan(&project, &session.ID, &issue, &session.Branch, &session.State, &activity); err != nil {
+		if err := rows.Scan(&project, &session.ID, &issue, &session.Branch, &session.Revision, &session.ActiveRevision, &session.Approval, &session.State, &activity); err != nil {
 			return nil, err
 		}
 		session.Issue = rpc.Goal(issue)
@@ -47,6 +89,17 @@ func Projects(ctx context.Context, db *sql.DB) ([]Project, error) {
 		group.Sessions = append(group.Sessions, session)
 	}
 	return projects, rows.Err()
+}
+
+func (s SessionSummary) ApprovalTag() string {
+	if s.Approval != "pending" || s.State == "Finished" {
+		return ""
+	}
+	view := plan.View{PlanRevision: rpc.PlanRevision{
+		StartResult: rpc.StartResult{SessionID: s.ID},
+		Revision:    s.Revision, ActiveRevision: s.ActiveRevision, Approval: s.Approval,
+	}}
+	return view.DecisionTag()
 }
 
 func ProjectList(db *sql.DB) func(context.Context) ([]rpc.ProjectSummary, error) {

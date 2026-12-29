@@ -27,6 +27,19 @@ func Progress(state string, recorded bool, elapsed int64, running bool, now time
 	if !recorded {
 		return p
 	}
+	duration := Duration(elapsed, running, now)
+	p.Since = duration.Since
+	p.Text += " · " + duration.Text
+	return p
+}
+
+type WorkTime struct {
+	Text  string
+	Since *int64
+}
+
+func Duration(elapsed int64, running bool, now time.Time) WorkTime {
+	var p WorkTime
 	if running {
 		since := (now.UnixMicro() - elapsed) / 1000
 		p.Since = &since
@@ -34,11 +47,11 @@ func Progress(state string, recorded bool, elapsed int64, running bool, now time
 	seconds := elapsed / 1e6
 	switch {
 	case seconds >= 3600:
-		p.Text += fmt.Sprintf(" · %dh %02dm %02ds", seconds/3600, seconds/60%60, seconds%60)
+		p.Text = fmt.Sprintf("%dh %02dm %02ds", seconds/3600, seconds/60%60, seconds%60)
 	case seconds >= 60:
-		p.Text += fmt.Sprintf(" · %dm %02ds", seconds/60, seconds%60)
+		p.Text = fmt.Sprintf("%dm %02ds", seconds/60, seconds%60)
 	default:
-		p.Text += fmt.Sprintf(" · %ds", seconds)
+		p.Text = fmt.Sprintf("%ds", seconds)
 	}
 	return p
 }

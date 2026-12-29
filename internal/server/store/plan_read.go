@@ -23,6 +23,16 @@ type planQuery interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
+// A discarded draft removes the whole branch back to its approved base.
+const currentPlan = `NOT EXISTS (
+ SELECT 1 FROM events discarded JOIN plan_drafts branch USING(session_id,revision)
+ WHERE discarded.session_id=p.session_id AND discarded.kind='plan-discarded'
+ AND p.revision>branch.base_revision AND p.revision<=discarded.revision
+ )`
+
+const lastDecision = `LEFT JOIN events e ON e.event_id=(SELECT event_id FROM events WHERE session_id=p.session_id AND revision=p.revision
+ AND kind IN ('plan-approved','plan-rejected','plan-discarded') ORDER BY event_id DESC LIMIT 1)`
+
 // Read the definition and its last decision in one SQLite snapshot. Event IDs
 // order decisions even when the clock repeats or moves backwards.
 func loadPlan(ctx context.Context, db planQuery, selector rpc.PlanSelector) (planView, error) {
@@ -35,13 +45,9 @@ func loadPlan(ctx context.Context, db planQuery, selector rpc.PlanSelector) (pla
  LEFT JOIN session_pauses pause ON pause.session_id=s.session_id
  LEFT JOIN plans p ON p.session_id=s.session_id AND (? IS NULL OR p.revision=?)
  LEFT JOIN plan_drafts d ON d.session_id=p.session_id AND d.revision=p.revision
- LEFT JOIN events e ON e.event_id=(SELECT event_id FROM events WHERE session_id=p.session_id AND revision=p.revision
- AND kind IN ('plan-approved','plan-rejected','plan-discarded') ORDER BY event_id DESC LIMIT 1)
- WHERE s.session_id=? AND (? IS NOT NULL OR NOT EXISTS (
- SELECT 1 FROM events discarded JOIN plan_drafts branch USING(session_id,revision)
- WHERE discarded.session_id=p.session_id AND discarded.kind='plan-discarded'
- AND p.revision>branch.base_revision AND p.revision<=discarded.revision
- )) ORDER BY p.revision DESC LIMIT 1`, selector.Revision, selector.Revision, selector.SessionID, selector.Revision).Scan(&view.ProjectID, &view.finished, &view.paused, &view.pauseReason, &number, &view.definition, &view.Approval, &view.reason, &view.ActiveRevision)
+ `+lastDecision+`
+ WHERE s.session_id=? AND (? IS NOT NULL OR `+currentPlan+`)
+ ORDER BY p.revision DESC LIMIT 1`, selector.Revision, selector.Revision, selector.SessionID, selector.Revision).Scan(&view.ProjectID, &view.finished, &view.paused, &view.pauseReason, &number, &view.definition, &view.Approval, &view.reason, &view.ActiveRevision)
 	if err == sql.ErrNoRows {
 		return view, rpc.ErrSessionNotFound
 	}

@@ -82,3 +82,33 @@ func TestDashboardApproval(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDashboardProjectsApproval(t *testing.T) {
+	c := newEditor(t, "# Original\n## Task 1 First\n")
+	defer output(t, c.cmd("server-stop"))
+	origin := strings.TrimSuffix(strings.TrimSpace(output(t, c.cmd("server-start"))), "/rpc")
+	plan := origin + "/dashboard/session/" + c.id + "/plan"
+	index := origin + "/dashboard/"
+	row := func(revision string) string {
+		t.Helper()
+		body := dashboardPage(t, index, 200, `id="select-`+c.id+`"`, `id="approve-selected"`, `id="delete-selected"`, "0 selected")
+		match := regexp.MustCompile(`id="approve-` + c.id + `"[^>]*data-revision="` + revision + `" data-approval="([a-f0-9]+)"`).FindStringSubmatch(body)
+		if match == nil || match[1] != approvalTag(t, plan, c.id, revision) {
+			t.Fatalf("missing approval for displayed revision %s", revision)
+		}
+		return match[1]
+	}
+	tag := row("1")
+	approveDashboard(t, plan+"/approve?revision=1", origin, tag, 204)
+	dashboardPage(t, index, 200, `id="approve-`+c.id+`" disabled`)
+	c.run("plan-draft")
+	stale := row("2")
+	c.run("plan-edit", "--goal", "Newer")
+	approveDashboard(t, plan+"/approve?revision=2", origin, stale, 409)
+	c.run("session-pause", "--reason", "Hold")
+	approveDashboard(t, plan+"/approve?revision=3", origin, row("3"), 204)
+	dashboardPage(t, index, 200, "Paused", `id="approve-`+c.id+`" disabled`)
+	if got := c.run("session-history", "--json"); strings.Count(got, `"kind":"plan-approved"`) != 2 || strings.Count(got, `"actor":"dashboard"`) != 2 {
+		t.Fatal(got)
+	}
+}

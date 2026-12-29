@@ -11,6 +11,7 @@ import (
 )
 
 type Session struct {
+	WorkTime         plan.WorkTime
 	Page             PageInfo
 	Tab              string
 	Progress         map[int64]*plan.TaskProgress
@@ -97,9 +98,17 @@ func readSession(ctx context.Context, db *sql.DB, id string, task *int64, tab st
 	}
 	taskIndex := make(map[int64]int)
 	if w.identity.Revision != nil {
-		result.Progress, err = taskProgress(ctx, tx, w)
-		if err != nil {
-			return Session{}, err
+		clocks := w.clocks
+		if clocks == nil {
+			clocks, err = readTaskClocks(ctx, tx, id)
+			if err != nil {
+				return Session{}, err
+			}
+		}
+		now := time.Now()
+		result.Progress = clocks.progress(w, now)
+		if page == nil {
+			result.WorkTime = clocks.workTime(now, status.State == "finished")
 		}
 		var def plan.Definition
 		if err := json.Unmarshal([]byte(w.view.definition), &def); err != nil {

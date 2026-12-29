@@ -872,6 +872,10 @@ Open the [local dashboard](../README.md#follow-work-in-the-browser) and follow a
 
 Under **Projects**, select one or more IDs to follow their sessions. Each count includes all sessions for that project. For example, selecting A and C hides B. **Clear selection** shows all projects. The index keeps your selections as counts and sessions change. If every selected project disappears, the index shows all projects again.
 
+Projects and the session overview show **Completed** in green after finish and **Paused** in yellow during a pause. Otherwise, **Open** in gray means there is no plan. The latest plan or draft shows **Wait approve** in orange, **Rejected** in red or **Active** in blue after approval. Discarding a draft restores the approved stage. The overview keeps the plan and draft decisions visible.
+
+**Active** and **Completed** show work time beside the stage. The timer starts at `0s` and counts recorded steps and checks across all tasks and the session. Overlap counts once. Pauses, session blockers and idle gaps add no time. A blocked task stops contributing while other work continues. The browser updates running timers each second. Completion freezes the total.
+
 The index, session overview and Activity page update after committed changes. If the browser disconnects, it keeps the last view and refreshes on reconnect. After a server restart, check the endpoint with `wip server-state`.
 
 Expand **Session details** for the issue, worktree and timestamps. Expand a task for its requirements, criteria, examples, checks, attempts and latest handoff. The page shows the current recommendation and distinguishes plan approval from review. The session panel and task details show current agent reports. The timeline includes each attempt and its evidence. The session panel shows the latest review for the current revision. The timeline preserves earlier reviews and findings. The dashboard shows timestamps in the browser's local time zone as `yyyy-MM-dd HH:mm:ss` with a 24-hour clock. Hover over a timestamp to see the exact UTC instant, including any fractional seconds.
@@ -888,7 +892,11 @@ All three tabs show the newest matching IDs first. Use **Per page** to choose 20
 
 On the current pending **Full plan** page, confirm the session UUID and revision before choosing **Approve plan**. The action applies to the stored original, including when you are reading its translation. A stale page cannot approve another revision. Refresh to see the current decision. Loading, translating or refreshing a plan leaves approval unchanged.
 
-To remove a session in any state, choose **Delete session** beside its UUID on the index or in **Session details**. Check the project, issue, UUID and current state. **Cancel** returns without changing anything. **Delete permanently** removes all plan revisions, tasks, steps, checkpoints, reviews, reports, cached translations, events and command records for that UUID. Files on disk stay in place. If the session or its command log changed, review the updated confirmation before trying again. An empty project disappears from the index and `project-list`. Other open session tabs return to the index on refresh.
+On **Projects**, the check icon approves the pending revision shown on that row. To approve several plans, select the session checkboxes across visible groups and choose **Approve**. Each approval runs independently. The result counts approvals and skipped sessions and lists failures. A changed decision clears that selection. Filtering out a session clears its checkbox. A paused session stays paused after approval.
+
+To remove a session in any state, choose the trash icon on **Projects** or **Delete session** in **Session details**. Check the project, issue, UUID and current state. **Cancel** returns without changing anything. **Delete permanently** removes all plan revisions, tasks, steps, checkpoints, reviews, reports, cached translations, events and command records for that UUID. Files on disk stay in place. If the session or its command log changed, review the updated confirmation before trying again. An empty project disappears from the index and `project-list`. Other open session tabs return to the index on refresh.
+
+To delete several sessions, select up to 1,454 checkboxes and choose **Delete**. Review the entire list before choosing **Delete permanently**. If a session or its command log changed, review the updated list and confirm again. If a session disappeared, return to **Projects** and make a new selection. The server deletes the entire reviewed list in one transaction. Any failure leaves every selected session intact.
 
 ### Read a plan in Russian
 

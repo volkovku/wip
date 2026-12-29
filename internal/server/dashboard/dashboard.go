@@ -60,7 +60,7 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plan := strings.HasPrefix(r.URL.Path, "/dashboard/session/") && strings.HasSuffix(r.URL.Path, "/plan")
-	deletion := strings.HasPrefix(r.URL.Path, "/dashboard/session/") && strings.HasSuffix(r.URL.Path, "/delete")
+	deletion := r.URL.Path == "/dashboard/delete" || strings.HasPrefix(r.URL.Path, "/dashboard/session/") && strings.HasSuffix(r.URL.Path, "/delete")
 	approval := strings.HasPrefix(r.URL.Path, "/dashboard/session/") && strings.HasSuffix(r.URL.Path, "/plan/approve")
 	if r.Method != http.MethodGet && !((plan || deletion || approval) && r.Method == http.MethodPost) {
 		headers.Set("Allow", "GET")
@@ -75,6 +75,8 @@ func (d *Dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case approval:
 		d.approve(w, r)
+	case r.URL.Path == "/dashboard/delete":
+		d.bulkDelete(w, r)
 	case deletion:
 		d.deleteSession(w, r)
 	case plan && r.Method == http.MethodPost:

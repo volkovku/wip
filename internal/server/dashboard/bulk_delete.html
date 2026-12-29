@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Delete selected sessions · wip</title>
+  <link rel="stylesheet" href="/dashboard/tabler.min.css">
+  <link rel="stylesheet" href="/dashboard/style.css">
+</head>
+<body class="wip-ui">
+  <main class="container-fluid page-body">
+    <dialog open class="card" aria-labelledby="delete-title">
+      <div class="card-header">
+        <h1 id="delete-title" class="mb-0">Delete {{len .Sessions}} selected sessions?</h1>
+      </div>
+      <div class="card-body">
+        {{if not .Confirmation}}
+        <p class="alert alert-warning" role="alert">A selected session no longer exists. Return to Projects and make a new selection.</p>
+        {{else if .Changed}}
+        <p class="alert alert-warning" role="alert">The selection changed. Review all current details and confirm again.</p>
+        {{end}}
+        {{range .Sessions}}
+        <dl class="row">
+          <dt class="col-sm-2">Session</dt><dd class="col-sm-10"><code>{{.SessionID}}</code></dd>
+          {{if .Confirmation}}
+          <dt class="col-sm-2">Project</dt><dd class="col-sm-10">{{.ProjectID}}</dd>
+          <dt class="col-sm-2">Issue</dt><dd class="col-sm-10">{{.Issue}}</dd>
+          <dt class="col-sm-2">State</dt><dd class="col-sm-10">{{.State}}</dd>
+          {{else}}
+          <dt class="col-sm-2">State</dt><dd class="col-sm-10">Unavailable</dd>
+          {{end}}
+        </dl>
+        {{end}}
+        <p class="alert alert-danger mb-0">This permanently removes all plans, tasks, steps, checkpoints, reports, history and command logs for the selected sessions. Worktrees, snapshots and exported files stay on disk.</p>
+      </div>
+      <form class="card-footer d-flex flex-wrap gap-2" method="post" action="/dashboard/delete">
+        <a class="btn" href="/dashboard/" autofocus>Cancel</a>
+        {{if .Confirmation}}
+        {{range .Sessions}}<input type="hidden" name="session" value="{{.SessionID}}">{{end}}
+        <input type="hidden" name="confirmation" value="{{.Confirmation}}">
+        <button class="btn btn-danger" type="submit">Delete permanently</button>
+        {{end}}
+      </form>
+    </dialog>
+  </main>
+</body>
+</html>
