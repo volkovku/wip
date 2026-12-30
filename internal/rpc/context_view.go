@@ -1,11 +1,21 @@
 package rpc
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 )
 
 const ContextViewLimit = 16 << 10
+
+const namedStepsHeader = "Wip-Named-Steps"
+
+type namedStepsKey struct{}
+
+func SupportsNamedSteps(ctx context.Context) bool {
+	return ctx.Value(namedStepsKey{}) == true
+}
 
 func ValidContextView(view string) bool {
 	switch view {
@@ -82,10 +92,24 @@ type ContextFinding struct {
 }
 
 type ContextVerify struct {
-	Revision int64          `json:"revision"`
-	TaskID   int64          `json:"task_id,omitempty"`
-	Session  []ContextCheck `json:"session"`
-	Task     []ContextCheck `json:"task"`
+	NamedSteps *ContextNamedSteps `json:"named_steps,omitempty"`
+	Revision   int64              `json:"revision"`
+	TaskID     int64              `json:"task_id,omitempty"`
+	Session    []ContextCheck     `json:"session"`
+	Task       []ContextCheck     `json:"task"`
+}
+
+type ContextNamedSteps struct {
+	Open   []ContextNamedStep `json:"open"`
+	Recent []ContextNamedStep `json:"recent"`
+}
+
+type ContextNamedStep struct {
+	StepID  int64  `json:"step_id"`
+	Name    string `json:"name"`
+	TaskID  *int64 `json:"task_id"`
+	State   string `json:"state"`
+	Outcome string `json:"outcome,omitempty"`
 }
 
 type ContextCheck struct {
@@ -210,14 +234,24 @@ func (result SessionContext) validView(raw json.RawMessage, requested string) bo
 
 func (result SessionContext) validVerify(raw json.RawMessage) bool {
 	v := result.View.Verify
-	if v == nil || v.Revision != *result.Revision || !requiredValues(object(raw), "revision", "session", "task") {
+	values := object(raw)
+	if v == nil || v.Revision != *result.Revision || !requiredValues(values, "revision", "session", "task") {
+		return false
+	}
+	if values["named_steps"] != nil && !result.validNamedSteps(values["named_steps"]) {
 		return false
 	}
 	if result.Task == nil && (v.TaskID != 0 || len(v.Task) > 0 || result.View.Omitted["task"] > 0) || result.Task != nil && result.Task.TaskID != v.TaskID {
 		return false
 	}
 	for key := range result.View.Omitted {
-		if key != "task" && key != "session" {
+		switch key {
+		case "task", "session":
+		case "named_steps.open", "named_steps.recent":
+			if v.NamedSteps == nil {
+				return false
+			}
+		default:
 			return false
 		}
 	}
@@ -252,6 +286,61 @@ func (result SessionContext) validVerify(raw json.RawMessage) bool {
 		}
 	}
 	return pending <= result.Checks.Pending && pending+result.View.Omitted["session"] >= result.Checks.Pending
+}
+
+func (result SessionContext) validNamedSteps(raw json.RawMessage) bool {
+	view := result.View
+	steps := view.Verify.NamedSteps
+	fields := object(raw)
+	if steps == nil || !requiredValues(fields, "open", "recent") {
+		return false
+	}
+	if view.Omitted["named_steps.open"] > 0 || view.Omitted["named_steps.recent"] > 0 {
+		history := fmt.Sprintf("wip session-history --session-id %s --json", result.SessionID)
+		if !slices.Contains(view.FollowUp, history) {
+			return false
+		}
+	}
+	seen := map[int64]bool{}
+	for _, claim := range result.Claims {
+		seen[claim.StepID] = true
+	}
+	if task := result.Task; task != nil {
+		if task.Claim != nil {
+			seen[task.Claim.StepID] = true
+		}
+		if task.ReviewAttempt != nil {
+			seen[task.ReviewAttempt.StepID] = true
+		}
+	}
+	if task := result.DeliveryTask; task != nil && task.Delivery != nil {
+		seen[task.Delivery.StepID] = true
+	}
+	for _, key := range []string{"open", "recent"} {
+		list := steps.Open
+		if key == "recent" {
+			list = steps.Recent
+		}
+		var rows []json.RawMessage
+		if json.Unmarshal(fields[key], &rows) != nil || len(rows) != len(list) {
+			return false
+		}
+		for i, step := range list {
+			row := object(rows[i])
+			if step.StepID <= 0 || seen[step.StepID] || !ValidStepName(step.Name) || row["task_id"] == nil || step.TaskID != nil && *step.TaskID <= 0 {
+				return false
+			}
+			seen[step.StepID] = true
+			if key == "open" {
+				if step.State != "open" || row["outcome"] != nil || i > 0 && step.StepID >= list[i-1].StepID {
+					return false
+				}
+			} else if step.State != "finished" || !ValidOutcome(step.Outcome) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (result SessionContext) validReview(raw json.RawMessage) bool {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 
 	"github.com/volkovku/wip/internal/rpc"
 	"github.com/volkovku/wip/internal/server/plan"
@@ -40,19 +41,80 @@ func (w workflow) contextVerify(ctx context.Context, tx *sql.Tx, selected *taskS
 			result.Task = checkEvidence(plan.RequiredCheckItems(def.Sections), reports)
 		}
 	}
-	if view.Fits() {
+	counts := map[string]int{}
+	if rpc.SupportsNamedSteps(ctx) {
+		result.NamedSteps, counts, err = namedSteps(ctx, tx, w.view.SessionID)
+		if err != nil {
+			return err
+		}
+	}
+	steps := result.NamedSteps
+	if view.Fits() && (steps == nil || len(steps.Open) == counts["named_steps.open"] && len(steps.Recent) == counts["named_steps.recent"]) {
 		return nil
 	}
 	full := *result
-	result.Task = nil
-	result.Session = nil
-	view.Omitted = map[string]int{"session": len(full.Session), "task": len(full.Task)}
-	view.FollowUp = []string{fmt.Sprintf("wip plan-show --revision %d --session-id %s --json", w.view.Revision, w.view.SessionID), fmt.Sprintf("wip session-history --session-id %s --json", w.view.SessionID)}
+	result.Task = []rpc.ContextCheck{}
+	result.Session = []rpc.ContextCheck{}
+	// Prefix fitting decrements omission counts. Each candidate must start
+	// from the original totals, including steps beyond the loading limit.
+	view.Omitted = maps.Clone(counts)
+	if len(full.Session) > 0 {
+		view.Omitted["session"] = len(full.Session)
+	}
+	if len(full.Task) > 0 {
+		view.Omitted["task"] = len(full.Task)
+	}
+	history := fmt.Sprintf("wip session-history --session-id %s --json", w.view.SessionID)
+	planQuery := fmt.Sprintf("wip plan-show --revision %d --session-id %s --json", w.view.Revision, w.view.SessionID)
+	view.FollowUp = []string{planQuery, history}
 	if selected != nil {
 		view.FollowUp = append(view.FollowUp, fmt.Sprintf("wip task-show %d --session-id %s --json", selected.TaskID, w.view.SessionID))
 	}
-	fitPrefix(view, "session", &result.Session, full.Session)
-	fitPrefix(view, "task", &result.Task, full.Task)
+	if steps == nil {
+		fitPrefix(view, "session", &result.Session, full.Session)
+		fitPrefix(view, "task", &result.Task, full.Task)
+		return nil
+	}
+
+	// Budget each prefix with the routes its actual omissions require.
+	// Never reserve check queries for a view with complete checks.
+	checkQueries := view.FollowUp
+	fits := func() bool {
+		view.FollowUp = checkQueries
+		if view.Omitted["session"] == 0 && view.Omitted["task"] == 0 {
+			view.FollowUp = []string{history}
+		}
+		if len(view.Omitted) == 0 {
+			view.FollowUp = nil
+		}
+		return view.Fits()
+	}
+	open, recent := steps.Open, steps.Recent
+	steps.Open = []rpc.ContextNamedStep{}
+	steps.Recent = []rpc.ContextNamedStep{}
+	fitPrefixWith(view, "named_steps.open", &steps.Open, open, fits)
+	if len(full.Session) > 0 || len(full.Task) > 0 {
+		// Complete checks can cost less than their recovery commands. Try
+		// them even when the open prefix already fits in full.
+		candidate := *view
+		candidate.Omitted = maps.Clone(counts)
+		candidate.FollowUp = []string{history}
+		complete := full
+		complete.NamedSteps = &rpc.ContextNamedSteps{Open: steps.Open, Recent: steps.Recent}
+		candidate.Verify = &complete
+		fitPrefix(&candidate, "named_steps.open", &complete.NamedSteps.Open, open)
+		if len(complete.NamedSteps.Open) >= len(steps.Open) && candidate.Fits() {
+			steps.Open = complete.NamedSteps.Open
+			view.Omitted = candidate.Omitted
+			result.Session, result.Task = full.Session, full.Task
+		}
+	}
+	if view.Omitted["session"] > 0 || view.Omitted["task"] > 0 {
+		fitPrefixWith(view, "session", &result.Session, full.Session, fits)
+		fitPrefixWith(view, "task", &result.Task, full.Task, fits)
+	}
+	fitPrefixWith(view, "named_steps.recent", &steps.Recent, recent, fits)
+	fits()
 	return nil
 }
 

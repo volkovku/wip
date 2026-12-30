@@ -104,6 +104,15 @@ func writeContextView(text *strings.Builder, view *rpc.ContextView) {
 	}
 	if v := view.Verify; v != nil {
 		fmt.Fprintf(text, "Verification · revision %d\n", v.Revision)
+		if steps := v.NamedSteps; steps != nil {
+			if len(steps.Open) == 0 && view.Omitted["named_steps.open"] == 0 {
+				fmt.Fprintln(text, "No open named steps")
+			}
+			writeNamedSteps(text, "Open", steps.Open)
+			writeNamedSteps(text, "Finished", steps.Recent)
+		} else {
+			fmt.Fprintln(text, "Named steps unavailable")
+		}
 		writeContextChecks(text, "Session", v.Session)
 		writeContextChecks(text, fmt.Sprintf("Task #%d", v.TaskID), v.Task)
 	}
@@ -112,6 +121,19 @@ func writeContextView(text *strings.Builder, view *rpc.ContextView) {
 	}
 	for _, query := range view.FollowUp {
 		fmt.Fprintln(text, "Read", cli.TerminalText(query))
+	}
+}
+
+func writeNamedSteps(text *strings.Builder, state string, steps []rpc.ContextNamedStep) {
+	for _, step := range steps {
+		fmt.Fprintf(text, "%s step #%d · %s", state, step.StepID, cli.TerminalText(step.Name))
+		if step.TaskID != nil {
+			fmt.Fprintf(text, " · task #%d", *step.TaskID)
+		}
+		if step.Outcome != "" {
+			fmt.Fprintf(text, " · %s", step.Outcome)
+		}
+		fmt.Fprintln(text)
 	}
 }
 
