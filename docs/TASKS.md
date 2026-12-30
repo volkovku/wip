@@ -180,6 +180,8 @@ Require `--session-id` and test the CLI and authenticated RPC methods with isola
 - [x] [WIP-70 — Reduce verification startup overhead](tasks/WIP-70-verification-startup.md)
 - [x] [WIP-71 — Recover named verification steps](tasks/WIP-71-named-verification-steps.md)
 
+- [x] [WIP-72 — Reject incomplete or malformed handoff replays](tasks/WIP-72-handoff-replay.md)
+
 ## 11. Verification
 
 - [x] [WIP-65 — Measure and speed up verification](tasks/WIP-65-verification.md)

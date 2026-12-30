@@ -197,6 +197,8 @@ Before a named verification start, retain the complete open set and confirm the 
 
 For missing facts, relevant omissions, competing starts or a confirmed older installation, compare retained evidence with `session-history --json` in the same session. Pass the task ID for task scope. Match `step-started` and `step-finished` by scope and step ID. Check event order and invocation IDs. A claim pairs `task-started` with `step-started` in one invocation. Ordinary events lack the step name and owner. Stop if evidence leaves any doubt. Surface malformed data, transport, authentication and parameter errors. Never retry a mutation automatically.
 
+Compare two private WIP-69 captures with the [handoff replay command](tasks/WIP-72-handoff-replay.md#compare-two-captures). Check each trial against all 67 expected reads before comparing its replies.
+
 On an older installation use `session-status`, `session-next`, `checkpoint-show`, `task-list`, `task-show`, `check-list`, `plan-show --revision N` and scoped `session-history` as needed. Match the complete selectors, approval, source, active claim or attempt and pending reports. Stop if any required fact is missing. A draft, blocker, wrong owner or stale source suspends pickup.
 
 ### Build and validate a plan without a file
