@@ -172,6 +172,25 @@ The extra JSON takes at most 16,384 UTF-8 bytes including its key, escaped value
 
 The default text and JSON queries remain available for older clients. Inspect `session-context --help` for the flag. On a confirmed unsupported client or a **Method not found** response use the older queries. Surface invalid parameters, malformed replies, authentication and transport errors. Keep the existing service running.
 
+### Worker handoff
+
+The coordinator assigns a fresh tester after implementation closes. Send the session UUID, project, branch, checkout, approved revision, checkpoint event, verified source pair, task ID, actor and required checks. Keep snapshot paths, evidence and any unfinished work in the [checkpoint](#session-checkpoints). Verify the live files outside wip before starting or reusing results. For multiple checkouts retain each pair in the evidence and independently verify the complete set. A changed companion checkout requires fresh checks.
+
+For example, after five slices the next task is `Final testing #1`. The tester checks the recommendation, version, approval, blockers, claim and source. If the task is open and unclaimed, use the actual version and confirm the returned step before running checks.
+
+```sh
+wip session-context --session-id "$session_id" --view task --json
+wip checkpoint-show --session-id "$session_id" --json
+wip task-start "$task_id" --session-id "$session_id" --actor tdd --if-version "$version"
+wip session-context --session-id "$session_id" --view verify --json
+```
+
+A matching actor name alone cannot identify the original worker. If testing stops after `Pages` passes, retain that event, the unfinished `Layout` check and the current step in the handoff. Confirm the owner stopped before releasing that step as `interrupted`. The replacement checks the latest handoff, claims a new step and continues with `Layout`. For a lost reply compare the attempt, report and source with history before retrying. Record failures and preserve previous results. Require zero pending checks on the verified source before closing testing.
+
+For corrections read the review view. If the repair order is finding 2 then 1, match the decision and the completed marker for 2 before starting 1. After the last fix start a new named testing step before repeating all required checks. Confirm the fresh independent decision before delivery. The tester checks the successful transfer and destination files before starting destination testing. See the [isolated example](tasks/WIP-69-worker-handoff.md).
+
+On an older installation use `session-status`, `session-next`, `checkpoint-show`, `task-list`, `task-show`, `check-list`, `plan-show --revision N` and scoped `session-history` as needed. Match the complete selectors, approval, source, active claim or attempt and pending reports. Stop if any required fact is missing. A draft, blocker, wrong owner or stale source suspends pickup.
+
 ### Build and validate a plan without a file
 
 Run `wip server-start`, then use these commands from an empty directory. The working tree can be absent. The example creates two tasks and uses the revision returned by validation for the preview and approval.

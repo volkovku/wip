@@ -175,6 +175,8 @@ Require `--session-id` and test the CLI and authenticated RPC methods with isola
 
 - [x] [WIP-68 — Read a bounded handoff in one query](tasks/WIP-68-session-context-views.md)
 
+- [x] [WIP-69 — Resume verification from a verified checkpoint](tasks/WIP-69-worker-handoff.md)
+
 ## 11. Verification
 
 - [x] [WIP-65 — Measure and speed up verification](tasks/WIP-65-verification.md)
