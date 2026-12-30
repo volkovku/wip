@@ -189,6 +189,8 @@ A matching actor name alone cannot identify the original worker. If testing stop
 
 For corrections read the review view. If the repair order is finding 2 then 1, match the decision and the completed marker for 2 before starting 1. After the last fix start a new named testing step before repeating all required checks. Confirm the fresh independent decision before delivery. The tester checks the successful transfer and destination files before starting destination testing. See the [isolated example](tasks/WIP-69-worker-handoff.md).
 
+Compare two private WIP-69 captures with the [handoff replay command](tasks/WIP-72-handoff-replay.md#compare-two-captures). Check each trial against all 67 expected reads before comparing its replies.
+
 On an older installation use `session-status`, `session-next`, `checkpoint-show`, `task-list`, `task-show`, `check-list`, `plan-show --revision N` and scoped `session-history` as needed. Match the complete selectors, approval, source, active claim or attempt and pending reports. Stop if any required fact is missing. A draft, blocker, wrong owner or stale source suspends pickup.
 
 ### Build and validate a plan without a file
