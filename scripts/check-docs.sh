@@ -9,7 +9,7 @@ if [[ -n $unformatted ]]; then
   echo "$unformatted"
   exit 1
 fi
-for file in AGENTS.md docs/{TASKS,INSTALL,TRANSLATION}.md docs/tasks/WIP-{59-firefox-regression,65-verification}.md; do
+for file in AGENTS.md docs/{TASKS,INSTALL,TRANSLATION,WORKFLOW}.md docs/tasks/WIP-{59-firefox-regression,65-verification,73-verification-output}.md; do
   while IFS= read -r link; do
     path=${link:2:-1}
     path=${path%%#*}
@@ -21,3 +21,5 @@ for file in AGENTS.md docs/{TASKS,INSTALL,TRANSLATION}.md docs/tasks/WIP-{59-fir
 done
 rg -q 'WIP-65.*tasks/WIP-65-verification.md' docs/TASKS.md
 rg -q '^# WIP-65 ' docs/tasks/WIP-65-verification.md
+rg -q 'WIP-73.*tasks/WIP-73-verification-output.md' docs/TASKS.md
+rg -q '^# WIP-73 ' docs/tasks/WIP-73-verification-output.md
