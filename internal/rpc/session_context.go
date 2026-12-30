@@ -8,7 +8,8 @@ import (
 )
 
 type SessionContext struct {
-	Work *WorkTime `json:"work,omitempty"`
+	View *ContextView `json:"view,omitempty"`
+	Work *WorkTime    `json:"work,omitempty"`
 	QueryIdentity
 	State           string             `json:"state"`
 	Branch          string             `json:"branch"`
@@ -79,19 +80,24 @@ type PendingCheck struct {
 }
 
 func GetSessionContext(ctx context.Context, endpoint, credential, selector string, task *int64) (SessionContext, error) {
+	return GetSessionContextView(ctx, endpoint, credential, selector, task, "")
+}
+
+func GetSessionContextView(ctx context.Context, endpoint, credential, selector string, task *int64, view string) (SessionContext, error) {
 	id, err := uuid.Parse(selector)
-	if err != nil || task != nil && *task <= 0 {
+	if err != nil || task != nil && *task <= 0 || view != "" && !ValidContextView(view) {
 		return SessionContext{}, ErrProtocol
 	}
 	raw, err := call(ctx, endpoint, credential, "session.context", struct {
 		SessionID string `json:"session_id"`
 		TaskID    *int64 `json:"task_id,omitempty"`
-	}{selector, task})
+		View      string `json:"view,omitempty"`
+	}{selector, task, view})
 	if err != nil {
 		return SessionContext{}, err
 	}
 	var result SessionContext
-	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !result.validContext(raw, id.String(), task) {
+	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !result.validContext(raw, id.String(), task) || !result.validView(raw, view) {
 		return SessionContext{}, ErrProtocol
 	}
 	return result, nil
@@ -100,10 +106,21 @@ func GetSessionContext(ctx context.Context, endpoint, credential, selector strin
 func sessionContext(ctx context.Context, fields map[string]json.RawMessage, methods SessionMethods) (json.RawMessage, *Error) {
 	id := querySessionID(fields)
 	task := queryTaskID(fields)
+	var view string
+	if raw, ok := fields["view"]; ok {
+		if json.Unmarshal(raw, &view) != nil || !ValidContextView(view) {
+			return nil, &Error{CodeInvalidParams, "Invalid params"}
+		}
+		delete(fields, "view")
+	}
 	if id == "" || len(fields) != 1 && (len(fields) != 2 || task == nil) {
 		return nil, &Error{CodeInvalidParams, "Invalid params"}
 	}
-	if methods.Context == nil {
+	if view != "" && methods.ContextView != nil {
+		result, err := methods.ContextView(ctx, id, task, view)
+		return timedResult(ctx, result, err)
+	}
+	if view != "" || methods.Context == nil {
 		return nil, &Error{CodeMethodNotFound, "Method not found"}
 	}
 	result, err := methods.Context(ctx, id, task)
@@ -185,7 +202,7 @@ func (claim Claim) validContextClaim() bool {
 
 func (task ContextTask) validContextTask(raw json.RawMessage) bool {
 	fields := object(raw)
-	if !task.TaskSummary.valid() || task.Version <= 0 || task.UnmetPrerequisites == nil || len(task.UnmetPrerequisites) > 3 || task.OmittedPrerequisites < 0 || fields["claim"] == nil || fields["block_reason"] == nil {
+	if !task.TaskSummary.valid() || task.Version <= 0 || task.UnmetPrerequisites == nil || len(task.UnmetPrerequisites) > 3 || task.OmittedPrerequisites < 0 || task.OmittedPrerequisites > 0 && len(task.UnmetPrerequisites) != 3 || fields["claim"] == nil || fields["block_reason"] == nil {
 		return false
 	}
 	if task.Claim != nil && !task.Claim.validContextClaim() || task.ReviewTask && task.Claim != nil || task.Status == "active" && !task.ReviewTask && task.Claim == nil || task.Status == "open" && task.Claim != nil {

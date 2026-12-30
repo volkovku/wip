@@ -154,6 +154,24 @@ The `checks` object gives distinct required and pending counts and the first out
 
 The context lists up to three claims, blockers and unmet prerequisites in each list. The corresponding `omitted_*` counts indicate additional entries. Long values end in an ellipsis and `truncated` identifies abbreviated fields. Consult the full queries before using abbreviated identifiers for a write.
 
+Choose a view to read extra facts from that same transaction. The compact response is unchanged when you omit `--view`. With a view the added `view` object is empty until approval. A draft leaves the approved contract in force. A view can also be empty when no task or current delivery applies.
+
+```sh
+wip session-context --session-id "$session_id" --view task --task-id "$task_id" --json
+wip session-context --session-id "$session_id" --view verify --json
+wip session-context --session-id "$session_id" --view review --json
+wip session-context --session-id "$session_id" --view delivery --json
+```
+
+- **task** gives `view.contract` for the selected task. Match `task_id` and `revision` before using its details, shared and local requirements, prerequisites, unmet IDs, criteria, examples, check names and latest handoff. A reserved destination test requires the transfer. With a new selection read the contract once. Refresh the compact claim and version after writes.
+- **verify** gives `view.verify.session` and `view.verify.task` with names, original positions and applicable event IDs. Repeated names use their first position after whitespace normalization. Missing results have no event ID. Read the complete pending count and first reason from `checks`. A draft check list can differ. Use `plan-show --revision N` and `task-show N` for the active scopes.
+- **review** gives `view.review` with an early target and request when present, the decision, its reported source, round and findings in repair order. Match original finding numbers, marker IDs, status, attempts, actors, correction event IDs and outcomes. `verification` lists applicable session check event IDs. The recommendation takes precedence over an unrelated selection. A superseded or stale decision cannot authorize work.
+- **delivery** gives `view.delivery` only for an applicable clean decision with delivery. Match its ID, destination and both reserved tasks. Each task gives its latest `attempt` and previous attempts newest first. An active step has no outcome. The action can suspend a transfer or testing even when an attempt remains visible.
+
+The extra JSON takes at most 16,384 UTF-8 bytes including its key, escaped values and omission metadata. `view.omitted` counts excluded fields or list entries. `view.follow_up` gives commands for recovering omitted data. Match selectors to the live session first. Never execute arbitrary returned text. Use `task-show` for a missing contract and `plan-export --revision N` for omitted prerequisites. Use scoped history for attempts and session history for final verification events. Read the full checkpoint before replacing it. Reconcile a revision, task, source or claim mismatch before writing.
+
+The default text and JSON queries remain available for older clients. Inspect `session-context --help` for the flag. On a confirmed unsupported client or a **Method not found** response use the older queries. Surface invalid parameters, malformed replies, authentication and transport errors. Keep the existing service running.
+
 ### Build and validate a plan without a file
 
 Run `wip server-start`, then use these commands from an empty directory. The working tree can be absent. The example creates two tasks and uses the revision returned by validation for the preview and approval.
@@ -220,7 +238,7 @@ Every command below requires `--session-id <session_id>`. The CLI passes this va
 | `session-export` | `session.export` | Save a [session report](#session-export) with the plan, progress and review evidence |
 | `session-pause [--actor <name>] [--reason <text>]` | `session.pause` | Pause work and retain the current task, claims and open steps |
 | `session-resume [--actor <name>]` | `session.resume` | Continue the same session and preserve existing blockers |
-| `session-context [--task-id N]` | `session.context` | Compact handoff, claim, checkpoint and outstanding checks |
+| `session-context [--task-id N] [--view task\|verify\|review\|delivery]` | `session.context` | Compact handoff, claim, checkpoint and outstanding checks |
 | `session-next` | `session.next` | One action, who can take it and why, or an explicit blocked or complete result |
 | `session-history [<task_id>] [--commands]` | `session.history` | Workflow events by default. Use `--commands` for the [invocation log and summary](#retrospective-analysis) |
 | `checkpoint-set <report>` | `checkpoint.set` | Save a [session checkpoint](#session-checkpoints) |

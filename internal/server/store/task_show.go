@@ -142,13 +142,8 @@ func detailFromWorkflow(ctx context.Context, tx *sql.Tx, id string, task int64, 
 		return rpc.TaskDetail{}, rpc.ErrTaskNotFound
 	}
 	state := w.tasks[0]
-	var shared string
-	err := tx.QueryRowContext(ctx, `SELECT coalesce(json_extract(?, '$.Shared'),'[]')`, w.view.definition).Scan(&shared)
+	sections, err := w.sharedSections(ctx, tx)
 	if err != nil {
-		return rpc.TaskDetail{}, err
-	}
-	var sections []plan.Section
-	if err := json.Unmarshal([]byte(shared), &sections); err != nil {
 		return rpc.TaskDetail{}, err
 	}
 	selected, err := w.view.taskDefinition(ctx, tx, task)
@@ -161,6 +156,17 @@ func detailFromWorkflow(ctx context.Context, tx *sql.Tx, id string, task int64, 
 	}
 	result.LatestReports, err = latestChecks(ctx, tx, id, w.view.Revision, &task)
 	return result, err
+}
+
+func (w workflow) sharedSections(ctx context.Context, tx *sql.Tx) ([]plan.Section, error) {
+	var shared string
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(json_extract(?, '$.Shared'),'[]')`, w.view.definition).Scan(&shared)
+	if err != nil {
+		return nil, err
+	}
+	var sections []plan.Section
+	err = json.Unmarshal([]byte(shared), &sections)
+	return sections, err
 }
 
 func buildTaskDetail(ctx context.Context, tx *sql.Tx, w workflow, state taskState, sections []plan.Section, selected plan.Task) (rpc.TaskDetail, error) {

@@ -16,15 +16,27 @@ func CheckName(name string) string { return strings.Join(strings.Fields(name), "
 
 // RequiredChecks lists distinct report names in order of first appearance.
 func RequiredChecks(sections []Section) []string {
-	required := []string{}
+	items := RequiredCheckItems(sections)
+	required := make([]string, len(items))
+	for i, item := range items {
+		required[i] = item.Name
+	}
+	return required
+}
+
+// RequiredCheckItems preserves the first position even when a name repeats.
+func RequiredCheckItems(sections []Section) []rpc.PendingCheck {
+	required := []rpc.PendingCheck{}
 	seen := map[string]bool{}
+	position := 0
 	for _, section := range sections {
 		if section.Title == "Checks" {
 			names, _ := checkNames(section.Body)
 			for _, name := range names {
+				position++
 				if name != "" && !seen[name] {
 					seen[name] = true
-					required = append(required, name)
+					required = append(required, rpc.PendingCheck{Position: position, Name: name})
 				}
 			}
 		}

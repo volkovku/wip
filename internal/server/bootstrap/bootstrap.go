@@ -210,6 +210,7 @@ func Serve() error {
 		Status:           store.SessionStatus(db),
 		Next:             store.SessionNext(db),
 		Context:          store.SessionContext(db),
+		ContextView:      store.SessionContextView(db),
 		TaskShow:         store.TaskShow(db),
 		History:          store.History(db),
 		TaskList:         store.TaskList(db),

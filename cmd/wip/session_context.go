@@ -12,7 +12,7 @@ import (
 )
 
 func sessionContext(ctx context.Context, op cli.Operation) error {
-	result, err := bootstrap.SessionContext(ctx, op.SessionID, op.TaskID)
+	result, err := bootstrap.SessionContext(ctx, op.SessionID, op.TaskID, op.View)
 	if err != nil {
 		var rejected *rpc.Error
 		if errors.As(err, &rejected) && rejected.Code == rpc.CodeMethodNotFound {
@@ -79,6 +79,7 @@ func sessionContext(ctx context.Context, op cli.Operation) error {
 	if len(result.Truncated) > 0 {
 		fmt.Fprintf(&text, "Abbreviated fields · %s\n", strings.Join(result.Truncated, ", "))
 	}
+	writeContextView(&text, result.View)
 	return writePlan(op.JSON, result, text.String())
 }
 

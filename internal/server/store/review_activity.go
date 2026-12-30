@@ -67,17 +67,20 @@ func (w *workflow) readTaskCorrections(ctx context.Context, tx *sql.Tx) error {
 }
 
 type findingState struct {
-	reviewID int64
-	taskID   *int64
-	findings []string
-	risk     string
-	items    []rpc.CorrectionState
-	view     planView
+	finalReport *rpc.ReviewReport
+	reviewID    int64
+	taskID      *int64
+	findings    []string
+	risk        string
+	items       []rpc.CorrectionState
+	events      map[int64]int64
+	view        planView
 }
 
 func (state *findingState) load(ctx context.Context, tx *sql.Tx, view planView) error {
 	state.view = view
-	rows, err := tx.QueryContext(ctx, `SELECT e.kind,a.report FROM review_activity a JOIN events e USING(event_id)
+	state.events = map[int64]int64{}
+	rows, err := tx.QueryContext(ctx, `SELECT e.kind,a.report,a.event_id FROM review_activity a JOIN events e USING(event_id)
  WHERE a.session_id=? AND a.revision=? AND a.task_id IS ? AND a.event_id>? AND json_extract(a.report,'$.review_id')=? ORDER BY a.event_id`, view.SessionID, view.Revision, state.taskID, state.reviewID, state.reviewID)
 	if err != nil {
 		return err
@@ -86,7 +89,8 @@ func (state *findingState) load(ctx context.Context, tx *sql.Tx, view planView) 
 	for rows.Next() {
 		var kind string
 		var raw []byte
-		if err := rows.Scan(&kind, &raw); err != nil {
+		var eventID int64
+		if err := rows.Scan(&kind, &raw, &eventID); err != nil {
 			return err
 		}
 		switch kind {
@@ -106,6 +110,7 @@ func (state *findingState) load(ctx context.Context, tx *sql.Tx, view planView) 
 			for i, item := range state.items {
 				if item.Finding == report.Finding {
 					state.items[i].Latest = &report.CheckReport
+					state.events[item.Finding] = eventID
 					break
 				}
 			}
@@ -129,7 +134,7 @@ func (w *workflow) readFinalCorrections(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	if report.Decision == "changes_requested" {
-		w.finalFindings = findingState{reviewID: review, findings: report.Findings}
+		w.finalFindings = findingState{reviewID: review, findings: report.Findings, finalReport: report}
 		return w.finalFindings.load(ctx, tx, w.view)
 	}
 	return nil

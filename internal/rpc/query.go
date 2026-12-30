@@ -136,7 +136,7 @@ func validDeliveryTask(fields map[string]json.RawMessage, task *TaskSummary, act
 		return task.Status == "open"
 	case "step-finish":
 		return task.Status == "active"
-	case "session-resume", "draft-decision", "verify", "blocked", "task-review", "correct":
+	case "session-resume", "draft-decision", "answer", "revise", "verify", "blocked", "task-review", "correct":
 		return task.Status == "active" || task.Status == "open"
 	}
 	return false

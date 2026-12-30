@@ -82,7 +82,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `session-start` | `session.start` | `project_id`, `issue`, `branch`, `working_tree` |
 | `session-status` | `session.status` | `session_id` |
 | `session-export` | `session.export` | `session_id` |
-| `session-context` | `session.context` | `session_id`, optional positive integer `task_id` |
+| `session-context` | `session.context` | `session_id`, optional positive integer `task_id`, optional `view` (`task`, `verify`, `review` or `delivery`) |
 | `session-next` | `session.next` | `session_id` |
 | `session-verify` | `session.verify` | `session_id`, `report` |
 | `checkpoint-set` | `checkpoint.set` | `session_id`, `report` |
@@ -263,6 +263,8 @@ Plan errors use -32006 for invalid Markdown, -32007 for no plan, -32008 for a mi
 ## Agent queries
 
 The four [agent queries](WORKFLOW.md#agent-workflow) use one SQLite snapshot each. The server reads current membership and order from the active plan and joins task states and live claims by session and task ID. Status and next include the outstanding `draft` when present. A pause overrides plan decisions. A finish record takes precedence over a pause. A block or an incomplete prerequisite excludes a task from selection without releasing its claim. The server counts each blocked task once.
+
+The [session context views](WORKFLOW.md#session-context) extend the compact result only when requested. The server projects the active definition, workflow recommendation and current reports inside the same read transaction. The task view uses the selected definition and revision-scoped dependencies. The verify view uses applicable reports and preserves the first position of a repeated name. Review and delivery use the stored decision, marker and attempt identities. The extra encoded JSON includes its key and omission metadata in the 16 KiB limit. Full evidence remains available through the existing queries.
 
 Schema 9 stores handoffs ordered by persistent ID. Schema 10 adds session pauses, task blocks and revision-scoped dependencies. Schema 11 links each new handoff event to its report. Earlier reports retain their original ordering without synthetic events. Details read only the applicable sections and the newest handoff for that task. Missing plans return -32007 for list and show. Missing and retired tasks return -32002.
 

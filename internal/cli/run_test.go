@@ -463,6 +463,9 @@ func TestSessionContextFlags(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
+	for _, args := range [][]string{{"--view", ""}, {"--view", "unknown"}, {"--view", "task", "--view", "review"}, {"--view", "task", "--task-id", "-1"}} {
+		checkUsageError(t, append([]string{"session-context", "--session-id", id}, args...)...)
+	}
 	if help := invoke("session-context", "--help").stdout; !strings.Contains(help, "--task-id") || !strings.Contains(help, "--session-id") {
 		t.Fatal(help)
 	}

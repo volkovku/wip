@@ -14,6 +14,7 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
+	View         string
 	Answers      bool
 	Activity     string
 	Edit         rpc.PlanEdit
@@ -613,7 +614,11 @@ when criteria need task IDs. Invalid plans and runtime failures exit 1.`
 	compactCmd := command("session-context", "session.context", "Show handoff context and outstanding checks", compact)
 	compactCmd.Flags().StringVar(&compact.SessionID, "session-id", "", "Session UUID")
 	compactCmd.Flags().String("task-id", "", "Select a task without changing the recommendation")
+	compactCmd.Flags().StringVar(&compact.View, "view", "", "Include task, verify, review or delivery details")
 	compactCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("view") && !rpc.ValidContextView(compact.View) {
+			return fmt.Errorf("--view must be task, verify, review or delivery")
+		}
 		if cmd.Flags().Changed("task-id") {
 			id, err := positiveID(cmd.Flags().Lookup("task-id").Value.String())
 			if err != nil {

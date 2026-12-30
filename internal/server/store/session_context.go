@@ -10,7 +10,14 @@ import (
 const contextListLimit = 3
 
 func SessionContext(db *sql.DB) func(context.Context, string, *int64) (rpc.SessionContext, error) {
+	read := SessionContextView(db)
 	return func(ctx context.Context, id string, task *int64) (rpc.SessionContext, error) {
+		return read(ctx, id, task, "")
+	}
+}
+
+func SessionContextView(db *sql.DB) func(context.Context, string, *int64, string) (rpc.SessionContext, error) {
+	return func(ctx context.Context, id string, task *int64, view string) (rpc.SessionContext, error) {
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {
 			return rpc.SessionContext{}, err
@@ -35,10 +42,16 @@ func SessionContext(db *sql.DB) func(context.Context, string, *int64) (rpc.Sessi
 			result.Draft.Reason = limit(&result, "draft.reason", result.Draft.Reason, 256)
 		}
 		if result.DeliveryTask != nil {
+			summary := *result.DeliveryTask
+			delivery := *summary.Delivery
+			summary.Delivery = &delivery
+			result.DeliveryTask = &summary
 			result.DeliveryTask.Delivery.Destination = limit(&result, "delivery_task.destination", result.DeliveryTask.Delivery.Destination, 512)
 			result.DeliveryTask.Delivery.Actor = limit(&result, "delivery_task.actor", result.DeliveryTask.Delivery.Actor, 256)
 		}
 		if result.Source != nil {
+			source := *result.Source
+			result.Source = &source
 			result.Source.Revision = limit(&result, "source.source_revision", result.Source.Revision, 256)
 			result.Source.Digest = limit(&result, "source.source_digest", result.Source.Digest, 256)
 		}
@@ -48,6 +61,9 @@ func SessionContext(db *sql.DB) func(context.Context, string, *int64) (rpc.Sessi
 				return result, err
 			}
 			result.Checkpoint = compactCheckpoint(&result, checkpoint)
+		}
+		if view != "" {
+			result.View = &rpc.ContextView{}
 		}
 		if result.Revision == nil {
 			if task != nil {
@@ -71,6 +87,7 @@ func SessionContext(db *sql.DB) func(context.Context, string, *int64) (rpc.Sessi
 				selected = &next.DeliveryTask.TaskID
 			}
 		}
+		var selectedState *taskState
 		for _, state := range w.tasks {
 			if state.stepID.Valid {
 				if len(result.Claims) < contextListLimit {
@@ -99,20 +116,26 @@ func SessionContext(db *sql.DB) func(context.Context, string, *int64) (rpc.Sessi
 						return result, err
 					}
 				}
+				selectedState = &state
 				result.Task = compactTask(&result, state)
 			}
 		}
 		if selected != nil && result.Task == nil {
 			return result, rpc.ErrTaskNotFound
 		}
-		return result, nil
+		result.View, err = w.contextView(ctx, tx, view, selectedState, next)
+		return result, err
 	}
 }
 
 func compactTask(result *rpc.SessionContext, state taskState) *rpc.ContextTask {
 	task := &rpc.ContextTask{TaskSummary: state.TaskSummary, Version: state.version, UnmetPrerequisites: state.unmet}
 	task.Summary = limit(result, "task.summary", task.Summary, 256)
-	if task.Delivery != nil && (result.DeliveryTask == nil || task.TaskID != result.DeliveryTask.TaskID) {
+	if task.Delivery != nil && result.DeliveryTask != nil && task.TaskID == result.DeliveryTask.TaskID {
+		task.Delivery = result.DeliveryTask.Delivery
+	} else if task.Delivery != nil {
+		delivery := *task.Delivery
+		task.Delivery = &delivery
 		task.Delivery.Destination = limit(result, "task.delivery.destination", task.Delivery.Destination, 512)
 		task.Delivery.Actor = limit(result, "task.delivery.actor", task.Delivery.Actor, 256)
 	}

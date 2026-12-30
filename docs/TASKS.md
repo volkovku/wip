@@ -173,6 +173,8 @@ Require `--session-id` and test the CLI and authenticated RPC methods with isola
 - [x] [WIP-63 — Import an initial plan from standard input](tasks/WIP-63-plan-stdin.md)
 - [x] [WIP-67 — Collect answers on the plan page before approval](tasks/WIP-67-plan-questions.md)
 
+- [x] [WIP-68 — Read a bounded handoff in one query](tasks/WIP-68-session-context-views.md)
+
 ## 11. Verification
 
 - [x] [WIP-65 — Measure and speed up verification](tasks/WIP-65-verification.md)
