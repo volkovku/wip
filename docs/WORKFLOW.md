@@ -168,6 +168,10 @@ wip session-context --session-id "$session_id" --view delivery --json
 - **review** gives `view.review` with an early target and request when present, the decision, its reported source, round and findings in repair order. Match original finding numbers, marker IDs, status, attempts, actors, correction event IDs and outcomes. `verification` lists applicable session check event IDs. The recommendation takes precedence over an unrelated selection. A superseded or stale decision cannot authorize work.
 - **delivery** gives `view.delivery` only for an applicable clean decision with delivery. Match its ID, destination and both reserved tasks. Each task gives its latest `attempt` and previous attempts newest first. An active step has no outcome. The action can suspend a transfer or testing even when an attempt remains visible.
 
+With an approved plan, `view.verify.named_steps` covers ordinary steps across the session, even with `--task-id`. Each entry includes `step_id`, the exact `name`, nullable `task_id` and `state`. The `open` list starts with the highest ID. The `recent` list starts with the newest finish event. Only finished steps carry `outcome`. A passing report can leave a same-name step open.
+
+An empty list is complete only when its omission count is absent. Check `view.omitted["named_steps.open"]` and `view.omitted["named_steps.recent"]` separately. An absent `named_steps` section on an approved verify view means the feature is unavailable. Text output distinguishes unavailable data, empty open work and omissions.
+
 The extra JSON takes at most 16,384 UTF-8 bytes including its key, escaped values and omission metadata. `view.omitted` counts excluded fields or list entries. `view.follow_up` gives commands for recovering omitted data. Match selectors to the live session first. Never execute arbitrary returned text. Use `task-show` for a missing contract and `plan-export --revision N` for omitted prerequisites. Use scoped history for attempts and session history for final verification events. Read the full checkpoint before replacing it. Reconcile a revision, task, source or claim mismatch before writing.
 
 The default text and JSON queries remain available for older clients. Inspect `session-context --help` for the flag. On a confirmed unsupported client or a **Method not found** response use the older queries. Surface invalid parameters, malformed replies, authentication and transport errors. Keep the existing service running.
@@ -188,6 +192,10 @@ wip session-context --session-id "$session_id" --view verify --json
 A matching actor name alone cannot identify the original worker. If testing stops after `Pages` passes, retain that event, the unfinished `Layout` check and the current step in the handoff. Confirm the owner stopped before releasing that step as `interrupted`. The replacement checks the latest handoff, claims a new step and continues with `Layout`. For a lost reply compare the attempt, report and source with history before retrying. Record failures and preserve previous results. Require zero pending checks on the verified source before closing testing.
 
 For corrections read the review view. If the repair order is finding 2 then 1, match the decision and the completed marker for 2 before starting 1. After the last fix start a new named testing step before repeating all required checks. Confirm the fresh independent decision before delivery. The tester checks the successful transfer and destination files before starting destination testing. See the [isolated example](tasks/WIP-69-worker-handoff.md).
+
+Before a named verification start, retain the complete open set and confirm the session, approval, scope, source and ownership. After the start, read the verify view again. Match the returned ID, exact name and task scope. If the reply was lost, require one controlled start, unchanged selectors and complete open sets. Identify exactly one new matching ID. A name alone cannot establish ownership. After finishing, confirm that ID and outcome in `recent`.
+
+For missing facts, relevant omissions, competing starts or a confirmed older installation, compare retained evidence with `session-history --json` in the same session. Pass the task ID for task scope. Match `step-started` and `step-finished` by scope and step ID. Check event order and invocation IDs. A claim pairs `task-started` with `step-started` in one invocation. Ordinary events lack the step name and owner. Stop if evidence leaves any doubt. Surface malformed data, transport, authentication and parameter errors. Never retry a mutation automatically.
 
 On an older installation use `session-status`, `session-next`, `checkpoint-show`, `task-list`, `task-show`, `check-list`, `plan-show --revision N` and scoped `session-history` as needed. Match the complete selectors, approval, source, active claim or attempt and pending reports. Stop if any required fact is missing. A draft, blocker, wrong owner or stale source suspends pickup.
 
@@ -671,11 +679,22 @@ Approving a draft reopens closed tasks whose effective requirements, criteria or
 | --- | --- | --- |
 | `step-start <name> [--task-id 3]` | `step.start` | Open a named step at session or task scope and return its `step_id` |
 | `step-start <name> --review-task <id> --actor <tdd\|review>` | `step.start` | Time the selected review round or correction |
+| `step-start <name> --delivery-task <id> --actor <name>` | `step.start` | Time the selected delivery attempt |
 | `step-finish <step_id> --outcome <value>` | `step.finish` | Record the finish time and outcome of that open step |
 | `comment-add <text> [--task-id 3] [--actor Ada]` | `comment.add` | Append a comment to the session or task timeline |
 | `decision-add <text> [--task-id 3] [--actor Ada] [--reason <text>]` | `decision.add` | Record a decision and optional rationale in history |
 
 A new session accepts named steps immediately. Each start creates a fresh ID, even when another step has the same name. The CLI preserves surrounding spaces and treats names as inert text. Use `--` before a name starting with a dash. IDs are positive decimal integers up to 9223372036854775807.
+
+Choose the form for the current stage. Use the actual IDs from the recommendation and confirm the returned step ID in the corresponding `session-context` view.
+
+| Stage | Start | Confirm |
+| --- | --- | --- |
+| Repeat testing after corrections | `wip step-start "Final testing #2" --session-id "$session_id"` | `--view verify` and the matching `step_id` in `view.verify.named_steps.open` |
+| Selected full review round | `wip step-start "Full review #2" --review-task "$round_id" --actor review --session-id "$session_id"` | `--view review` and `view.review.round.attempt.step_id` |
+| Selected transfer after clean review | `wip step-start "Apply changes" --delivery-task "$apply_id" --actor lead --session-id "$session_id"` | `--view delivery` and `view.delivery.apply.attempt.step_id` |
+
+Omit `--actor` for ordinary steps. Add `--task-id` only to scope one to an open task. The first planned testing task uses a claim through `task-start`. A review marker requires `--actor review` for a round or `--actor tdd` for a correction. For a correction match the selected finding's `marker.attempt.step_id`. Delivery requires the responsible actor and the selected reserved ID. Use `view.delivery.testing.attempt.step_id` for destination testing.
 
 ```sh
 step_id=$(wip step-start "Check links" --session-id "$session_id")

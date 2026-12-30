@@ -140,6 +140,10 @@ func fitField[T any](view *rpc.ContextView, key string, dest *T, value T) {
 }
 
 func fitPrefix[T any](view *rpc.ContextView, key string, dest *[]T, all []T) {
+	fitPrefixWith(view, key, dest, all, view.Fits)
+}
+
+func fitPrefixWith[T any](view *rpc.ContextView, key string, dest *[]T, all []T, fits func() bool) {
 	priorOmitted := max(0, view.Omitted[key]-len(all))
 	set := func(n int) {
 		*dest = all[:n]
@@ -153,7 +157,7 @@ func fitPrefix[T any](view *rpc.ContextView, key string, dest *[]T, all []T) {
 	for lo < hi {
 		n := (lo + hi + 1) / 2
 		set(n)
-		if view.Fits() {
+		if fits() {
 			lo = n
 		} else {
 			hi = n - 1

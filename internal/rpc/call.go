@@ -140,6 +140,9 @@ func call(ctx context.Context, endpoint, credential, method string, params any) 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(workTimeHeader, "1")
+	if method == "session.context" {
+		req.Header.Set(namedStepsHeader, "1")
+	}
 	req.Header.Set("Authorization", authorization(credential, body))
 	client := http.Client{
 		Transport:     &http.Transport{DisableKeepAlives: true},

@@ -63,6 +63,9 @@ func Handler(endpoint, credential string, stop func(), sessions SessionMethods) 
 		if r.Header.Get(workTimeHeader) == "1" {
 			ctx = context.WithValue(ctx, workTimeKey{}, true)
 		}
+		if r.Header.Get(namedStepsHeader) == "1" {
+			ctx = context.WithValue(ctx, namedStepsKey{}, true)
+		}
 		reply, shutdown, status := dispatch(ctx, body, endpoint, methods, &stopping)
 		if status == http.StatusRequestEntityTooLarge {
 			http.Error(w, "RPC response exceeds 8 MiB", status)
