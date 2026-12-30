@@ -494,3 +494,51 @@ func TestMeasureGo(t *testing.T) {
 		}
 	})
 }
+
+func TestGoEventLifecycle(t *testing.T) {
+	const start = `{"Action":"start","Package":"example/p"}` + "\n"
+	const run = `{"Action":"run","Package":"example/p","Test":"TestPass"}` + "\n"
+	const pass = `{"Action":"pass","Package":"example/p","Test":"TestPass"}` + "\n"
+	const finish = `{"Action":"pass","Package":"example/p"}` + "\n"
+	const valid = start + run + pass + finish
+	for _, tc := range []struct {
+		name, stream, diagnostic string
+	}{
+		{"terminal events only", pass + finish, "unmatched test finish"},
+		{"missing package start", run + pass + finish, "missing package start"},
+		{"missing test start", start + pass + finish, "unmatched test finish"},
+		{"unfinished restart", start + run + pass + valid, "unfinished package"},
+		{"duplicate test finish", start + run + pass + pass + finish, "unmatched test finish"},
+		{"duplicate package finish", valid + finish, "unmatched package finish"},
+		{"finish before test", start + run + finish + pass, "unfinished test"},
+		{"unfinished test across attempts", start + run + finish + start + pass + finish, "unfinished test"},
+		{"test outside attempt", valid + run + pass + finish, "missing package start"},
+		{"duplicate run", start + run + run + pass + pass + finish, "unfinished test"},
+		{"repeat test", start + run + pass + run + pass + finish, ""},
+		{"repeat package", valid + valid, ""},
+		{"interleaved", passingEvents, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := fixture(t)
+			r.stream("go", tc.stream)
+			status := 0
+			if tc.diagnostic != "" {
+				status = 1
+			}
+			work, console := r.run("measure-go.sh", status, "--expect", "example/p:TestPass", "./...")
+			if tc.diagnostic != "" {
+				requireText(t, console, tc.diagnostic)
+			}
+			if r.read(filepath.Join(work, "events.json")) != tc.stream {
+				t.Fatal("changed focused stream")
+			}
+			work, console = r.run("verify.sh", status)
+			if tc.diagnostic != "" {
+				requireText(t, console, tc.diagnostic)
+			}
+			if r.read(filepath.Join(work, "go.log")) != tc.stream {
+				t.Fatal("changed full stream")
+			}
+		})
+	}
+}

@@ -15,6 +15,7 @@ import (
 )
 
 type trial struct {
+	namedSteps                       bool
 	id, root, initial, testingDigest string
 	lookupVersion                    int64
 }

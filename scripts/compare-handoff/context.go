@@ -201,7 +201,7 @@ func (run *trial) context(p position, row observation, c *rpc.SessionContext, ob
 	case task:
 		return contract(v.Contract, want)
 	case verify:
-		return verification(v.Verify, want, p)
+		return run.verification(v.Verify, raw["verify"].(fields), want, p)
 	case review:
 		return run.review(v.Review, raw["review"].(fields), want)
 	case delivery:
@@ -392,7 +392,10 @@ func contract(c *rpc.ContextContract, want role) string {
 	return ""
 }
 
-func verification(v *rpc.ContextVerify, want role, p position) string {
+func (run *trial) verification(v *rpc.ContextVerify, raw fields, want role, p position) string {
+	if field := run.ordinarySteps(v.NamedSteps, raw, p); field != "" {
+		return field
+	}
 	if v.Revision != 1 {
 		return "reply.view.verify.revision"
 	}
@@ -544,4 +547,49 @@ func taskSummary(id int64) string {
 		return fmt.Sprintf("Page %d", id)
 	}
 	return [...]string{"Final testing #1", "Full review #1", "Index", "Title", "Full review #2", "Apply changes", "Destination testing"}[id-6]
+}
+
+// A3 is the first verify view. The capability must stay consistent across
+// both phases, including trials captured before named steps were available.
+func (run *trial) ordinarySteps(steps *rpc.ContextNamedSteps, raw fields, p position) string {
+	const path = "reply.view.verify.named_steps"
+	if p.phase == "A" && p.row == 3 {
+		run.namedSteps = steps != nil
+	}
+	if (steps != nil) != run.namedSteps {
+		return path
+	}
+	if steps == nil {
+		return ""
+	}
+	if len(steps.Recent) != 0 {
+		return path + ".recent"
+	}
+	if p.phase != "B" || p.row != 31 {
+		if len(steps.Open) != 0 {
+			return path + ".open"
+		}
+		return ""
+	}
+	if len(steps.Open) != 1 {
+		return path + ".open"
+	}
+	step := steps.Open[0]
+	if step.StepID != 20 {
+		return path + ".open[0].step_id"
+	}
+	if step.Name != "Final testing #2" {
+		return path + ".open[0].name"
+	}
+	if step.TaskID != nil {
+		return path + ".open[0].task_id"
+	}
+	if step.State != "open" {
+		return path + ".open[0].state"
+	}
+	open := raw["named_steps"].(fields)["open"].([]any)
+	if _, present := open[0].(fields)["outcome"]; present {
+		return path + ".open[0].outcome"
+	}
+	return ""
 }

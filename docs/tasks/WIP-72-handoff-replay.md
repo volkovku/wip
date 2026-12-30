@@ -53,6 +53,8 @@ Normalize generated `recorded_at` values on history events, review and delivery 
 
 Compare complete replies and live digests in order. Object key order is irrelevant. Array order, integer identities, nulls, missing fields and additions such as named verification steps remain significant.
 
+A legacy trial may omit named steps throughout. If A3 includes `named_steps`, require it on all 11 verify reads. Both lists are empty except for B31, where `open` contains only session step 20, `Final testing #2`, with null task scope, state `open` and no outcome. Reject missing or inconsistent evidence independently in each trial.
+
 ## Failure examples
 
 Removing A12 from both trials produces `left A12 command: expected task-show 3`. Replacing the failed Layout read with the preceding missing result on the right produces `right B14 reply.checks.first.outcome: invalid observation`. An incomplete final history object produces `right B40 row: invalid JSON object` when the left trial is complete.

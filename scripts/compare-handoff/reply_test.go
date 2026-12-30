@@ -96,11 +96,11 @@ func TestReplaySelectors(t *testing.T) {
 	for i, dir := range []string{left, right} {
 		rows := readRows(t, dir, "B")
 		value := []string{"9007199254740992", "9007199254740993"}[i]
-		rows[13] = strings.Replace(rows[13], `"verify":{`, `"verify":{"named_steps":{"open":[{"step_id":`+value+`,"name":"Clock","task_id":null,"state":"open"}],"recent":[]},`, 1)
+		rows[13] = strings.Replace(rows[13], `"verify":{`, `"verify":{"future_steps":{"open":[{"step_id":`+value+`,"name":"Clock","task_id":null,"state":"open"}],"recent":[]},`, 1)
 		writeRows(t, dir, "B", rows)
 	}
 	checkCommand(t, binary, left, left, "")
-	checkCommand(t, binary, left, right, "right B14 reply.view.verify.named_steps.open[0].step_id")
+	checkCommand(t, binary, left, right, "right B14 reply.view.verify.future_steps.open[0].step_id")
 }
 
 func TestReplayAttemptClocks(t *testing.T) {
@@ -194,4 +194,72 @@ func TestReplayEarliestError(t *testing.T) {
 	rows[39] = "{"
 	writeRows(t, right, "B", rows)
 	checkCommand(t, binary, syntheticTrial(t), right, "right B14 reply.checks.first.outcome")
+}
+
+func TestReplayNamedSteps(t *testing.T) {
+	binary := buildCommand(t)
+	const empty = `"named_steps":{"open":[],"recent":[]},`
+	const active = `"named_steps":{"open":[{"step_id":20,"name":"Final testing #2","task_id":null,"state":"open"}],"recent":[]},`
+	trial := func(t *testing.T) string {
+		t.Helper()
+		dir := syntheticTrial(t)
+		for _, phase := range []string{"A", "B"} {
+			rows := readRows(t, dir, phase)
+			for i, row := range rows {
+				steps := empty
+				if phase == "B" && i == 30 {
+					steps = active
+				}
+				rows[i] = strings.Replace(row, `"verify":{`, `"verify":{`+steps, 1)
+			}
+			writeRows(t, dir, phase, rows)
+		}
+		return dir
+	}
+	valid := trial(t)
+	checkCommand(t, binary, valid, valid, "")
+	addition := trial(t)
+	rows := readRows(t, addition, "B")
+	rows[30] = strings.Replace(rows[30], active, strings.Replace(active, `"state":"open"`, `"state":"open","future":true`, 1), 1)
+	writeRows(t, addition, "B", rows)
+	checkCommand(t, binary, addition, addition, "")
+	checkCommand(t, binary, valid, addition, "right B31 reply.view.verify.named_steps.open[0].future")
+	for _, tc := range []struct {
+		name, phase string
+		row         int
+		old, new    string
+	}{
+		{"missing section", "A", 8, empty, ""},
+		{"late section", "A", 3, empty, ""},
+		{"missing step", "B", 31, active, empty},
+		{"unexpected step", "B", 30, empty, active},
+		{"wrong ID", "B", 31, `"step_id":20`, `"step_id":0`},
+		{"wrong name", "B", 31, "Final testing #2", "Final testing #1"},
+		{"wrong scope", "B", 31, `"name":"Final testing #2","task_id":null`, `"name":"Final testing #2","task_id":6`},
+		{"missing scope", "B", 31, `"name":"Final testing #2","task_id":null,`, `"name":"Final testing #2",`},
+		{"wrong state", "B", 31, `"task_id":null,"state":"open"`, `"task_id":null,"state":"finished"`},
+		{"empty open outcome", "B", 31, `"task_id":null,"state":"open"`, `"task_id":null,"state":"open","outcome":""`},
+		{"null open outcome", "B", 31, `"task_id":null,"state":"open"`, `"task_id":null,"state":"open","outcome":null`},
+		{"open outcome", "B", 31, `"task_id":null,"state":"open"`, `"task_id":null,"state":"open","outcome":"succeeded"`},
+		{"recent entry", "B", 31, `"recent":[]`, `"recent":[{"step_id":19,"name":"Earlier","task_id":null,"state":"finished","outcome":"failed"}]`},
+		{"missing recent", "B", 31, `,"recent":[]`, ""},
+		{"null open", "B", 30, `"open":[]`, `"open":null`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := trial(t)
+			rows := readRows(t, dir, tc.phase)
+			row := rows[tc.row-1]
+			if !strings.Contains(row, tc.old) {
+				t.Fatal("missing test input")
+			}
+			rows[tc.row-1] = strings.Replace(row, tc.old, tc.new, 1)
+			writeRows(t, dir, tc.phase, rows)
+			at := tc.row
+			if tc.name == "late section" {
+				at = 8
+			}
+			checkCommand(t, binary, dir, dir, "left "+tc.phase+strconv.Itoa(at)+" reply.view.verify.named_steps")
+			checkCommand(t, binary, valid, dir, "right "+tc.phase+strconv.Itoa(at)+" reply.view.verify.named_steps")
+		})
+	}
 }

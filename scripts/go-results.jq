@@ -18,6 +18,11 @@ def failures:
       ": " + ($cause // "failed"))
   ];
 
+def unfinished_tests($pkg):
+  reduce (.packages[$pkg].tests | keys_unsorted[]) as $test (.;
+    .problems += ["unfinished test: " + $pkg + "/" + $test]) |
+  .packages[$pkg].tests = {};
+
 # Input is one go test -json event per line. Package streams may interleave.
 def observe($event):
   $event.Package as $pkg | $event.Test as $test | $event.Action as $action |
@@ -27,11 +32,11 @@ def observe($event):
        ($test != null and (($test | type) != "string" or $test == "")) then
     .problems += ["invalid Go event"]
   else
-    .packages[$pkg] //= {tests:{}} |
-    if $action == "start" or $action == "run" then
-      .packages[$pkg].result = null
-    else . end |
-    if $action == "output" then
+    .packages[$pkg] //= {tests:{}, active:false} |
+    if $action == "start" and $test == null then
+      if .packages[$pkg].active then .problems += ["unfinished package: " + $pkg] | unfinished_tests($pkg) else . end |
+      .packages[$pkg] += {active:true, result:null}
+    elif $action == "output" then
       if $event.OutputType == "error" or $event.OutputType == "error-continue" then
         .errors[$pkg][$test // ""] += $event.Output
       elif $event.OutputType == "frame" then .
@@ -40,19 +45,27 @@ def observe($event):
         .packages[$pkg].cached = true
       else . end
     elif $action == "run" and $test != null then
-      .packages[$pkg].tests[$test] += 1
+      if .packages[$pkg].active | not then .problems += ["missing package start: " + $pkg]
+      elif .packages[$pkg].tests[$test] then .problems += ["unfinished test: " + $pkg + "/" + $test]
+      else .packages[$pkg].tests[$test] = true end
     elif $action == "pass" or $action == "skip" or $action == "fail" then
-      .rows += [[$pkg, $test, $action, ($event.Elapsed // "missing")]] |
       if $action == "fail" then
         if $event.FailedBuild then .failedBuilds[$event.FailedBuild] = true
         else .failedTests[$pkg][$test // ""] = true end
       else . end |
-      if $test == null then .packages[$pkg].result = $action
-      else
-        .packages[$pkg].tests[$test] |= ([0, (. // 0) - 1] | max) |
-        .counts[$action] += 1
-      end
-    elif $action == "start" or $action == "pause" or $action == "cont" or
+      if $test == null then
+        if .packages[$pkg].active then
+          unfinished_tests($pkg) |
+          .packages[$pkg].active = false |
+          .packages[$pkg].result = $action |
+          .rows += [[$pkg, null, $action, ($event.Elapsed // "missing")]]
+        else .problems += ["unmatched package finish: " + $pkg] end
+      elif .packages[$pkg].active and .packages[$pkg].tests[$test] then
+        del(.packages[$pkg].tests[$test]) |
+        .counts[$action] += 1 |
+        .rows += [[$pkg, $test, $action, ($event.Elapsed // "missing")]]
+      else .problems += ["unmatched test finish: " + $pkg + "/" + $test] end
+    elif $action == "pause" or $action == "cont" or
          $action == "attr" or $action == "artifacts" then .
     else .problems += ["invalid Go action"]
     end
@@ -68,8 +81,7 @@ reduce (.packages | to_entries[]) as $pkg (.;
   if $pkg.value.cached then .problems += ["cached package: " + $pkg.key]
   elif $pkg.value.result == null then .problems += ["unfinished package: " + $pkg.key]
   else . end |
-  reduce ($pkg.value.tests | to_entries[] | select(.value > 0)) as $test (.;
-    .problems += ["unfinished test: " + $pkg.key + "/" + $test.key])
+  unfinished_tests($pkg.key)
 ) |
 if .counts.pass == 0 then .problems += ["missing passing tests"] else . end |
 reduce ($ARGS.positional | unique[]) as $expected (.;

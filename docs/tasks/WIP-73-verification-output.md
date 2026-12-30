@@ -10,7 +10,7 @@ For each failure, the runner prints the check, exit code, log path and up to thr
 bash scripts/measure-go.sh --expect github.com/volkovku/wip/internal/rpc:TestQueryLimits ./internal/rpc -run '^TestQueryLimits$'
 ```
 
-Repeat `--expect PACKAGE:TEST` before the Go arguments to require multiple exact passes. Include the import path and full subtest name, as in `example.org/a/b:TestRead/part/one`. Without expectations the wrapper reports observed results. Both modes require uncached test passes, completed packages and terminal results for started tests. A filter that matches nothing fails even when Go exits zero.
+Repeat `--expect PACKAGE:TEST` before the Go arguments to require multiple exact passes. Include the import path and full subtest name, as in `example.org/a/b:TestRead/part/one`. Without expectations the wrapper reports observed results. Both modes require uncached test passes. Match each package start to one terminal result and each test run to one result within that package attempt. Reject unmatched finishes, unfinished restarts and tests that cross package boundaries. A completed test or package may run again. A filter that matches nothing fails even when Go exits zero.
 
 ```sh
 bash scripts/measure-go.sh ./internal/rpc -run '^TestNoSuchTest$'
@@ -27,9 +27,9 @@ The focused wrapper saves `events.json`, `diagnostics`, `resources`, `summary`, 
 ## Check the scripts
 
 ```sh
-go test -count=1 -v ./scripts -run '^Test(MeasureGo|Verify(Coverage|Failures|Cancellation))$'
+go test -count=1 -v ./scripts -run '^Test(GoEventLifecycle|MeasureGo|Verify(Coverage|Failures|Cancellation))$'
 ```
 
-The fixtures use synthetic child commands. Confirm the four named tests ran. Check the combined console size with `wc -c` for one and 1,000 passes, and inspect the retained timings. Check incomplete and cached streams, dedicated coverage, concurrent failures, blocked checks and cancellation. Each successful console must fit within 1,024 bytes. Each failed check must fit within 4,096 bytes.
+The fixtures use synthetic child commands. Confirm the five named tests ran. Check the combined console size with `wc -c` for one and 1,000 passes, and inspect the retained timings. Check incomplete and cached streams, dedicated coverage, concurrent failures, blocked checks and cancellation. Each successful console must fit within 1,024 bytes. Each failed check must fit within 4,096 bytes.
 
 [Implementation plan](../TASKS.md) · [Workflow](../WORKFLOW.md)
