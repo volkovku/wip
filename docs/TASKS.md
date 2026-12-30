@@ -186,3 +186,5 @@ Require `--session-id` and test the CLI and authenticated RPC methods with isola
 
 - [x] [WIP-65 — Measure and speed up verification](tasks/WIP-65-verification.md)
 - [x] [WIP-73 — Show concise verification failures](tasks/WIP-73-verification-output.md)
+
+- [x] [WIP-74 — Review timing and offline translation under load](tasks/WIP-74-load-diagnostics.md)

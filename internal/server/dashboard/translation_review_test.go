@@ -1,6 +1,7 @@
 package dashboard_test
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"io"
@@ -68,9 +69,13 @@ func translatePreview(t *testing.T, view http.Handler, path, tag string, want in
 	r.Header.Set("X-Wip-Translate", "ru")
 	r.Header.Set("X-Wip-Decision", tag)
 	w := httptest.NewRecorder()
-	view.ServeHTTP(w, r)
+	class := "HTTP response"
+	ctx := dashboard.WithTranslationDiagnostics(r.Context(), func(value string) { class = value })
+	start := time.Now()
+	view.ServeHTTP(w, r.WithContext(ctx))
+	elapsed := time.Since(start)
 	if w.Code != want {
-		t.Fatalf("got %d, want %d", w.Code, want)
+		t.Fatalf("translate preview phase=POST class=%s elapsed=%s got %d, want %d", class, elapsed, w.Code, want)
 	}
 	if want != 200 {
 		return w.Body.String()
@@ -233,5 +238,24 @@ func TestPlanTranslationFence(t *testing.T) {
 				t.Errorf("changed code or prose: %s", got)
 			}
 		})
+	}
+}
+
+func TestPlanTranslationDiagnostics(t *testing.T) {
+	provider := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, context.DeadlineExceeded
+	})
+	view, _, _, path := translationFixture(t, "# Check the text\n## Task 1 Read the text\n", provider)
+	page := previewPage(t, view, path)
+	r := httptest.NewRequest("POST", path, nil)
+	r.Header.Set("Origin", "http://"+r.Host)
+	r.Header.Set("X-Wip-Translate", "ru")
+	r.Header.Set("X-Wip-Decision", decisionTag(page))
+	var class string
+	ctx := dashboard.WithTranslationDiagnostics(r.Context(), func(value string) { class = value })
+	w := httptest.NewRecorder()
+	view.ServeHTTP(w, r.WithContext(ctx))
+	if w.Code != 502 || w.Body.String() != "Translation unavailable\n" || class != "worker deadline" {
+		t.Fatalf("translation status %d, class %q", w.Code, class)
 	}
 }

@@ -1,10 +1,15 @@
 package rpc_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,12 +100,79 @@ func TestReviewTimingStatusLimit(t *testing.T) {
 		if legacy.Code != 200 || strings.Contains(legacy.Body.String(), `"work":`) {
 			t.Fatalf("legacy response: %d, bytes %d", legacy.Code, legacy.Body.Len())
 		}
-		status, err := rpc.GetSessionStatus(t.Context(), client.URL+"/rpc", credential, id)
-		if err != nil || status.Branch != branch || (status.Work != nil) != active || active && status.Work.RunningSince == "" {
-			t.Fatalf("timing response: %v, work %+v", err, status.Work)
+		if err := checkReviewStatus(t.Context(), client.URL+"/rpc", id, branch, active); err != nil {
+			t.Fatal(err)
 		}
 	}
 	check(false)
 	expectDoneCall(t, handler, "step.start", strings.TrimSuffix(params, "}")+`,"name":"work"}`, `"step_id":`)
 	check(true)
+}
+
+func checkReviewStatus(ctx context.Context, url, id, branch string, active bool) error {
+	position := "before step"
+	if active {
+		position = "after step"
+	}
+	var received atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotFirstResponseByte: func() { received.Store(true) },
+	})
+	start := time.Now()
+	status, err := rpc.GetSessionStatus(ctx, url, credential, id)
+	if err == nil && status.Branch == branch && (status.Work != nil) == active && (!active || status.Work.RunningSince != "") {
+		return nil
+	}
+	phase := "await response"
+	if received.Load() {
+		phase = "response"
+	}
+	class := "transport"
+	var rejection *rpc.Error
+	switch {
+	case err == nil:
+		class = "timing mismatch"
+	case errors.Is(err, context.DeadlineExceeded):
+		class = "deadline"
+	case errors.Is(err, context.Canceled):
+		class = "canceled"
+	case errors.Is(err, rpc.ErrProtocol):
+		class = "protocol"
+	case errors.As(err, &rejection):
+		class = "RPC rejection"
+	// call returns plain errors for these HTTP responses. Match only its fixed
+	// text and keep error details out of the diagnostic.
+	case err.Error() == "RPC response exceeds 8 MiB":
+		class = "response size"
+	case strings.HasPrefix(err.Error(), "RPC HTTP status "):
+		class = "HTTP rejection"
+	}
+	return fmt.Errorf("session.status %s phase=%s class=%s elapsed=%s", position, phase, class, time.Since(start))
+}
+
+func TestReviewTimingStatusDiagnostics(t *testing.T) {
+	ctx, cancel := context.WithDeadline(t.Context(), time.Unix(0, 0))
+	defer cancel()
+	for _, test := range []struct {
+		ctx    context.Context
+		active bool
+		status int
+		want   string
+	}{
+		{ctx, false, http.StatusOK, "session.status before step phase=await response class=deadline elapsed="},
+		{t.Context(), true, http.StatusOK, "session.status after step phase=response class=protocol elapsed="},
+		{t.Context(), true, http.StatusRequestEntityTooLarge, "session.status after step phase=response class=response size elapsed="},
+		{t.Context(), true, http.StatusServiceUnavailable, "session.status after step phase=response class=HTTP rejection elapsed="},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(test.status)
+			w.Write([]byte("private response"))
+		}))
+		defer server.Close()
+		err := checkReviewStatus(test.ctx, server.URL+"/rpc", stepSession, "private branch", test.active)
+		if err == nil || !strings.HasPrefix(err.Error(), test.want) || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), server.URL) {
+			t.Errorf("HTTP %d: unexpected status diagnostic %q", test.status, err)
+		}
+	}
 }
