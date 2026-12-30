@@ -885,6 +885,10 @@ Only the latest checkpoint of the current revision can hold work. A stale update
 
 Snapshot references and check references are inert text. The server stores only supplied values. Reports accept up to 1 MiB of JSON. Supply only non-sensitive overrides using `TMPDIR`, `GOTMPDIR`, `GOCACHE`, `GOMODCACHE`, `CGO_ENABLED`, `GOOS`, `GOARCH`, `GOTOOLCHAIN`, `GOPATH`, `GOROOT`, `GOMAXPROCS`, `LANG`, `LC_ALL`, `TZ`, `TERM`, `COLORTERM`, `COLUMNS` or `LINES`.
 
+### Read verification results
+
+Wait for the original process to finish and check its exit status. Keep the directory after `Logs:` private. Read the indicated failed check’s log and status file. For a focused pass, confirm the exact package and full test name in the private summary. See [WIP-73](tasks/WIP-73-verification-output.md) for the commands.
+
 ### Source for final checks and review
 
 Report both `source_revision` and `source_digest` on each final check and review. The latest verified checkpoint for the current plan revision identifies the source by its base commit and verified digest. A later successful correction check can move the source as described under [early reviews and corrections](#early-reviews-and-corrections). Without a verified checkpoint, the latest complete pair from an applicable session check, successful correction check or final review identifies the source.

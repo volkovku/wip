@@ -7,11 +7,12 @@ Use a private working directory and the same Go version, CPU limits, cache state
 From the repository root, use Bash, GNU time, jq and ripgrep. Pass Go test package and selection arguments to the wrapper.
 
 ```sh
+bash scripts/measure-go.sh --expect github.com/volkovku/wip/internal/rpc:TestQueryLimits ./internal/rpc -run '^TestQueryLimits$'
 bash scripts/measure-go.sh ./cmd/wip -parallel 4 -run 'Test(IsolationGuard|DistinctOwnershipScopes|SessionStartPrompt|DashboardPlanNavigation|EditorAdd|DashboardSessionStage)$'
 bash scripts/measure-go.sh -race ./internal/rpc -run 'Test(HandoffDisplayBoundary|QueryLimits)$'
 ```
 
-The wrapper uses `go test -count=1 -json`. It prints elapsed seconds per test and package, plus wall, user and system time and peak resident memory in KiB for the command. Parallel test times can overlap. Peak RSS is the largest reported process footprint, not a sum across processes. Inspect the printed directory for the original JSON stream, diagnostics, resource report and summary. Match the names and counts against the selection. A failed command, cached result or missing test or package result returns failure. Remove private logs after review.
+The wrapper uses `go test -count=1 -json`. It prints observed counts, wall, user and system time and peak resident memory in KiB. Private summaries keep individual test and package timings. Parallel test times can overlap. Peak RSS is the largest reported process footprint, not a sum across processes. Check the original JSON stream, diagnostics and resource report in the printed directory. Use [WIP-73](WIP-73-verification-output.md) to require an exact pass and inspect its row. Remove private logs after review.
 
 ## Run all checks
 
@@ -24,7 +25,7 @@ bash scripts/verify.sh
 The runner starts at most three checks at a time. It sets `GOMAXPROCS=4`, limits Go package concurrency to two and uses four independent test workers. Ordinary tests, race tests and the release build start together. Firefox starts after a successful build, then the offline release test uses the same binary. Vet, documentation and dedicated embedded translation tests fill the available slots. The documentation check validates relative paths, the task entry, formatting and the Git diff.
 The runner ignores inherited Go flags and persisted Go defaults so test filters cannot silently narrow the suite. It checks each required embedded translation result, including both languages, size limits and the legacy cache.
 
-The printed directory contains a log, command, status, timestamps and resource report per check. Go and race summaries list individual test and package timings. The Go test processes run in private PID namespaces to clean up detached fixtures on cancellation. Resource reports time the command inside the namespace. Firefox resources measure Node and its reaped descendants inside the private namespace. The outer wrapper has a separate report. Peak RSS is a process maximum and CPU time may exclude detached servers and nested namespace children. Compare offline release checks by wall time. The runner exits unsuccessfully if any check fails. Status 125 marks a check blocked by a failed build. Cancellation stops the active process groups and marks unfinished checks. Keep the directory private and remove it after reviewing the logs.
+Wait for the same process and check its exit status. For a failure, inspect the named log in the private directory. The printed directory contains a log, command, status, timestamps and resource report per check. Go and race summaries list individual test and package timings. The Go test processes run in private PID namespaces to clean up detached fixtures on cancellation. Resource reports time the command inside the namespace. Firefox resources measure Node and its reaped descendants inside the private namespace. The outer wrapper has a separate report. Peak RSS is a process maximum and CPU time may exclude detached servers and nested namespace children. Compare offline release checks by wall time. The runner exits unsuccessfully if any check fails. Status 125 marks a check blocked by a failed build. Cancellation stops the active process groups and marks unfinished checks. Keep the directory private and remove it after reviewing the logs.
 
 ## Compare runs
 
