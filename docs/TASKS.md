@@ -177,6 +177,8 @@ Require `--session-id` and test the CLI and authenticated RPC methods with isola
 
 - [x] [WIP-69 — Resume verification from a verified checkpoint](tasks/WIP-69-worker-handoff.md)
 
+- [x] [WIP-70 — Reduce verification startup overhead](tasks/WIP-70-verification-startup.md)
+
 ## 11. Verification
 
 - [x] [WIP-65 — Measure and speed up verification](tasks/WIP-65-verification.md)
