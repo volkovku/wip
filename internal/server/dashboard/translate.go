@@ -48,6 +48,7 @@ func (d *Dashboard) translate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := d.translatePlan(ctx, &view, r.Header.Get("X-Wip-Translate")); err != nil {
+		reportTranslationFailure(ctx, err)
 		if errors.Is(err, errTranslationBusy) {
 			http.Error(w, "Translation busy. Try again.", http.StatusServiceUnavailable)
 			return
