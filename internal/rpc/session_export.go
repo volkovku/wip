@@ -49,10 +49,11 @@ type ExportPlanDefinition struct {
 
 type ExportTask struct {
 	TaskSummary
-	BlockReason        *string  `json:"block_reason"`
-	UnmetPrerequisites []int64  `json:"unmet_prerequisites"`
-	Claim              *Claim   `json:"claim"`
-	Handoff            *Handoff `json:"handoff"`
+	TestingAttempts    []ReviewAttempt `json:"testing_attempts,omitempty"`
+	BlockReason        *string         `json:"block_reason"`
+	UnmetPrerequisites []int64         `json:"unmet_prerequisites"`
+	Claim              *Claim          `json:"claim"`
+	Handoff            *Handoff        `json:"handoff"`
 }
 
 type ExportDecision struct {
@@ -148,7 +149,10 @@ func (r SessionExport) valid(raw json.RawMessage, id string) bool {
 	seen := map[int64]bool{}
 	closed := 0
 	for _, task := range r.Tasks {
-		if !task.TaskSummary.valid() || seen[task.TaskID] || task.Handoff != nil && !task.Handoff.valid() {
+		if !task.TaskSummary.valid() || task.Testing != nil && task.Claim != nil || seen[task.TaskID] || task.Handoff != nil && !task.Handoff.valid() {
+			return false
+		}
+		if !task.validTestingAttempts() {
 			return false
 		}
 		seen[task.TaskID] = true
@@ -156,7 +160,7 @@ func (r SessionExport) valid(raw json.RawMessage, id string) bool {
 			closed++
 		}
 	}
-	if closed != next.Completed || next.TaskID != nil && !seen[*next.TaskID] || next.DeliveryTask != nil && !seen[next.DeliveryTask.TaskID] {
+	if closed != next.Completed || next.TaskID != nil && !seen[*next.TaskID] || next.DeliveryTask != nil && !seen[next.DeliveryTask.TaskID] || next.TestingTask != nil && !seen[next.TestingTask.TaskID] {
 		return false
 	}
 	var items []json.RawMessage
@@ -169,6 +173,27 @@ func (r SessionExport) valid(raw json.RawMessage, id string) bool {
 			return false
 		}
 		last = item.EventID
+	}
+	return true
+}
+
+func (task ExportTask) validTestingAttempts() bool {
+	if task.Testing == nil || task.Testing.Attempt == nil {
+		return task.TestingAttempts == nil
+	}
+	if len(task.TestingAttempts) == 0 || task.TestingAttempts[len(task.TestingAttempts)-1] != *task.Testing.Attempt {
+		return false
+	}
+	var last int64
+	for i, attempt := range task.TestingAttempts {
+		state := "closed"
+		if i == len(task.TestingAttempts)-1 && task.Status == "active" {
+			state = "active"
+		}
+		if attempt.StepID <= last || !attempt.valid(state, true) {
+			return false
+		}
+		last = attempt.StepID
 	}
 	return true
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +17,8 @@ import (
 
 type SessionMethods struct {
 	SetCheckpoint    CheckpointWriter
+	PatchCheckpoint  CheckpointPatcher
+	RecordCheckBatch CheckBatchWriter
 	ShowCheckpoint   CheckpointReader
 	AddCorrections   ReviewActivityWriter
 	CheckCorrection  ReviewActivityWriter
@@ -46,6 +49,9 @@ type SessionMethods struct {
 	CompleteTask    TaskWriter
 	HandoffTask     TaskWriter
 	RecordCheck     CheckWriter
+	AddUsage        UsageWriter
+	UsageSummary    UsageReader
+	ListUsage       UsageLister
 	UnblockTask     TaskWriter
 	RejectPlan      PlanDecider
 	ApprovePlan     PlanDecider
@@ -62,11 +68,14 @@ type SessionMethods struct {
 	Start           SessionStarter
 	Export          SessionExporter
 	Status          func(context.Context, string) (SessionStatus, error)
+	Stats           StatsReader
 }
 
 var ErrSessionNotFound = errors.New("session not found")
 
 type Workflow struct {
+	Truncated         []string       `json:"truncated,omitempty"`
+	TestingTask       *TaskSummary   `json:"testing_task,omitempty"`
 	DeliveryTask      *TaskSummary   `json:"delivery_task,omitempty"`
 	ReviewTaskID      int64          `json:"review_task_id,omitempty"`
 	Draft             *PlanDraft     `json:"draft,omitempty"`
@@ -222,6 +231,37 @@ func (w *Workflow) FitReports(reports []CheckSummary) error {
 	if len(reports) > 0 {
 		reserve = omissionBytes(len(reports))
 	}
+	if w.TestingTask != nil && size+reserve > workflowAllowance {
+		// A paused reason can consume most of the allowance after escaping.
+		// Preserve the action and identity. Shorten only this status copy.
+		task := *w.TestingTask
+		round := *task.Testing
+		task.Testing = &round
+		w.TestingTask = &task
+		w.Truncated = slices.Clone(w.Truncated)
+		for _, field := range []struct {
+			name  string
+			value *string
+		}{{"testing_task.testing.source_revision", &round.Source.Revision}, {"testing_task.testing.source_digest", &round.Source.Digest}} {
+			const limit = 64
+			if len(*field.value) <= limit {
+				continue
+			}
+			n := limit
+			for !utf8.RuneStart((*field.value)[n]) {
+				n--
+			}
+			*field.value = (*field.value)[:n] + "…"
+			if !slices.Contains(w.Truncated, field.name) {
+				w.Truncated = append(w.Truncated, field.name)
+			}
+		}
+		base, err = json.Marshal(w)
+		if err != nil {
+			return err
+		}
+		size = len(`,"workflow":`) + len(base)
+	}
 	if w.Draft != nil && size+reserve > workflowAllowance {
 		// Keep the actionable workflow reason and trim only the copy of the
 		// draft feedback in status. Escaped text can occupy six bytes per byte.
@@ -274,7 +314,7 @@ func statusWorkflowValid(raw json.RawMessage) bool {
 	if jsonv2.Unmarshal(raw, &w, jsonv2.RejectUnknownMembers(true)) != nil || !validDraft(fields, w.Draft, w.Revision, w.Approval) {
 		return false
 	}
-	if !validReviewTaskID(fields, w.ReviewTaskID, w.Stage, w.Completed, w.Total) ||
+	if !validTestingTask(fields, w.TestingTask, w.Stage, w.Completed, w.Total) || !validReviewTaskID(fields, w.ReviewTaskID, w.Stage, w.Completed, w.Total) ||
 		!validDeliveryTask(fields, w.DeliveryTask, w.Stage, w.Completed, w.Total) {
 		return false
 	}
@@ -285,11 +325,22 @@ func statusWorkflowValid(raw json.RawMessage) bool {
 		}
 		delete(fields, "checkpoint_event_id")
 	}
+	if fields["truncated"] != nil {
+		if w.TestingTask == nil || len(w.Truncated) == 0 || len(w.Truncated) > 2 {
+			return false
+		}
+		for _, field := range w.Truncated {
+			if field != "testing_task.testing.source_revision" && field != "testing_task.testing.source_digest" {
+				return false
+			}
+		}
+		delete(fields, "truncated")
+	}
 	if len(fields) != 8 && (len(fields) != 10 || fields["omitted_reports"] == nil || fields["reports_hint"] == nil) || !requiredValues(fields, "completed", "total", "blocked") || fields["revision"] == nil || fields["approval"] == nil {
 		return false
 	}
 	if w.LatestReports == nil || !validSummaries(fields["latest_reports"], w.LatestReports, nil) || fields["omitted_reports"] != nil && (w.OmittedReports <= 0 || w.ReportsHint != "session-history") || w.Revision == nil && (len(w.LatestReports) > 0 || w.OmittedReports != 0) || w.Reason == "" || w.Completed < 0 || w.Blocked < 0 || w.Completed > w.Total || w.Blocked > w.Total-w.Completed {
 		return false
 	}
-	return validDecision(w.Revision, w.Approval, w.Draft, w.Stage, w.Total, w.Completed, w.ReviewTaskID, w.DeliveryTask) && (w.Stage != "draft-decision" || w.Draft != nil)
+	return validDecision(w.Revision, w.Approval, w.Draft, w.Stage, w.Total, w.Completed, w.ReviewTaskID, w.DeliveryTask, w.TestingTask) && (w.Stage != "draft-decision" || w.Draft != nil)
 }

@@ -58,4 +58,8 @@ const (
 	CodeQuestions            = -32053
 	CodeStaleReview          = -32060
 	CodeInvalidCorrection    = -32061
+	CodeBatchConflict        = -32062
+	CodeUsageConflict        = -32070
+	CodeUsageLimit           = -32071
+	CodeUsageNotFound        = -32072
 )

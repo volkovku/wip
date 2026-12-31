@@ -32,6 +32,7 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	params, valid := objectMembers(fields["params"])
 	var invocation Invocation
 	isWrite, tracked := sessionMethods[method]
+	publish := isWrite
 	if tracked {
 		if method == "step.finish" {
 			ctx = context.WithValue(ctx, stepKey{}, positiveID(params["step_id"]))
@@ -54,6 +55,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = taskMove(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "task.delete":
 		reply.Result, reply.Error = taskDelete(ctx, params, sessions.EditPlan, started, id, invocation.ID)
+	case "check.batch":
+		reply.Result, reply.Error, publish = checkBatch(ctx, params, sessions.RecordCheckBatch, started, id)
 	case "check.edit":
 		reply.Result, reply.Error = checkEdit(ctx, params, sessions.EditPlan, started, id, invocation.ID)
 	case "check.delete":
@@ -126,6 +129,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = taskList(ctx, params, sessions)
 	case "task.show":
 		reply.Result, reply.Error = taskShow(ctx, params, sessions)
+	case "checkpoint.patch":
+		reply.Result, reply.Error = checkpointPatch(ctx, params, sessions.PatchCheckpoint, started, id)
 	case "checkpoint.set":
 		reply.Result, reply.Error = checkpointSet(ctx, params, sessions.SetCheckpoint, started, id)
 	case "checkpoint.show":
@@ -138,6 +143,12 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = sessionContext(ctx, params, sessions)
 	case "session.next":
 		reply.Result, reply.Error = sessionNext(ctx, params, sessions)
+	case "usage.summary":
+		reply.Result, reply.Error = usageSummary(ctx, params, sessions.UsageSummary)
+	case "usage.list":
+		reply.Result, reply.Error = usageList(ctx, params, sessions.ListUsage)
+	case "usage.add":
+		reply.Result, reply.Error = usageAdd(ctx, params, sessions.AddUsage, started, id)
 	case "session.verify":
 		reply.Result, reply.Error = sessionVerify(ctx, params, sessions.RecordCheck, started, id, invocation.ID)
 	case "session.pause":
@@ -148,6 +159,8 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 		reply.Result, reply.Error = sessionReview(ctx, params, sessions.RecordReview, started, id, invocation.ID)
 	case "session.finish":
 		reply.Result, reply.Error = sessionFinish(ctx, params, sessions.FinishSession, started, id, invocation.ID)
+	case "session.stats":
+		reply.Result, reply.Error = sessionStats(ctx, params, sessions.Stats, invocation.ID)
 	case "session.status":
 		reply.status = true
 		reply.Result, reply.Error = sessionStatus(ctx, params, sessions)
@@ -202,7 +215,7 @@ func dispatch(ctx context.Context, body []byte, endpoint string, sessions Sessio
 	default:
 		reply.Error = &Error{CodeMethodNotFound, "Method not found"}
 	}
-	if reply.Result != nil && sessions.Committed != nil && (method == "session.start" || isWrite) {
+	if reply.Result != nil && sessions.Committed != nil && (method == "session.start" || publish) {
 		var session StartResult
 		if json.Unmarshal(reply.Result, &session) == nil {
 			sessions.Committed(session.SessionID)

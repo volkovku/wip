@@ -31,6 +31,7 @@ bash scripts/prepare-libretranslate.sh
 CGO_ENABLED=0 go build ./cmd/wip
 ./wip --help
 ./wip session-start --help
+./wip session-stats --help
 ./wip plan-show --help
 ./wip plan-validate --help
 ./wip criterion-map --help
@@ -44,7 +45,7 @@ CGO_ENABLED=0 go build ./cmd/wip
 ./wip password-clear --help
 ```
 
-All thirteen help commands exit with code 0 and print usage to stdout. Root help lists 71 commands. Help and argument validation work offline without a server or a database.
+All fourteen help commands exit with code 0 and print usage to stdout. Root help lists all available commands. Help and argument validation work offline without a server or a database.
 
 ```sh
 ./wip session-status
@@ -70,7 +71,7 @@ Expect `stopped`, the same loopback RPC URL on both starts, a JSON report with `
 
 Run `wip server-state` and replace `/rpc` in the reported URL with `/dashboard/`. For example, open `http://127.0.0.1:41873/dashboard/` when the endpoint is `http://127.0.0.1:41873/rpc`. The root path redirects there. Use the current port after a restart.
 
-Open a session by its UUID to see progress and tasks. Choose **Activity** for **Timeline**, **Commands** and **Steps**. Select **Session** to return to the overview.
+Open a session by its UUID to see progress and tasks. Choose **Statistics** for [time and attempts](docs/WORKFLOW.md#session-statistics). Choose **Activity** for **Timeline**, **Commands** and **Steps**. Select **Session** to return to the overview.
 
 **Projects** and the overview show the session stage and actual work time. Select session checkboxes across visible groups to approve pending revisions or review a group for deletion. The row icons offer the same actions for a single session. See the [browser workflow](docs/WORKFLOW.md#human-workflow).
 
@@ -130,6 +131,8 @@ wip session-history 3 --session-id "$session_id" --commands --json
 
 wip session-status --session-id "$session_id"
 wip session-status --session-id "$session_id" --json
+wip session-stats --session-id "$session_id"
+wip session-stats --session-id "$session_id" --stage focused_checks --page 2 --json
 ```
 
 Save the [five-task example](docs/WORKFLOW.md#plan-revisions) as `plan.md`. The CLI reads one regular UTF-8 file of up to 1 MiB, including a bare filename. Import prints the new revision number. Open `review.html` offline. Approve the revision shown there or request changes with `wip plan-reject --session-id "$session_id" --revision 1 --reason "Specify which occurrence stays selected."`. Each import needs a new approval. To revise the plan, edit `saved.md` and import it again with the same session ID.

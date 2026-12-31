@@ -11,9 +11,10 @@ import (
 )
 
 var (
-	ErrCheckpointNotFound = errors.New("no checkpoint recorded")
-	ErrStaleCheckpoint    = errors.New("stale checkpoint. Read checkpoint-show before updating")
-	ErrSourceConflict     = errors.New("source revision conflicts with the checkpoint base")
+	ErrCheckpointNotFound     = errors.New("no checkpoint recorded")
+	ErrStaleCheckpoint        = errors.New("stale checkpoint. Read checkpoint-show before updating")
+	ErrInvalidCheckpointPatch = errors.New("invalid checkpoint patch")
+	ErrSourceConflict         = errors.New("source revision conflicts with the checkpoint base")
 )
 
 type CheckpointReport struct {

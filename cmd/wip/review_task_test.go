@@ -197,6 +197,44 @@ func TestReviewTaskSuperseded(t *testing.T) {
 	}
 }
 
+// A first review registration has no event ID in the task-add response.
+// Resolve it from the public trace before comparing it with the decision.
+func (c editorCLI) assertApprovalTrace(approval, cause int64, delivery bool) int64 {
+	c.t.Helper()
+	var stats rpc.SessionStats
+	if err := json.Unmarshal([]byte(c.run("session-stats", "--json")), &stats); err != nil {
+		c.t.Fatal(err)
+	}
+	if cause == -1 {
+		for _, d := range stats.Details {
+			if d.Kind == "review-task-added" {
+				cause = d.EventID
+				break
+			}
+		}
+	}
+	var decision, transfer bool
+	for _, d := range stats.Details {
+		if d.EventID == approval {
+			decision = true
+		} else if d.Kind == "step-started" && d.Stage == "transfer" && d.ReviewID == approval {
+			transfer = true
+			if d.ElapsedUS == nil || *d.ElapsedUS <= 0 {
+				c.t.Fatal(d)
+			}
+		} else {
+			continue
+		}
+		if d.SupersededBy != cause {
+			c.t.Errorf("event %d %s superseded by %d, want %d", d.EventID, d.Kind, d.SupersededBy, cause)
+		}
+	}
+	if !decision || transfer != delivery || cause < 0 {
+		c.t.Fatal(stats.Details)
+	}
+	return cause
+}
+
 func TestReviewTaskRequiresCleanSourceDecision(t *testing.T) {
 	withFindings := strings.Replace(approvalReport, "[]", `["Outstanding defect"]`, 1)
 	for _, prior := range []struct{ name, report string }{
@@ -206,12 +244,14 @@ func TestReviewTaskRequiresCleanSourceDecision(t *testing.T) {
 	} {
 		t.Run(prior.name, func(t *testing.T) {
 			c := newEditor(t, "# Goal\n## Task 1 Offline")
+			defer output(t, c.cmd("server-stop"))
 			c.run("plan-approve", "--revision", "1")
 			c.run("task-done", "1")
 			original := c.reviewEvent("session-review", prior.report)
 			c.expectNext("session-finish") // Legacy behavior until the first marked round.
 			request := c.reviewEvent("task-review", "1", strings.Replace(earlyRequest, `"A"`, `"B"`, 1))
 			c.run("task-add", "--review-task", "--summary", "Review #1")
+			marker := c.assertApprovalTrace(original, -1, false)
 			c.reviewEvent("task-review", "1", reviewReply(request, "B", "approved", "[]"))
 			c.expectNext("review")
 			c.reject("Review", "session-finish")
@@ -220,6 +260,7 @@ func TestReviewTaskRequiresCleanSourceDecision(t *testing.T) {
 				t.Fatal(export.Evidence)
 			}
 			c.reviewEvent("session-review", bindSnapshot(approvalReport, "B"))
+			c.assertApprovalTrace(original, marker, false)
 			c.run("session-finish")
 		})
 	}
@@ -237,12 +278,18 @@ func TestReviewTaskRequiresCleanSourceDecision(t *testing.T) {
 
 func TestReviewTaskEarlyFixSupersedesFinalEvidence(t *testing.T) {
 	for _, tc := range []struct {
-		name           string
-		marked, checks bool
+		name                                                  string
+		marked, checks, failed, changed, lateMarker, delivery bool
+		testingOnly                                           bool
 	}{
-		{"marked", true, true},
-		{"no suite", true, false},
-		{"legacy", false, true},
+		{name: "testing only", testingOnly: true, checks: true},
+		{name: "marked", marked: true, checks: true},
+		{name: "no suite", marked: true},
+		{name: "legacy", checks: true},
+		{name: "failed first", marked: true, failed: true},
+		{name: "source change", changed: true},
+		{name: "marker after correction", lateMarker: true},
+		{name: "delivery", delivery: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plan := earlyPlan
@@ -250,6 +297,7 @@ func TestReviewTaskEarlyFixSupersedesFinalEvidence(t *testing.T) {
 				plan = strings.Replace(plan, "## Checks\n- go test ./...\n", "", 1)
 			}
 			c := newEditor(t, plan)
+			defer output(t, c.cmd("server-stop"))
 			c.run("plan-approve", "--revision", "1")
 			c.run("task-check", "1", earlyPass)
 			c.run("task-done", "1")
@@ -257,11 +305,33 @@ func TestReviewTaskEarlyFixSupersedesFinalEvidence(t *testing.T) {
 			suite := strings.NewReplacer("./ui", "./...", `"A"`, `"B"`).Replace(earlyPass)
 			approval := bindSnapshot(approvalReport, "B")
 			var pass int64
-			if tc.checks {
+			if tc.testingOnly {
+				// Repeat testing is the first marker. Use legacy final review
+				// and corrections so no review registration can mask it.
+				c.run("session-verify", testingReport("go test ./...", "A", "passed", 0))
+				final := c.reviewEvent("session-review", bindSnapshot(changesReport, "A"))
+				c.reviewEvent("correction-add", reviewBatch(final))
+				c.reviewEvent("correction-check", correctionPass(final, 2, "second"))
+				c.reviewEvent("correction-check", correctionPass(final, 1, "first"))
+				round := c.registerTesting(final)
+				if history := c.run("session-history", "--json"); strings.Count(history, `"kind":"testing-task-added"`) != 1 || strings.Contains(history, `"kind":"review-task-added"`) || strings.Contains(history, `"kind":"delivery-task-added"`) {
+					t.Fatal(history)
+				}
+				step := c.namedStart(round.Summary, "--testing-task", fmt.Sprint(round.TaskID), "--actor", "tdd")
+				pass = c.reviewEvent("session-verify", testingReport("go test ./...", "B", "passed", step))
+				c.run("step-finish", fmt.Sprint(step), "--outcome", "succeeded")
+			} else if tc.checks {
 				pass = c.reviewEvent("session-verify", suite)
 			}
-			original := c.reviewEvent("session-review", approval)
-			c.expectNext("session-finish")
+			var original int64
+			if tc.delivery {
+				original = c.reviewEvent("session-review", approval, "--delivery", "/missing")
+				step := strings.TrimSpace(c.run("step-start", "Apply changes", "--delivery-task", "3", "--actor", "lead"))
+				c.run("step-finish", step, "--outcome", "succeeded")
+			} else {
+				original = c.reviewEvent("session-review", approval)
+				c.expectNext("session-finish")
+			}
 
 			risk := strings.Replace(earlyRequest, `"A"`, `"B"`, 1)
 			request := c.reviewEvent("task-review", "1", risk)
@@ -270,6 +340,11 @@ func TestReviewTaskEarlyFixSupersedesFinalEvidence(t *testing.T) {
 			}
 			decision := c.reviewEvent("task-review", "1", reviewReply(request, "B", "changes_requested", `["First","Second"]`))
 			c.reviewEvent("correction-add", reviewBatch(decision))
+			var cause int64
+			source := "B"
+			if tc.changed {
+				source = "C"
+			}
 			for _, fix := range []struct {
 				finding int
 				name    string
@@ -277,17 +352,30 @@ func TestReviewTaskEarlyFixSupersedesFinalEvidence(t *testing.T) {
 				if tc.marked {
 					c.run("task-add", "--review-task", "--summary", fix.name, "--review-id", fmt.Sprint(decision), "--finding", fmt.Sprint(fix.finding))
 				}
-				c.reviewEvent("correction-check", correctionPass(decision, fix.finding, fix.name))
+				check := strings.Replace(correctionPass(decision, fix.finding, fix.name), `"B"`, `"`+source+`"`, 1)
+				if tc.failed && fix.finding == 2 {
+					cause = c.reviewEvent("correction-check", strings.Replace(check, "passed", "failed", 1))
+					c.assertApprovalTrace(original, cause, tc.delivery)
+				}
+				event := c.reviewEvent("correction-check", check)
+				if cause == 0 && (tc.marked || tc.changed || tc.delivery || tc.testingOnly) {
+					cause = event
+				}
+				c.assertApprovalTrace(original, cause, tc.delivery)
 				if tc.checks && fix.finding == 2 {
 					c.run("session-verify", suite)
 				}
 			}
-			request = c.reviewEvent("task-review", "1", risk)
-			if tc.marked {
+			request = c.reviewEvent("task-review", "1", strings.Replace(risk, `"B"`, `"`+source+`"`, 1))
+			if tc.marked || tc.lateMarker {
 				c.run("task-add", "--review-task", "--summary", "Review #2")
 			}
-			c.reviewEvent("task-review", "1", reviewReply(request, "B", "approved", "[]"))
-			if !tc.marked {
+			if tc.lateMarker {
+				cause = c.assertApprovalTrace(original, -1, false)
+			}
+			c.reviewEvent("task-review", "1", reviewReply(request, source, "approved", "[]"))
+			if cause == 0 {
+				c.assertApprovalTrace(original, 0, false)
 				c.expectNext("session-finish")
 				c.run("session-finish")
 				return
@@ -300,14 +388,32 @@ func TestReviewTaskEarlyFixSupersedesFinalEvidence(t *testing.T) {
 			}
 			c.expectNext("review")
 			c.reject("Review", "session-finish")
-			for _, evidence := range c.exportSession().Evidence {
-				if (evidence.EventID == original || evidence.EventID == pass) && evidence.Current {
-					t.Fatal(evidence)
+			current := func(event int64) bool {
+				t.Helper()
+				for _, evidence := range c.exportSession().Evidence {
+					if evidence.EventID == event {
+						return evidence.Current
+					}
 				}
+				t.Fatalf("missing export evidence for event %d", event)
+				return false
 			}
-			c.reviewEvent("session-review", approval)
-			c.expectNext("session-finish")
-			c.run("session-finish")
+			if current(original) || pass != 0 && current(pass) {
+				t.Fatal("superseded evidence is still current")
+			}
+			approval = bindSnapshot(approvalReport, source)
+			if tc.delivery {
+				c.reviewEvent("session-review", approval, "--delivery", "/missing")
+				c.expectNext("step-start", "Apply changes")
+			} else {
+				reapproval := c.reviewEvent("session-review", approval)
+				c.expectNext("session-finish")
+				if current(original) || !current(reapproval) {
+					t.Fatal("export must retain only the new approval as current")
+				}
+				c.run("session-finish")
+			}
+			c.assertApprovalTrace(original, cause, tc.delivery)
 		})
 	}
 }

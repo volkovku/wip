@@ -82,7 +82,7 @@ func finishReviewStep(ctx context.Context, tx *sql.Tx, scope *transitionScope, a
 		return err
 	}
 	for _, task := range tasks {
-		if task.Status == "closed" || task.ReviewID != review || task.Finding != finding || task.ReviewTarget != target {
+		if !task.ReviewTask || task.Status == "closed" || task.ReviewID != review || task.Finding != finding || task.ReviewTarget != target {
 			continue
 		}
 		if task.Status != "active" {

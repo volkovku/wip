@@ -61,7 +61,7 @@ func sessionMarkdown(report rpc.SessionExport) string {
 		text.WriteString("\n## Tasks\n\n")
 		for _, task := range report.Tasks {
 			line("#%d %s %s", task.TaskID, task.Status, taskLabel(task.TaskSummary, time.Time{}))
-			if task.Work != nil && task.Delivery == nil && !task.ReviewTask {
+			if task.Work != nil && task.Delivery == nil && !task.ReviewTask && task.Testing == nil {
 				line("Work %s", workAt(task.Work, time.Time{}))
 			}
 			if a := task.ReviewAttempt; a != nil {
@@ -76,6 +76,19 @@ func sessionMarkdown(report rpc.SessionExport) string {
 					line("Step %d · started %s", d.StepID, d.StartedAt)
 					if d.FinishedAt != "" {
 						line("Finished %s", d.FinishedAt)
+					}
+				}
+			}
+			if r := task.Testing; r != nil {
+				line("Source %s · %s", r.Revision, r.Digest)
+				for _, attempt := range task.TestingAttempts {
+					outcome := attempt.Outcome
+					if outcome == "" {
+						outcome = "active"
+					}
+					line("Step %d · %s · %s · started %s", attempt.StepID, outcome, attempt.Actor, attempt.StartedAt)
+					if attempt.FinishedAt != "" {
+						line("Finished %s", attempt.FinishedAt)
 					}
 				}
 			}
@@ -216,6 +229,9 @@ func writeEvidence(line func(string, ...any), item rpc.ExportEvidence) {
 }
 
 func writeExportCheck(line func(string, ...any), check *rpc.CheckReport) {
+	if check.TestingStepID != 0 {
+		line("Testing step #%d", check.TestingStepID)
+	}
 	line("Check %s · %s · %s · %s to %s", check.Name, check.Outcome, check.Reporter, check.StartedAt, check.FinishedAt)
 	if check.CriterionID != 0 {
 		line("Criterion %d", check.CriterionID)

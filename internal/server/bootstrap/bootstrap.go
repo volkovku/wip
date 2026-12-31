@@ -191,6 +191,7 @@ func Serve() error {
 	}
 	rpcHandler := rpc.Handler(current.Endpoint, current.Credential, func() { close(stopping) }, rpc.SessionMethods{
 		SetCheckpoint:    store.SetCheckpoint(db, time.Now),
+		PatchCheckpoint:  store.PatchCheckpoint(db, time.Now),
 		ShowCheckpoint:   store.ShowCheckpoint(db),
 		ReopenTask:       store.ReopenTask(db, time.Now),
 		Committed:        view.Notify,
@@ -208,6 +209,7 @@ func Serve() error {
 		Start:            store.StartSession(db),
 		Export:           store.ExportSession(db),
 		Status:           store.SessionStatus(db),
+		Stats:            store.SessionStats(db, time.Now),
 		Next:             store.SessionNext(db),
 		Context:          store.SessionContext(db),
 		ContextView:      store.SessionContextView(db),
@@ -223,6 +225,10 @@ func Serve() error {
 		CompleteTask:     store.CompleteTask(db, time.Now),
 		HandoffTask:      store.HandoffTask(db, time.Now),
 		RecordCheck:      store.RecordCheck(db, time.Now),
+		RecordCheckBatch: store.RecordCheckBatch(db, time.Now),
+		AddUsage:         store.AddUsage(db, time.Now),
+		UsageSummary:     store.UsageSummary(db),
+		ListUsage:        store.ListUsage(db),
 		UnblockTask:      store.UnblockTask(db, time.Now),
 		RejectPlan:       store.RejectPlan(db, time.Now),
 		ApprovePlan:      store.ApprovePlan(db, time.Now),

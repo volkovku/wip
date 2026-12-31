@@ -62,6 +62,7 @@ func (history History) MarshalJSON() ([]byte, error) {
 }
 
 type Event struct {
+	Testing         *TestingRound     `json:"testing,omitempty"`
 	Answers         []Answer          `json:"answers,omitempty"`
 	Checkpoint      *CheckpointReport `json:"checkpoint,omitempty"`
 	CorrectionBatch *CorrectionBatch  `json:"correction_batch,omitempty"`
@@ -144,6 +145,9 @@ func validEvents(raw json.RawMessage, events []Event, task *int64) bool {
 }
 
 func (event Event) validFields(fields map[string]json.RawMessage) bool {
+	if event.Kind != "testing-task-added" && fields["testing"] != nil {
+		return false
+	}
 	if event.Kind != "plan-answered" && fields["answers"] != nil {
 		return false
 	}
@@ -174,7 +178,9 @@ func (event Event) validFields(fields map[string]json.RawMessage) bool {
 	switch event.Kind {
 	case "plan-answered":
 		return event.TaskID == nil && event.StepID == nil && event.Revision != nil && event.Actor == "dashboard" && validAnswers(event.Answers)
-	case "review-task-added", "delivery-task-added":
+	case "testing-task-added":
+		return event.TaskID != nil && event.Revision != nil && event.StepID == nil && event.Actor == "" && event.Testing != nil && event.Testing.Attempt == nil && event.Testing.valid("open", event.Testing.Summary())
+	case "review-task-added", "delivery-task-added", "testing-task-superseded":
 		return event.TaskID != nil && event.Revision != nil && event.StepID == nil && event.Actor == ""
 	case "task-check", "session-verify":
 		report, err := ParseCheck(fields["check_report"])

@@ -69,6 +69,7 @@ FROM sessions WHERE session_id=?`, id).Scan(&status.SessionID, &status.ProjectID
 	status.Workflow.Draft = next.Draft
 	status.Workflow.ReviewTaskID = next.ReviewTaskID
 	status.Workflow.DeliveryTask = next.DeliveryTask
+	status.Workflow.TestingTask = compactTestingTask(next.TestingTask, "testing_task.testing", &status.Workflow.Truncated)
 	if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(event_id),0) FROM checkpoints WHERE session_id=?", id).Scan(&status.Workflow.CheckpointEventID); err != nil {
 		return status, w, next, err
 	}

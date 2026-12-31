@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/volkovku/wip/internal/cli"
 	"github.com/volkovku/wip/internal/rpc"
@@ -41,9 +42,16 @@ func sessionContext(ctx context.Context, op cli.Operation) error {
 	if delivery := result.DeliveryTask; delivery != nil {
 		fmt.Fprintf(&text, "Delivery task #%d · review #%d · %s\n", delivery.TaskID, delivery.Delivery.ReviewID, cli.TerminalText(delivery.Delivery.Destination))
 	}
+	if testing := result.TestingTask; testing != nil && (result.Task == nil || result.Task.TaskID != testing.TaskID) {
+		fmt.Fprintf(&text, "Task #%d · %s · %s\n", testing.TaskID, testing.Status, taskLabel(*testing, time.Now()))
+	}
 	if task := result.Task; task != nil {
-		fmt.Fprintf(&text, "Task #%d · %s · version %d · %s\n", task.TaskID, task.Status, task.Version, cli.TerminalText(task.Summary))
-		if task.Work != nil {
+		label := cli.TerminalText(task.Summary)
+		if task.Testing != nil {
+			label = taskLabel(task.TaskSummary, time.Now())
+		}
+		fmt.Fprintf(&text, "Task #%d · %s · version %d · %s\n", task.TaskID, task.Status, task.Version, label)
+		if task.Work != nil && task.Testing == nil {
 			fmt.Fprintln(&text, "Task work", workText(task.Work))
 		}
 		if a := task.ReviewAttempt; a != nil {

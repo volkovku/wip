@@ -55,7 +55,7 @@ _Avoid using “next task” for every next action._
 
 **Handoff** — A task report for the next worker. It records completed work, remaining work, decisions, and uncertainties. `task-show` includes the latest handoff. Earlier reports remain in history.
 
-**Checkpoint** — A session report that a worker saves with `checkpoint-set`. It identifies the starting source, the last verified snapshot and any interrupted task. A worker can retrieve it with `checkpoint-show` even when no task is active. A blocker on the latest checkpoint for the current revision prevents starting or completing tasks and finishing the session.
+**Checkpoint** — A session report that a worker saves with `checkpoint-set`. Use `checkpoint-patch` to update selected fields of the latest approved checkpoint. It identifies the starting source, the last verified snapshot and any interrupted task. A worker can retrieve it with `checkpoint-show` even when no task is active. A blocker on the latest checkpoint for the current revision prevents starting or completing tasks and finishing the session.
 
 **Source snapshot** — A copy of the working files retained by the agent. The agent reports the starting commit as `source_revision` and a checksum of the working files as `source_digest`. The pair identifies the source used for checks and review. A plan revision identifies the agreed work and can cover several snapshots.
 
@@ -67,6 +67,8 @@ _Avoid using “next task” for every next action._
 
 **Check** — A test or inspection an agent performs outside `wip`. A **required check** needs a passing report for the applicable task or session and plan revision before completion.
 
+**Check batch** — An ordered submission of related reports for one scope, approved revision and verified source. `check-batch` records each report separately within one transaction. Replaying the same submission with its original key returns its event references. See [batch check reports](docs/WORKFLOW.md#batch-check-reports).
+
 **Check report** — An agent's record of a check, including the reporter, name, outcome, revision, and start and finish times. `task-check` stores a task result. `session-verify` stores a final session result. See [report input](docs/WORKFLOW.md#report-input).
 
 **Evidence** — Information supporting a reported result, such as a source revision, digest, or reference to test output. `wip` stores supplied references as text and leaves external verification to the agent.
@@ -75,6 +77,8 @@ _Avoid describing an agent's result as “verified by wip.”_
 **Pending check** — A required check whose latest applicable report is missing, failed, or invalidated. An **invalidation** records that an earlier result no longer applies. The original report remains in history.
 
 **Review** — A recorded assessment of the work against a plan revision. The reviewer can approve the work or request changes. A **finding** describes an issue raised during review. A blocking finding sends the session back to corrective work.
+
+**Repeat final testing** — A registered task after final review corrections. Its active attempt ID is the `testing_step_id` shared by all session reports in a batch. Each completed check has its own step. See [repeat final testing](docs/WORKFLOW.md#repeat-final-testing).
 
 **Early review** — An optional review of one completed task before the remaining work proceeds. Even after an early approval, the session needs a final review of the combined result.
 
@@ -90,6 +94,14 @@ _Avoid describing an agent's result as “verified by wip.”_
 
 **Session completion** — The transition recorded by `session-finish` after all tasks are closed and the plan approval, final check reports, and required review satisfy the completion conditions. A finished session remains available for inspection. See [decisions and evidence](docs/WORKFLOW.md#decisions-and-evidence).
 
+## Reported usage
+
+**Usage sample** — One worker-reported request identified by its worker and sample IDs within a session. A retry of the same sample contributes once. Session statistics includes the bounded summary when reports exist. Missing usage is distinct from a measured zero.
+
+**Coverage gap** — A fixed reason for missing or excluded usage. It carries attribution without token counters.
+
+**Cache share** — Cached input divided by input for requests with known cache counters. A zero denominator leaves the share unknown. See [reported usage](docs/WORKFLOW.md#reported-usage).
+
 ## Commands and history
 
 **Command** — A named CLI operation such as `task-show`. Its corresponding **JSON-RPC method** is `task.show`. The CLI starts the server locally with `server-start`. See [command names](docs/WORKFLOW.md#command-names).
@@ -101,6 +113,8 @@ _Avoid describing an agent's result as “verified by wip.”_
 **Session history** — The ordered timeline of workflow events returned by `session-history`. Supplying a task ID narrows the timeline to that task.
 
 **Invocation log** — The separate record of session command attempts, including reads, rejections, and failures. It stores timing, outcome, and response size while omitting raw arguments and message bodies. See [command tracking](docs/ARCHITECTURE.md#command-tracking).
+
+**Session statistics** — A [summary](docs/WORKFLOW.md#session-statistics) of recorded work, waits, attempts and command activity at one observation instant. A stage is an activity classification. A retry follows an unsuccessful attempt in the same activity and revision. Event and step IDs connect statistics to the history.
 
 **Retrospective analysis** — An examination of command use alongside workflow events and step times. `session-history --commands` shows earlier calls and totals by command and outcome. Earlier retrospective queries and calls made after completion appear separately from work totals.
 

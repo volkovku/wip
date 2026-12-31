@@ -310,6 +310,7 @@ func TestReviewTimingFirstCheckpoint(t *testing.T) {
 	for _, caseName := range []string{"matching", "changed", "replacement"} {
 		t.Run(caseName, func(t *testing.T) {
 			c := reviewSetup(t)
+			defer output(t, c.cmd("server-stop"))
 			request := c.reviewEvent("task-review", "1", earlyRequest)
 			c.run("task-add", "--review-task", "--summary", "Early")
 			step := c.startRound(3, "Early")
@@ -327,7 +328,25 @@ func TestReviewTimingFirstCheckpoint(t *testing.T) {
 			}
 			if caseName == "replacement" {
 				c.timedMarker(3, "active", "review", "", step)
-				c.reviewEvent("task-review", "1", strings.Replace(earlyRequest, "resize", "focus", 1))
+				replacement := c.reviewEvent("task-review", "1", strings.Replace(earlyRequest, "resize", "focus", 1))
+				c.timedMarker(3, "open", "review", "interrupted", step)
+				c.reject("stale", "task-review", "1", reviewReply(request, "A", "approved", "[]"))
+				second := c.startRound(3, "Early")
+				c.reviewEvent("task-review", "1", reviewReply(replacement, "A", "approved", "[]"))
+				var stats rpc.SessionStats
+				if raw := c.run("session-stats", "--json"); json.Unmarshal([]byte(raw), &stats) != nil {
+					t.Fatal(raw)
+				}
+				attempts := map[int64]rpc.StatsDetail{}
+				for _, d := range stats.Details {
+					if d.Kind == "step-started" && d.TaskID == 3 {
+						attempts[d.StepID] = d
+					}
+				}
+				if len(attempts) != 2 || attempts[step].ReviewID != request || attempts[step].SupersededBy != replacement || attempts[step].Outcome != "interrupted" || attempts[second].ReviewID != replacement || attempts[second].Outcome != "succeeded" {
+					t.Fatal(attempts)
+				}
+				return
 			}
 			c.timedMarker(3, "open", "review", "interrupted", step)
 			c.reject("stale", "task-review", "1", reviewReply(request, "A", "approved", "[]"))

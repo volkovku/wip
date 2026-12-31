@@ -11,6 +11,7 @@ import (
 )
 
 type PlanEdit struct {
+	TestingTask   bool    `json:"testing_task,omitempty"`
 	ReviewTask    bool    `json:"review_task,omitempty"`
 	ReviewID      int64   `json:"review_id,omitempty"`
 	Finding       int64   `json:"finding,omitempty"`
@@ -33,13 +34,16 @@ type PlanEdit struct {
 }
 
 type EditResult struct {
-	ReviewTask    bool  `json:"review_task,omitempty"`
-	ReviewID      int64 `json:"review_id,omitempty"`
-	Finding       int64 `json:"finding,omitempty"`
-	ExampleID     int64 `json:"example_id,omitempty"`
-	CriterionID   int64 `json:"criterion_id,omitempty"`
-	RequirementID int64 `json:"requirement_id,omitempty"`
-	Requires      int64 `json:"requires,omitempty"`
+	TestingTask   bool          `json:"testing_task,omitempty"`
+	Testing       *TestingRound `json:"testing,omitempty"`
+	Summary       string        `json:"summary,omitempty"`
+	ReviewTask    bool          `json:"review_task,omitempty"`
+	ReviewID      int64         `json:"review_id,omitempty"`
+	Finding       int64         `json:"finding,omitempty"`
+	ExampleID     int64         `json:"example_id,omitempty"`
+	CriterionID   int64         `json:"criterion_id,omitempty"`
+	RequirementID int64         `json:"requirement_id,omitempty"`
+	Requires      int64         `json:"requires,omitempty"`
 	PlanRevision
 	TaskID int64 `json:"task_id,omitempty"`
 }
@@ -49,6 +53,12 @@ type PlanEditor func(context.Context, string, PlanEdit, time.Time, json.RawMessa
 func (p PlanEdit) Validate(method string) error {
 	if _, err := uuid.Parse(p.SessionID); err != nil {
 		return err
+	}
+	if p.TestingTask {
+		if method != "task.add" || p.ReviewID <= 0 || p != (PlanEdit{SessionID: p.SessionID, TestingTask: true, ReviewID: p.ReviewID}) {
+			return errors.New("use --testing-task with only --review-id")
+		}
+		return nil
 	}
 	if p.ReviewTask || p.ReviewID != 0 || p.Finding != 0 {
 		if !p.ReviewTask || method != "task.add" || p.Requires != 0 || p.ReviewID < 0 || p.Finding < 0 || (p.ReviewID == 0) != (p.Finding == 0) {
@@ -197,7 +207,7 @@ func EditPlan(ctx context.Context, endpoint, credential, method string, params P
 	}
 	var result EditResult
 	approval := "pending"
-	if params.ReviewTask {
+	if params.ReviewTask || params.TestingTask {
 		approval = "approved"
 	}
 	if jsonv2.Unmarshal(raw, &result, jsonv2.RejectUnknownMembers(true)) != nil || !result.valid(session.String()) || result.Approval != approval || !result.matches(method, params) {
@@ -211,6 +221,10 @@ func planEdit(ctx context.Context, method string, fields map[string]json.RawMess
 	var params PlanEdit
 	for key, raw := range fields {
 		switch key {
+		case "testing_task":
+			if method != "task.add" || jsonv2.Unmarshal(raw, &params.TestingTask) != nil || !params.TestingTask {
+				return nil, invalid
+			}
 		case "review_task":
 			if method != "task.add" || string(raw) == "null" || jsonv2.Unmarshal(raw, &params.ReviewTask) != nil {
 				return nil, invalid
@@ -296,7 +310,7 @@ func planEdit(ctx context.Context, method string, fields map[string]json.RawMess
 		return nil, &Error{CodeMethodNotFound, "Method not found"}
 	}
 	result, err := write(ctx, method, params, started, id, invocation)
-	if params.ReviewTask && err != ErrInvalidPlan {
+	if (params.ReviewTask || params.TestingTask) && err != ErrInvalidPlan {
 		return stepResult(result, err)
 	}
 	switch err {
@@ -366,6 +380,12 @@ func validateRule(method string, task, id int64, text *string) error {
 }
 
 func (r EditResult) matches(method string, p PlanEdit) bool {
+	if r.TestingTask != p.TestingTask || !r.TestingTask && (r.Testing != nil || r.Summary != "") {
+		return false
+	}
+	if r.TestingTask && (r.Testing == nil || r.Testing.Attempt != nil || !r.Testing.valid("open", r.Summary) || r.Testing.ReviewID != p.ReviewID || r.ActiveRevision != 0) {
+		return false
+	}
 	if r.ReviewTask != p.ReviewTask || r.ReviewID != p.ReviewID || r.Finding != p.Finding || r.ReviewTask && r.ActiveRevision != 0 {
 		return false
 	}

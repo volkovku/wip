@@ -64,6 +64,10 @@ func TestRPCErrorCodes(t *testing.T) {
 		{"CodeUnmappedItemNotFound", rpc.CodeUnmappedItemNotFound, -32052},
 		{"CodeStaleReview", rpc.CodeStaleReview, -32060},
 		{"CodeInvalidCorrection", rpc.CodeInvalidCorrection, -32061},
+		{"CodeBatchConflict", rpc.CodeBatchConflict, -32062},
+		{"CodeUsageConflict", rpc.CodeUsageConflict, -32070},
+		{"CodeUsageLimit", rpc.CodeUsageLimit, -32071},
+		{"CodeUsageNotFound", rpc.CodeUsageNotFound, -32072},
 	} {
 		if tc.code != tc.wire {
 			t.Errorf("%s = %d, want %d", tc.name, tc.code, tc.wire)

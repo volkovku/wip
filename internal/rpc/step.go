@@ -11,6 +11,8 @@ func stepResult(result json.RawMessage, err error) (json.RawMessage, *Error) {
 		return result, nil
 	case errors.Is(err, ErrCheckpointNotFound):
 		return nil, &Error{CodeCheckpointNotFound, err.Error()}
+	case errors.Is(err, ErrInvalidCheckpointPatch):
+		return nil, &Error{CodeInvalidParams, err.Error()}
 	case errors.Is(err, ErrStaleCheckpoint):
 		return nil, &Error{CodeStaleCheckpoint, err.Error()}
 	case errors.Is(err, ErrStaleSource):

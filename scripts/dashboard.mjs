@@ -669,6 +669,78 @@ try {
       'Older entry drift exceeded one pixel')
   }
 
+  async function checkTestingRound() {
+    const id = create('Repeat testing', 'Confirm the corrected source')
+    const details = sessionUrl(id)
+    const file = join(dir, 'repeat-testing.md')
+    writeFileSync(file, '# Verify fixes\n## Checks\n- Build\n## Task 1 Final testing #1\n')
+    session(id, 'plan-import', file)
+    session(id, 'plan-approve', '--revision', '1')
+    session(id, 'task-done', '1')
+    const source = {reporter: 'tdd', revision: 1, source_revision: 'base', source_digest: 'A'}
+    const check = {...source, name: 'Build', outcome: 'passed',
+      started_at: '2026-01-01T10:00:00Z', finished_at: '2026-01-01T10:00:01Z'}
+    session(id, 'session-verify', JSON.stringify(check))
+    const changes = {...source, reporter: 'reviewer', decision: 'changes_requested', findings: ['Fix focus']}
+    const review = JSON.parse(session(id, 'session-review', JSON.stringify(changes), '--json'))
+    const batch = {reporter: 'lead', revision: 1, review_id: review.event_id,
+      corrections: [{finding: 1, location: 'reader.go', trigger: 'Resize', check: 'Focus'}]}
+    session(id, 'correction-add', JSON.stringify(batch))
+    session(id, 'correction-check', JSON.stringify({...check, name: 'Focus', source_digest: 'B',
+      review_id: review.event_id, finding: 1}))
+    const task = JSON.parse(session(id, 'task-add', '--testing-task', '--review-id', String(review.event_id), '--json'))
+    const selector = '#task-' + task.task_id
+    const badge = '[data-progress="' + task.task_id + '"]'
+    const wait = (label, running) => page.waitForFunction((s, state, active) => {
+      const el = document.querySelector(s)
+      return el?.textContent.startsWith(state) && el.hasAttribute('data-since') === active
+    }, {}, badge, label, running)
+    const start = () => session(id, 'step-start', task.summary, '--testing-task', String(task.task_id), '--actor', 'tdd')
+    const tick = async () => {
+      const before = await page.$eval(badge, el => el.textContent)
+      await page.waitForFunction((s, text) => document.querySelector(s)?.textContent !== text, {}, badge, before)
+    }
+    await go(details)
+    await wait('Open', false)
+    assert.equal(await page.$$eval(selector, rows => rows.length), 1)
+    await waitText('[testing] Final testing #2')
+    const first = start()
+    await wait('Active', true)
+    await waitText('tdd · step ' + first)
+    await go(details)
+    await wait('Active', true)
+    await tick()
+    await inspect('repeat-active')
+    session(id, 'session-verify', JSON.stringify({...check, outcome: 'failed', source_digest: 'B', testing_step_id: Number(first)}))
+    session(id, 'step-finish', first, '--outcome', 'failed')
+    await wait('Open', false)
+    await waitText('tdd · step ' + first + ' failed')
+    const retry = start()
+    assert.notEqual(first, retry)
+    await wait('Active', true)
+    await waitText('tdd · step ' + retry)
+    await tick()
+    session(id, 'session-verify', JSON.stringify({...check, source_digest: 'B', testing_step_id: Number(retry)}))
+    session(id, 'step-finish', retry, '--outcome', 'succeeded')
+    await wait('Closed', false)
+    await waitText('tdd · step ' + retry + ' succeeded')
+    await page.$eval(selector, el => { el.open = true })
+    assert.match(await page.$eval(selector, el => el.innerText), /failed/)
+    const total = await page.$eval(badge, el => el.textContent)
+    await go(details)
+    await wait('Closed', false)
+    assert.equal(await page.$eval(badge, el => el.textContent), total)
+    assert.equal(JSON.parse(session(id, 'session-next', '--json')).action, 'review')
+    await go(details + '/activity')
+    await waitText('Testing step #' + retry)
+    await waitText('Final testing #2')
+    await go(details + '/plan?revision=latest')
+    assert.doesNotMatch(await visibleText(), /Final testing #2/)
+    await go(root)
+    await deleteFixtures([id])
+    console.log('Repeat testing survives refresh, failure, retry and closure')
+  }
+
   // Exercise the review boundary and delivery using separate synthetic sessions.
   async function checkReviews() {
     const id = create('Review', 'Review the approved behavior')
@@ -960,6 +1032,143 @@ try {
     assert.equal(JSON.parse(cli("session-list","--project-id","Mixed","--json")).length,0)
   }
 
+  async function checkStatistics() {
+    const id=create("Statistics","Check retry history")
+    const url=sessionUrl(id)
+    const enter=async selector=>{
+      await page.focus(selector)
+      await navigate(()=>page.keyboard.press("Enter"))
+    }
+    await go(url)
+    await enter("#statistics-link")
+    assert.equal(page.url(),url+"/stats")
+    assert.equal(await page.$eval("#stats-active",el=>el.textContent),"unknown")
+    assert.match(await page.$eval("#reported-usage summary", el => el.textContent), /Unknown/)
+    const empty = JSON.parse(session(id, "session-stats", "--json"))
+    assert.equal("usage" in empty, false)
+    await enter("#stats-session")
+    const file=join(dir,"stats.md")
+    writeFileSync(file,"# Statistics\n## Task 1 First\n")
+    session(id,"plan-import",file)
+    session(id,"plan-approve","--revision","1")
+    session(id,"task-start","1","--actor","Ada")
+    const usage = {actor:"tdd", worker_id:"stats-worker", revision:1, task_id:1, observed_at:"2026-01-02T10:00:00Z"}
+    const addUsage = sample => session(id, "usage-add", JSON.stringify({...usage, ...sample}))
+    addUsage({sample_id:"first", input_tokens:386008, cached_input_tokens:13184, output_tokens:37})
+    const second = {sample_id:"second", input_tokens:1000, cached_input_tokens:900, output_tokens:10}
+    addUsage(second)
+    addUsage(second)
+    const report={revision:1,reporter:"Tester",name:"Smoke",started_at:"2026-01-01T10:00:00Z",finished_at:"2026-01-01T10:00:02Z",source_revision:"base",source_digest:"a".repeat(220),notes:"PRIVATE evidence"}
+    session(id,"task-check","1",JSON.stringify({...report,outcome:"failed"}))
+    for(let i=0;i<50;i++) session(id,"task-check","1",JSON.stringify({...report,outcome:"passed"}))
+    const calls=()=>JSON.parse(session(id,"session-history","--commands","--json")).commands.work.count
+    const before=calls()
+    await go(url)
+    await enter("#statistics-link")
+    assert(Number(await page.$eval("#stats-active",el=>el.dataset.us))>=2000000)
+    assert.match(await visibleText(),/Observed/)
+    await page.focus("#reported-usage summary")
+    await page.keyboard.press("Enter")
+    const totals = await page.$eval("#reported-usage", el => el.innerText)
+    for (const part of ["2 requests", "Input 387008", "Cached 14084", "Uncached 372924", "Output 47"]) {
+      assert(totals.includes(part), part)
+    }
+    const timestamps=await page.$$eval("main time",items=>items.map(t=>[t.innerText,t.dateTime,t.title]))
+    assert(timestamps.length>1)
+    for (const [label,iso,title] of timestamps) {
+      assert.match(label,/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+      assert.equal(title,iso)
+    }
+    assert.equal(await page.$("script[src$='/index.js']"),null)
+    assert.match(await visibleText(),/truncated/)
+    assert.doesNotMatch(await visibleText(),/PRIVATE/)
+    await inspect("statistics")
+    await enter("#stage-focused_checks")
+    assert.match(await visibleText(),/failed/)
+    assert.match(await visibleText(),/Retry of/)
+    const event=await page.$eval("article a[href*='/activity?at=']",a=>a.href)
+    await go(event)
+    assert(await page.$(new URL(event).hash))
+    await go(url+"/stats?stage=focused_checks")
+    assert.match(await visibleText(),/passed/)
+    await inspect("statistics-checks")
+    await enter("#stats-next")
+    assert.equal(page.url(),url+"/stats?stage=focused_checks&page=2")
+    assert.match(await visibleText(),/Page 2/)
+    await page.focus("#stats-prev")
+    await page.reload({waitUntil:"domcontentloaded"})
+    assert.equal(page.url(),url+"/stats?stage=focused_checks&page=2")
+    assert(await page.$eval("#stage-focused_checks", el => el.getAttribute("aria-current") === "page"))
+    assert(await page.evaluate(() => ["stats-prev", "stats-session"].includes(document.activeElement.id)), "Refresh needs a keyboard fallback")
+    await enter("#stats-prev")
+    await enter("#stats-session")
+    assert.equal(page.url(),url)
+    assert.equal(calls(),before)
+    session(id,"task-done","1")
+    session(id,"session-review",JSON.stringify({revision:1,reporter:"Lin",decision:"approved",findings:[]}))
+    session(id,"session-finish")
+    const expected=JSON.parse(session(id,"session-stats","--json"))
+    assert.deepEqual(expected.usage, JSON.parse(session(id,"usage-summary","--json")).usage)
+    assert.equal(expected.usage.totals.requests, 2)
+    await go(url+"/stats")
+    const frozen=()=>page.$eval("#stats-active",el=>Number(el.dataset.us))
+    assert.equal(await frozen(),expected.active_us)
+    assert.equal(await page.$eval("#stats-wall",el=>Number(el.dataset.us)),expected.wall_us)
+    await page.reload({waitUntil:"domcontentloaded"})
+    assert.equal(await frozen(),expected.active_us)
+    assert.match(await visibleText(),/partial/)
+    assert.equal(await page.$eval("#stats-active",el=>el.dataset.us),String(expected.active_us))
+    await go(root)
+    await deleteFixtures([id])
+    assert.match(await visibleText(),/wip session-start/)
+  }
+
+  async function checkUsage() {
+    const id = create("Usage", "Review measured requests")
+    const file = join(dir, "usage.md")
+    writeFileSync(file, "# Usage\n## Task 6 Work\n")
+    session(id, "plan-import", file)
+    session(id, "plan-approve", "--revision", "1")
+    const step = Number(session(id, "step-start", "Work", "--task-id", "6"))
+    await go(sessionUrl(id))
+    const panel = "#reported-usage"
+    const summary = panel + " summary"
+    const panelText = () => page.$eval(panel, el => el.innerText)
+    await page.focus(summary)
+    await page.keyboard.press("Enter")
+    assert.match(await panelText(), /Unknown/)
+    const base = {actor:"tdd", worker_id:"worker-a", revision:1, observed_at:"2026-01-02T10:00:00Z"}
+    const add = report => session(id, "usage-add", JSON.stringify({...base, ...report}))
+    add({sample_id:"request-42", task_id:6, step_id:step, input_tokens:386008, cached_input_tokens:13184, output_tokens:37})
+    add({sample_id:"second", worker_id:"worker-b", actor:"review", stage:"independent_review", input_tokens:1000, cached_input_tokens:900, output_tokens:10})
+    await waitText("387008")
+    assert(await page.$eval(summary, el => el === document.activeElement && el.parentElement.open))
+    const {usage} = JSON.parse(session(id, "usage-summary", "--json"))
+    const list = JSON.parse(session(id, "usage-list", "--json"))
+    assert.deepEqual(list.totals, usage.totals)
+    assert.equal(list.samples.length, 2)
+    assert.equal(usage.peak.input_tokens, 386008)
+    for (const part of ["Input 387008", "Output 47", "Cached 14084", "Uncached 372924", "Cache share 3.64%", "worker-a / request-42", "372824", "worker-b", "independent_review"]) {
+      assert((await panelText()).includes(part), part)
+    }
+    await inspect("reported-usage")
+    add({sample_id:"gap", worker_id:"worker-c", reason:"excluded_worker"})
+    await waitText("excluded_worker")
+    assert.match(await panelText(), /partial/)
+    session(id, "step-finish", String(step), "--outcome", "succeeded")
+    session(id, "task-done", "6")
+    session(id, "session-review", JSON.stringify({reporter:"review",revision:1,decision:"approved",findings:[]}))
+    session(id, "session-finish")
+    await go(sessionUrl(id))
+    await page.click(summary)
+    assert.match(await panelText(), /2 of 2 requests/)
+    assert.match(await panelText(), /excluded_worker/)
+    await clickLink("#activity-link")
+    await clickLink('a[href="/dashboard/session/'+id+'"]')
+    await page.click("#session-details summary")
+    await deleteFixtures([id])
+  }
+
   async function scenario(name, run) {
     const start = performance.now()
     try {
@@ -969,6 +1178,7 @@ try {
     }
   }
 
+  if (!selected) await scenario("reported-usage", checkUsage)
   if (selected !== "timers") {
     await scenario("approval-focus", checkLiveDecisionFocus)
     await scenario("approval-queue", checkQueuedApproval)
@@ -976,6 +1186,7 @@ try {
     await scenario("questions", checkQuestionForm)
     await scenario("mixed-questions", checkMixedQuestions)
   }
+  if (selected !== "approval") await scenario("statistics",checkStatistics)
   if (quick && selected !== "approval") {
     await scenario("timers", async () => {
       const id = create("Timers", "Measure active work")
@@ -995,6 +1206,7 @@ try {
     await scenario("activity-anchor", checkAnchor)
     await scenario("reviews", checkReviews)
   }
+  if (selected !== 'approval') await scenario('repeat-testing', checkTestingRound)
   await go(root)
   const before = await visibleText()
   cli('server-stop')

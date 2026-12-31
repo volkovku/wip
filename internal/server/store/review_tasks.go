@@ -21,7 +21,7 @@ type reviewEntry struct {
 	Finding  int64  `json:"finding,omitempty"`
 }
 
-const reviewTasksExistSQL = `EXISTS(SELECT 1 FROM events WHERE session_id=?1 AND revision=?2 AND kind IN ('review-task-added','delivery-task-added'))`
+const reviewTasksExistSQL = `EXISTS(SELECT 1 FROM events WHERE session_id=?1 AND revision=?2 AND kind IN ('review-task-added','delivery-task-added','testing-task-added'))`
 
 func (view planView) hasReviewTasks(ctx context.Context, tx *sql.Tx) (bool, error) {
 	var marked bool
@@ -65,10 +65,7 @@ func addReviewTask(ctx context.Context, tx *sql.Tx, scope *transitionScope, p rp
 	if p.Details != nil {
 		entry.Details = normalizeBody(*p.Details)
 	}
-	tasks, err := reviewTasks(ctx, tx, w.view)
-	if err != nil {
-		return result, err
-	}
+	tasks := w.markers
 	if p.Finding != 0 {
 		if err := validateFinding(next, tasks, p.ReviewID, p.Finding); err != nil {
 			return result, err
@@ -86,7 +83,7 @@ func addReviewTask(ctx context.Context, tx *sql.Tx, scope *transitionScope, p rp
 			entry.Target = *next.TaskID
 		}
 		for _, task := range tasks {
-			if task.Finding == 0 && (task.Status != "closed" && task.ReviewTarget == entry.Target || task.Summary == entry.Summary) {
+			if task.ReviewTask && task.Finding == 0 && (task.Status != "closed" && task.ReviewTarget == entry.Target || task.Summary == entry.Summary) {
 				return result, fmt.Errorf("%w. Review task #%d already exists", rpc.ErrSessionPending, task.TaskID)
 			}
 		}
@@ -146,15 +143,15 @@ func validateFinding(next rpc.SessionNext, tasks []taskState, review, finding in
 
 func reviewTasks(ctx context.Context, tx *sql.Tx, view planView) ([]taskState, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT e.event_id,e.kind,coalesce(e.task_id,0),
- CASE WHEN e.kind='review-task-added' THEN a.report END,
+ CASE WHEN e.kind IN ('review-task-added','testing-task-added') THEN a.report END,
  coalesce(json_extract(a.report,'$.review_id'),0),coalesce(json_extract(a.report,'$.finding'),0),
  coalesce(json_extract(a.report,'$.outcome'),''),coalesce(json_extract(a.report,'$.target'),0),
  s.step_id, coalesce(start.actor_id,''),s.started_at,s.finished_at,coalesce(s.outcome,''),coalesce(finish.event_id,start.event_id,0)
  FROM events e LEFT JOIN review_activity a USING(event_id)
- LEFT JOIN steps s ON e.kind='review-task-added' AND s.step_id=(SELECT max(step_id) FROM steps WHERE session_id=e.session_id AND task_id=e.task_id)
+ LEFT JOIN steps s ON e.kind IN ('review-task-added','testing-task-added') AND s.step_id=(SELECT max(step_id) FROM steps WHERE session_id=e.session_id AND task_id=e.task_id)
  LEFT JOIN events start ON start.step_id=s.step_id AND start.kind='step-started'
  LEFT JOIN events finish ON finish.step_id=s.step_id AND finish.kind='step-finished'
- WHERE e.session_id=? AND e.revision=? AND (e.kind IN ('review-task-added','session-review','correction-check','task-reopened')
+ WHERE e.session_id=? AND e.revision=? AND (e.kind IN ('review-task-added','testing-task-added','testing-task-superseded','session-review','correction-check','task-reopened')
  OR e.kind='task-review' AND json_extract(a.report,'$.decision') IS NOT NULL)
  ORDER BY e.event_id`, view.SessionID, view.Revision)
 	if err != nil {
@@ -163,6 +160,7 @@ func reviewTasks(ctx context.Context, tx *sql.Tx, view planView) ([]taskState, e
 	defer rows.Close()
 	var tasks []taskState
 	pending := map[[2]int64]int{}
+	testing := map[int64]int{}
 	for rows.Next() {
 		var t taskState
 		var raw []byte
@@ -172,6 +170,32 @@ func reviewTasks(ctx context.Context, tx *sql.Tx, view planView) ([]taskState, e
 		var attempt rpc.ReviewAttempt
 		if err := rows.Scan(&t.version, &kind, &t.TaskID, &raw, &t.ReviewID, &t.Finding, &outcome, &t.ReviewTarget, &step, &attempt.Actor, &started, &finished, &attempt.Outcome, &version); err != nil {
 			return nil, err
+		}
+		if kind == "testing-task-superseded" {
+			marker := &tasks[testing[t.TaskID]]
+			marker.Testing.Superseded = true
+			marker.Status = "closed"
+			marker.version = t.version
+			continue
+		}
+		if kind == "testing-task-added" {
+			testing[t.TaskID] = len(tasks)
+			if err := json.Unmarshal(raw, &t.Testing); err != nil {
+				return nil, err
+			}
+			t.ReviewID = 0
+			t.Summary = t.Testing.Summary()
+			t.unmet = []int64{}
+			t.Status = "open"
+			if step.Valid {
+				t.setAttempt(&attempt, step.Int64, started.Int64, finished, version)
+				t.Testing.Attempt = &attempt
+				if attempt.Outcome == "succeeded" {
+					t.Status = "closed"
+				}
+			}
+			tasks = append(tasks, t)
+			continue
 		}
 		// A round is keyed by its target (zero for a final review).
 		// A fix is keyed by a decision and a positive finding number.
@@ -207,20 +231,24 @@ func reviewTasks(ctx context.Context, tx *sql.Tx, view planView) ([]taskState, e
 		t.unmet = []int64{}
 		t.Status = "open"
 		if step.Valid {
-			attempt.StepID = step.Int64
-			attempt.StartedAt = time.UnixMicro(started.Int64).UTC().Format(time.RFC3339Nano)
-			t.version = max(t.version, version)
-			if finished.Valid {
-				attempt.FinishedAt = time.UnixMicro(finished.Int64).UTC().Format(time.RFC3339Nano)
-			} else {
-				t.Status = "active"
-			}
+			t.setAttempt(&attempt, step.Int64, started.Int64, finished, version)
 			t.ReviewAttempt = &attempt
 		}
 		pending[key] = len(tasks)
 		tasks = append(tasks, t)
 	}
 	return tasks, rows.Err()
+}
+
+func (t *taskState) setAttempt(attempt *rpc.ReviewAttempt, step, started int64, finished sql.NullInt64, version int64) {
+	attempt.StepID = step
+	attempt.StartedAt = time.UnixMicro(started).UTC().Format(time.RFC3339Nano)
+	t.version = max(t.version, version)
+	if finished.Valid {
+		attempt.FinishedAt = time.UnixMicro(finished.Int64).UTC().Format(time.RFC3339Nano)
+	} else {
+		t.Status = "active"
+	}
 }
 
 func (t *taskState) loadFinding(ctx context.Context, tx *sql.Tx, view planView) error {
@@ -265,17 +293,35 @@ func (w *workflow) present(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, er
 	if err != nil || w.identity.Revision == nil {
 		return next, err
 	}
-	tasks, err := reviewTasks(ctx, tx, w.view)
-	if err != nil || len(tasks) == 0 && len(w.delivery) == 0 {
+	tasks := w.markers
+	if len(tasks) == 0 && len(w.delivery) == 0 {
 		return next, err
 	}
 	byTarget := map[int64][]taskState{}
 	for _, t := range tasks {
+		if t.Testing != nil && t.Status != "closed" {
+			if w.clocks == nil {
+				w.clocks, err = readTaskClocks(ctx, tx, w.view.SessionID)
+				if err != nil {
+					return next, err
+				}
+			}
+			t.Work = w.clocks.clock(t.TaskID).work(t.Status, w.clocks.global)
+			// A hold suspends the recommendation while retaining the same attempt.
+			// Review and correction actions retain their own selection.
+			switch next.Action {
+			case "session-resume", "blocked", "answer", "revise":
+				next.TestingTask = &t.TaskSummary
+			}
+			if next.TestingTask != nil && next.TestingTask.TaskID == t.TaskID {
+				next.TestingTask.Work = t.Work
+			}
+		}
 		byTarget[t.ReviewTarget] = append(byTarget[t.ReviewTarget], t)
 		next.Total++
 		if t.Status == "closed" {
 			next.Completed++
-		} else if t.isNext(next) {
+		} else if t.ReviewTask && next.TestingTask == nil && t.isNext(next) {
 			next.ReviewTaskID = t.TaskID
 			if t.Status == "active" && reviewReady(next, t.TaskID) {
 				next.ReviewAttempt = t.ReviewAttempt

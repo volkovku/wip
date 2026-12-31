@@ -11,6 +11,7 @@ import (
 )
 
 type Session struct {
+	Usage            *rpc.UsageSummary
 	WorkTime         plan.WorkTime
 	Page             PageInfo
 	Tab              string
@@ -34,6 +35,7 @@ type Session struct {
 }
 
 type SessionTask struct {
+	Testing      *rpc.TestingRound
 	Delivery     *rpc.Delivery
 	ReviewMarker *rpc.TaskSummary
 	TaskReview   *rpc.TaskReviewState
@@ -86,6 +88,12 @@ func readSession(ctx context.Context, db *sql.DB, id string, task *int64, tab st
 		return Session{}, err
 	}
 	result := Session{Tab: tab, Corrections: w.finalFindings.items, ReviewSuperseded: w.review != nil && !w.reviewCurrent, Status: status, Next: next, Filter: task, Reports: w.reports, Review: w.review}
+	if page == nil {
+		result.Usage, err = ReadUsageSummary(ctx, tx, id)
+		if err != nil {
+			return Session{}, err
+		}
+	}
 	if status.Workflow.CheckpointEventID > 0 {
 		checkpoint, err := latestCheckpoint(ctx, tx, id)
 		if err != nil {
@@ -120,6 +128,10 @@ func readSession(ctx context.Context, db *sql.DB, id string, task *int64, tab st
 			taskIndex[task.TaskID] = i
 			if task.Delivery != nil {
 				result.Tasks = append(result.Tasks, SessionTask{Task: plan.Task{ID: task.TaskID, Summary: task.Summary}, State: task.Status, Delivery: task.Delivery, Unmet: task.unmet})
+				continue
+			}
+			if task.Testing != nil {
+				result.Tasks = append(result.Tasks, SessionTask{Task: plan.Task{ID: task.TaskID, Summary: task.Summary}, State: task.Status, Testing: task.Testing, Unmet: task.unmet})
 				continue
 			}
 			if task.ReviewTask {

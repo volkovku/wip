@@ -17,7 +17,10 @@ import (
 //go:embed session.html
 var sessionHTML string
 
-var sessionPage = template.Must(template.New("session").Funcs(template.FuncMap{"eventLabel": eventLabel, "stage": overviewStage}).Parse(sessionHTML))
+//go:embed usage.html
+var usageHTML string
+
+var sessionPage = template.Must(template.New("session").Funcs(template.FuncMap{"eventLabel": eventLabel, "stage": overviewStage}).Parse(sessionHTML + usageHTML))
 
 func overviewStage(next rpc.SessionNext, state string) stageBadge {
 	approval := ""

@@ -42,7 +42,7 @@ func (w workflow) contextView(ctx context.Context, tx *sql.Tx, name string, sele
 func (w workflow) contextContract(ctx context.Context, tx *sql.Tx, state taskState, view *rpc.ContextView) error {
 	var shared []plan.Section
 	var task plan.Task
-	if state.ReviewTask {
+	if state.ReviewTask || state.Testing != nil {
 		task.Details = state.reviewDetails
 	} else if state.Delivery != nil {
 		if len(w.delivery) > 1 && state.TaskID == w.delivery[1].TaskID {

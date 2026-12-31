@@ -38,6 +38,15 @@ func RecordCheck(db *sql.DB, now func() time.Time) rpc.CheckWriter {
 			if err := requireBase(ctx, tx, params.SessionID, report.SourceRevision); err != nil {
 				return nil, err
 			}
+			if params.TaskID == nil {
+				w, err := readWorkflow(ctx, tx, params.SessionID, 0)
+				if err != nil {
+					return nil, err
+				}
+				if err := w.validateTestingReport(report); err != nil {
+					return nil, err
+				}
+			}
 			if report.CriterionID != 0 {
 				if params.TaskID == nil {
 					return nil, rpc.ErrUnknownCriterion
@@ -51,36 +60,41 @@ func RecordCheck(db *sql.DB, now func() time.Time) rpc.CheckWriter {
 					return nil, rpc.ErrUnknownCriterion
 				}
 			}
-			scope.invocation = params.InvocationID
-			scope.actor = &report.Reporter
-			scope.revision = &report.Revision
-			scope.TaskID = params.TaskID
-			scope.check = &report
-			result := &rpc.CheckResult{StartResult: view.StartResult, Revision: report.Revision, TaskID: params.TaskID, CheckSummary: report.CheckSummary}
-			if report.Outcome == "invalidated" {
-				return result, validateInvalidation(ctx, tx, params)
-			}
-			start, err := time.Parse(time.RFC3339Nano, report.StartedAt)
-			if err != nil {
-				return nil, err
-			}
-			finish, err := time.Parse(time.RFC3339Nano, report.FinishedAt)
-			if err != nil {
-				return nil, err
-			}
-			outcome := "failed"
-			if report.Outcome == "passed" {
-				outcome = "succeeded"
-			}
-			err = tx.QueryRowContext(ctx, `INSERT INTO steps(session_id,task_id,name,started_at,finished_at,outcome)
-VALUES (?,?,?,?,?,?) RETURNING step_id`, params.SessionID, params.TaskID, report.Name, start.UnixMicro(), finish.UnixMicro(), outcome).Scan(&scope.StepID)
-			if err != nil {
-				return nil, err
-			}
-			result.StepID = &scope.StepID
-			return result, nil
+			return prepareCheck(ctx, tx, scope, view, params)
 		})
 	}
+}
+
+func prepareCheck(ctx context.Context, tx *sql.Tx, scope *transitionScope, view planView, params rpc.CheckParams) (*rpc.CheckResult, error) {
+	report := params.Report
+	scope.invocation = params.InvocationID
+	scope.actor = &report.Reporter
+	scope.revision = &report.Revision
+	scope.TaskID = params.TaskID
+	scope.check = &report
+	result := &rpc.CheckResult{StartResult: view.StartResult, Revision: report.Revision, TaskID: params.TaskID, CheckSummary: report.CheckSummary}
+	if report.Outcome == "invalidated" {
+		return result, validateInvalidation(ctx, tx, params)
+	}
+	start, err := time.Parse(time.RFC3339Nano, report.StartedAt)
+	if err != nil {
+		return nil, err
+	}
+	finish, err := time.Parse(time.RFC3339Nano, report.FinishedAt)
+	if err != nil {
+		return nil, err
+	}
+	outcome := "failed"
+	if report.Outcome == "passed" {
+		outcome = "succeeded"
+	}
+	err = tx.QueryRowContext(ctx, `INSERT INTO steps(session_id,task_id,name,started_at,finished_at,outcome)
+VALUES (?,?,?,?,?,?) RETURNING step_id`, params.SessionID, params.TaskID, report.Name, start.UnixMicro(), finish.UnixMicro(), outcome).Scan(&scope.StepID)
+	if err != nil {
+		return nil, err
+	}
+	result.StepID = &scope.StepID
+	return result, nil
 }
 
 func saveCheck(ctx context.Context, tx *sql.Tx, result *rpc.CheckResult, report *rpc.CheckReport, event int64) error {
@@ -200,27 +214,32 @@ const taskCheckFilter = ` AND coalesce((
 
 func latestChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64) ([]rpc.CheckSummary, error) {
 	var reports []rpc.CheckSummary
-	err := readChecks(ctx, tx, session, revision, task, false, 0, func(_, _ int64, summary rpc.CheckSummary, _ rpc.Source) {
+	err := readChecks(ctx, tx, session, revision, task, false, 0, 0, func(_, _ int64, summary rpc.CheckSummary, _ rpc.Source) {
 		reports = append(reports, summary)
 	})
 	return reports, err
 }
 
 func (s *Session) readTaskChecks(ctx context.Context, tx *sql.Tx, taskIndex map[int64]int) error {
-	return readChecks(ctx, tx, s.Status.SessionID, *s.Status.Workflow.Revision, nil, true, 0, func(_, task int64, summary rpc.CheckSummary, _ rpc.Source) {
+	return readChecks(ctx, tx, s.Status.SessionID, *s.Status.Workflow.Revision, nil, true, 0, 0, func(_, task int64, summary rpc.CheckSummary, _ rpc.Source) {
 		if i, ok := taskIndex[task]; ok {
 			s.Tasks[i].Reports = append(s.Tasks[i].Reports, summary)
 		}
 	})
 }
 
-func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64, allTasks bool, sourceBoundary int64, accept func(int64, int64, rpc.CheckSummary, rpc.Source)) error {
+func readChecks(ctx context.Context, tx *sql.Tx, session string, revision int64, task *int64, allTasks bool, sourceBoundary, testingTask int64, accept func(int64, int64, rpc.CheckSummary, rpc.Source)) error {
 	var prefix string
 	scope := "task_id IS ?"
 	args := []any{session, revision, task}
 	if !allTasks && task == nil {
 		scope += " AND (event_id>? OR NOT " + hasVerifiedCheckpoint + ")"
 		args = append(args, sourceBoundary)
+		if testingTask != 0 {
+			scope += ` AND (json_extract(report,'$.testing_step_id') IN (SELECT step_id FROM steps WHERE session_id=?1 AND task_id=?)
+ OR json_extract(report,'$.outcome')='invalidated' AND event_id>(SELECT event_id FROM events WHERE session_id=?1 AND task_id=? AND kind='testing-task-added'))`
+			args = append(args, testingTask, testingTask)
+		}
 	}
 	if allTasks {
 		scope = `task_id IS NOT NULL AND event_id>coalesce((SELECT max(e.event_id) FROM events e WHERE e.session_id=check_reports.session_id AND e.kind='task-reopened' AND e.task_id=check_reports.task_id),0)`

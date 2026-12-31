@@ -113,18 +113,190 @@ func TestDeliveryCommandHistory(t *testing.T) {
 }
 
 func TestDeliveryStaleReview(t *testing.T) {
-	c := newEditor(t, "# Goal\n## Task 1 One")
-	defer output(t, c.cmd("server-stop"))
-	c.run("plan-approve", "--revision", "1")
-	c.run("task-done", "1")
-	c.run("session-review", bindSnapshot(approvalReport, "A"), "--delivery", "/missing")
-	attempt := strings.TrimSpace(c.run("step-start", "Apply changes", "--delivery-task", "2", "--actor", "lead"))
-	c.run("task-reopen", "1", "--reason", "Repeat the work")
-	c.reject("stale", "step-finish", attempt, "--outcome", "succeeded")
-	c.run("step-finish", attempt, "--outcome", "interrupted")
-	c.run("task-done", "1")
-	c.reject("delivery", "session-review", bindSnapshot(approvalReport, "A"))
-	c.run("session-review", bindSnapshot(approvalReport, "A"), "--delivery", "/missing")
-	c.reject("stale", "step-start", "Apply changes", "--delivery-task", "2", "--actor", "lead")
-	c.expectNext("step-start", "Apply changes", "4")
+	for _, tc := range []struct {
+		name, trigger        string
+		checkpoint, finished bool
+	}{
+		{"invalidation", "C", false, false},
+		{"invalidation after transfer", "C", false, true},
+		{"late invalidation", "C", true, false},
+		{"same pair", "A", false, true},
+		{"missing pair", "", false, true},
+		{"digest only", "partial", false, true},
+		{"base only", "base", false, true},
+		{"revision", "approve", false, false},
+		{"discarded draft", "discard", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newEditor(t, "# Goal\n## Task 1 One")
+			defer output(t, c.cmd("server-stop"))
+			c.run("plan-approve", "--revision", "1")
+			c.run("task-done", "1")
+			if tc.checkpoint {
+				c.saveSnapshot(0, "A")
+			}
+			c.run("session-verify", earlyPass)
+			if tc.checkpoint {
+				c.run("session-verify", strings.Replace(earlyPass, `"A"`, `"C"`, 1))
+			}
+			first := c.reviewEvent("session-review", bindSnapshot(approvalReport, "A"), "--delivery", "/missing")
+			step := strings.TrimSpace(c.run("step-start", "Apply changes", "--delivery-task", "2", "--actor", "lead"))
+			if tc.finished {
+				c.run("step-finish", step, "--outcome", "succeeded")
+			}
+			var cause int64
+			trace := func(want int64) {
+				t.Helper()
+				var stats rpc.SessionStats
+				if raw := c.run("session-stats", "--json"); json.Unmarshal([]byte(raw), &stats) != nil {
+					t.Fatal(raw)
+				}
+				var count int
+				for _, d := range stats.Details {
+					if d.EventID == first || d.Kind == "step-started" && d.ReviewID == first {
+						count++
+						if d.SupersededBy != want || d.Kind == "step-started" && (d.ElapsedUS == nil || *d.ElapsedUS <= 0) {
+							t.Errorf("event %d %s superseded by %d, want %d", d.EventID, d.Kind, d.SupersededBy, want)
+						}
+					}
+				}
+				if count != 2 {
+					t.Fatal(stats.Details)
+				}
+			}
+			switch tc.trigger {
+			case "approve", "discard":
+				c.run("plan-draft")
+				c.run("plan-reject", "--revision", "2", "--reason", "Review the plan")
+				trace(0)
+				if tc.trigger == "discard" {
+					c.run("plan-discard", "--revision", "2")
+					trace(0)
+					return
+				}
+				c.run("plan-approve", "--revision", "2")
+				var history rpc.History
+				if raw := c.run("session-history", "--json"); json.Unmarshal([]byte(raw), &history) != nil {
+					t.Fatal(raw)
+				}
+				for _, event := range history.Events {
+					if event.Kind == "plan-approved" && event.Revision != nil && *event.Revision == 2 {
+						cause = event.ID
+					}
+				}
+				if cause == 0 {
+					t.Fatal("missing second approval")
+				}
+			default:
+				report := strings.Replace(earlyPass, "passed", "invalidated", 1)
+				switch tc.trigger {
+				case "C":
+					report = strings.Replace(report, `"A"`, `"C"`, 1)
+				case "":
+					report = strings.Replace(report, `,"source_revision":"base","source_digest":"A"`, "", 1)
+				case "partial":
+					report = strings.Replace(report, `,"source_revision":"base"`, "", 1)
+				case "base":
+					report = strings.Replace(report, `,"source_digest":"A"`, "", 1)
+				}
+				event := c.reviewEvent("session-verify", report)
+				if tc.trigger == "C" && !tc.checkpoint {
+					cause = event
+				}
+			}
+			trace(cause)
+			if cause == 0 {
+				return
+			}
+			if !tc.finished {
+				c.run("step-finish", step, "--outcome", "interrupted")
+			}
+			review := bindSnapshot(approvalReport, "A")
+			if tc.trigger == "approve" {
+				review = strings.Replace(review, `"revision":1`, `"revision":2`, 1)
+			} else {
+				c.run("session-verify", earlyPass)
+			}
+			c.reviewEvent("session-review", review, "--delivery", "/missing")
+			trace(cause)
+		})
+	}
+	for _, stage := range []string{"transfer", "destination", "source", "rollover"} {
+		t.Run(stage, func(t *testing.T) {
+			c := newEditor(t, "# Goal\n## Task 1 One")
+			defer output(t, c.cmd("server-stop"))
+			c.run("plan-approve", "--revision", "1")
+			c.run("task-done", "1")
+			first := c.reviewEvent("session-review", bindSnapshot(approvalReport, "A"), "--delivery", "/missing")
+			attempt := strings.TrimSpace(c.run("step-start", "Apply changes", "--delivery-task", "2", "--actor", "lead"))
+			if stage != "transfer" {
+				c.run("step-finish", attempt, "--outcome", "succeeded")
+				attempt = strings.TrimSpace(c.run("step-start", "Destination testing", "--delivery-task", "3", "--actor", "tdd"))
+			}
+			var cause, checkpoint int64
+			if stage == "source" || stage == "rollover" {
+				if stage == "rollover" {
+					checkpoint = c.saveSnapshot(0, "A")
+					var stats rpc.SessionStats
+					if raw := c.run("session-stats", "--json"); json.Unmarshal([]byte(raw), &stats) != nil {
+						t.Fatal(raw)
+					}
+					for _, d := range stats.Details {
+						if (d.EventID == first || d.ReviewID == first) && d.SupersededBy != 0 {
+							t.Fatal("same source", d)
+						}
+					}
+				}
+				cause = c.saveSnapshot(checkpoint, "C")
+			} else {
+				var reopened rpc.TaskUpdate
+				if raw := c.run("task-reopen", "1", "--reason", "Repeat the work", "--json"); json.Unmarshal([]byte(raw), &reopened) != nil || reopened.Version == 0 {
+					t.Fatal(raw)
+				}
+				cause = reopened.Version
+			}
+			c.reject("stale", "step-finish", attempt, "--outcome", "succeeded")
+			c.run("step-finish", attempt, "--outcome", "interrupted")
+			assertTrace := func(replacement int64) {
+				t.Helper()
+				var stats rpc.SessionStats
+				if raw := c.run("session-stats", "--json"); json.Unmarshal([]byte(raw), &stats) != nil {
+					t.Fatal(raw)
+				}
+				var decision, attempts int
+				for _, d := range stats.Details {
+					if d.EventID == replacement && d.SupersededBy != 0 {
+						t.Fatal(d)
+					}
+					if d.EventID == first {
+						decision++
+						if d.SupersededBy != cause {
+							t.Errorf("final decision: got %d, want first cause %d", d.SupersededBy, cause)
+						}
+					}
+					if d.Kind == "step-started" && d.ReviewID == first {
+						attempts++
+						if d.SupersededBy != cause || d.ElapsedUS == nil || *d.ElapsedUS <= 0 {
+							t.Errorf("stale %s: %+v, want first cause %d and elapsed work", d.Stage, d, cause)
+						}
+					}
+				}
+				if decision != 1 || attempts != stats.Stages[5].Attempts+stats.Stages[6].Attempts || attempts == 0 {
+					t.Fatal(stats.Details)
+				}
+			}
+			assertTrace(0)
+			if stage == "source" || stage == "rollover" {
+				c.saveSnapshot(cause, "A")
+				assertTrace(0)
+			} else {
+				c.run("task-done", "1")
+			}
+			c.reject("delivery", "session-review", bindSnapshot(approvalReport, "A"))
+			replacement := c.reviewEvent("session-review", bindSnapshot(approvalReport, "A"), "--delivery", "/missing")
+			c.reject("stale", "step-start", "Apply changes", "--delivery-task", "2", "--actor", "lead")
+			c.expectNext("step-start", "Apply changes", "4")
+			assertTrace(replacement)
+		})
+	}
 }

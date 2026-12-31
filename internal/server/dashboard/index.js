@@ -4,20 +4,6 @@ function setStatus(text) {
   statusText.classList.toggle("bg-green-lt", text === "Live")
   statusText.classList.toggle("bg-secondary-lt", text !== "Live")
 }
-function localTimestamp(date) {
-  const twoDigits = value => String(value).padStart(2, "0")
-  const year = String(date.getFullYear()).padStart(4, "0")
-  const day = [year, twoDigits(date.getMonth() + 1), twoDigits(date.getDate())].join("-")
-  const clock = [date.getHours(), date.getMinutes(), date.getSeconds()].map(twoDigits).join(":")
-  return day + " " + clock
-}
-
-function localize(main) {
-  for (const time of main.querySelectorAll('time')) {
-    time.textContent = localTimestamp(new Date(time.dateTime))
-  }
-}
-
 document.addEventListener("click", event => {
   if (event.target.closest("a[href='#shared']")) document.getElementById("shared").open = true
 })
@@ -120,7 +106,6 @@ function filterProjects(main, selected) {
 }
 
 const initial = document.querySelector("main")
-localize(initial)
 if (initial.querySelector("#projects")) {
   let selected = new Set()
   try {

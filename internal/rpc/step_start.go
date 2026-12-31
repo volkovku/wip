@@ -12,6 +12,7 @@ import (
 )
 
 type StepStartParams struct {
+	TestingTask  *int64 `json:"testing_task,omitempty"`
 	DeliveryTask *int64 `json:"delivery_task,omitempty"`
 	ReviewTask   *int64 `json:"review_task,omitempty"`
 	Actor        string `json:"actor,omitempty"`
@@ -50,10 +51,14 @@ func StartStep(ctx context.Context, endpoint, credential string, params StepStar
 	if err != nil || !ValidStepName(params.Name) || params.TaskID != nil && *params.TaskID <= 0 ||
 		params.DeliveryTask != nil && (*params.DeliveryTask <= 0 || params.TaskID != nil || !ValidActor(params.Actor)) ||
 		params.ReviewTask != nil && (*params.ReviewTask <= 0 || params.TaskID != nil || params.DeliveryTask != nil || !ValidReviewActor(params.Actor)) ||
-		params.DeliveryTask == nil && params.ReviewTask == nil && params.Actor != "" {
+		params.TestingTask != nil && (*params.TestingTask <= 0 || params.TaskID != nil || params.DeliveryTask != nil || params.ReviewTask != nil || params.Actor != "tdd") ||
+		params.DeliveryTask == nil && params.ReviewTask == nil && params.TestingTask == nil && params.Actor != "" {
 		return StepStartResult{}, errors.New("invalid step parameters")
 	}
 	task := params.TaskID
+	if params.TestingTask != nil {
+		task = params.TestingTask
+	}
 	if params.ReviewTask != nil {
 		task = params.ReviewTask
 	}
@@ -91,7 +96,12 @@ func stepStart(ctx context.Context, fields map[string]json.RawMessage, start Ste
 		return nil, &Error{CodeInvalidParams, "Invalid params"}
 	}
 	params.SessionID = selector.String()
-	if len(fields) == 4 && fields["review_task"] != nil {
+	if len(fields) == 4 && fields["testing_task"] != nil {
+		params.TestingTask = positiveID(fields["testing_task"])
+		if params.TestingTask == nil || jsonv2.Unmarshal(fields["actor"], &params.Actor) != nil || params.Actor != "tdd" {
+			return nil, &Error{CodeInvalidParams, "Invalid params"}
+		}
+	} else if len(fields) == 4 && fields["review_task"] != nil {
 		params.ReviewTask = positiveID(fields["review_task"])
 		if params.ReviewTask == nil || jsonv2.Unmarshal(fields["actor"], &params.Actor) != nil || !ValidReviewActor(params.Actor) {
 			return nil, &Error{CodeInvalidParams, "Invalid params"}

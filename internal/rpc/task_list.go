@@ -71,6 +71,7 @@ func (w *WorkTime) valid() bool {
 }
 
 type TaskSummary struct {
+	Testing          *TestingRound  `json:"testing,omitempty"`
 	Work             *WorkTime      `json:"work,omitempty"`
 	ReviewAttempt    *ReviewAttempt `json:"review_attempt,omitempty"`
 	Delivery         *Delivery      `json:"delivery,omitempty"`
@@ -136,6 +137,9 @@ func (task TaskSummary) valid() bool {
 	if task.TaskID <= 0 || task.Summary == "" || !task.Work.valid() || task.Work != nil && task.Work.RunningSince != "" && (task.Status == "closed" || task.Status == "blocked") {
 		return false
 	}
+	if task.Testing != nil {
+		return !task.ReviewTask && task.Delivery == nil && task.ReviewAttempt == nil && task.ReviewID == 0 && task.Finding == 0 && task.ReviewTarget == 0 && !task.ReviewSuperseded && task.Testing.valid(task.Status, task.Summary)
+	}
 	if d := task.Delivery; d != nil {
 		if task.ReviewTask || task.ReviewID != 0 || task.Finding != 0 || task.ReviewTarget != 0 || task.ReviewSuperseded || d.ReviewID <= 0 || !ValidActor(d.Destination) || d.ElapsedUS < 0 {
 			return false
@@ -174,4 +178,11 @@ func (task TaskSummary) valid() bool {
 		return false
 	}
 	return task.Status == "open" || task.Status == "closed" || task.Status == "active" || task.Status == "blocked"
+}
+
+func (task TaskSummary) validClaim(claim *Claim) bool {
+	if task.ReviewTask || task.Testing != nil {
+		return claim == nil
+	}
+	return task.Status != "active" && task.Status != "open" || (task.Status == "active") == (claim != nil)
 }

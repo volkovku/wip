@@ -62,6 +62,9 @@ func GetTaskShow(ctx context.Context, endpoint, credential, selector string, tas
 	if fields["delivery"] != nil {
 		delete(fields, "delivery")
 	}
+	if fields["testing"] != nil {
+		delete(fields, "testing")
+	}
 	if fields["review_task"] != nil {
 		for _, name := range []string{"review_task", "review_id", "finding", "review_target", "review_superseded", "review_attempt"} {
 			delete(fields, name)
@@ -111,7 +114,7 @@ func (result TaskDetail) validDetail() bool {
 	if result.Claim != nil && (!ValidActor(result.Claim.Actor) || result.Claim.StepID <= 0) {
 		return false
 	}
-	if result.ReviewTask && result.Claim != nil || result.Status == "active" && !result.ReviewTask && result.Claim == nil || result.Status == "open" && result.Claim != nil {
+	if !result.validClaim(result.Claim) {
 		return false
 	}
 

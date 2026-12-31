@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Statistics · wip</title>
+  <link rel="stylesheet" href="/dashboard/tabler.min.css">
+  <link rel="stylesheet" href="/dashboard/style.css">
+  <script defer src="/dashboard/time.js"></script>
+</head>
+<body class="wip-ui">
+  <header class="navbar">
+    <nav class="container-fluid d-flex flex-wrap gap-2" aria-label="Session navigation">
+      <a href="/dashboard/">Projects</a>
+      <a id="stats-session" href="/dashboard/session/{{.SessionID}}">Back to Session</a>
+      <a href="/dashboard/session/{{.SessionID}}/activity">Activity</a>
+    </nav>
+  </header>
+  <main class="container-fluid page-body statistics">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div>
+        <h1 class="mb-1">Statistics</h1>
+        <span>{{.ProjectID}} · {{.SessionID}}</span>
+      </div>
+      <div>Observed <time datetime="{{.ObservedAt}}" title="{{.ObservedAt}}">{{.ObservedAt}}</time> · <a href="?{{if .Stage}}stage={{.Stage}}&amp;{{end}}page={{.Page.Number}}">Refresh</a></div>
+    </div>
+    {{template "usage" .Usage}}
+    <dl class="stats-grid">
+      <div><dt>Wall</dt><dd id="stats-wall" data-us="{{.WallUS}}">{{duration .WallUS}}</dd></div>
+      <div><dt>Active work</dt><dd id="stats-active"{{if .ActiveUS}} data-us="{{.ActiveUS}}"{{end}}>{{if .ActiveUS}}{{duration .ActiveUS}} · {{.Coverage}}{{else}}unknown{{end}}</dd></div>
+      <div><dt>Non-work</dt><dd data-us="{{.NonWorkUS}}">{{duration .NonWorkUS}}</dd></div>
+      {{if .OutsideUS}}<div><dt>Outside wall</dt><dd data-us="{{.OutsideUS}}">{{duration .OutsideUS}}</dd></div>{{end}}
+    </dl>
+    <div class="stats-columns">
+      <section class="card card-body">
+        <h2>Stages</h2>
+        <dl class="stats-list">
+          {{range .Stages}}
+          <div>
+            <dt><a id="stage-{{.Key}}" href="?stage={{.Key}}"{{if eq $.Stage .Key}} aria-current="page"{{end}}>{{stageLabel .Key}}</a> · {{.Attempts}} attempts</dt>
+            <dd data-us="{{.ElapsedUS}}">{{duration .ElapsedUS}}</dd>
+          </div>
+          {{end}}
+          <div><dt>Shared time subtracted</dt><dd data-us="{{.OverlapUS}}">{{duration .OverlapUS}}</dd></div>
+        </dl>
+      </section>
+      <section class="card card-body">
+        <h2>Non-work within the wall interval</h2>
+        <dl class="stats-list">
+          {{range .Waits}}<div><dt>{{stageLabel .Key}}</dt><dd data-us="{{.ElapsedUS}}">{{duration .ElapsedUS}}</dd></div>{{end}}
+        </dl>
+      </section>
+    </div>
+    <section class="card card-body">
+      <h2>Attempts and events</h2>
+      <p>{{.Counts.Attempts}} attempts · {{.Counts.Failures}} failures · {{.Counts.Cancelled}} cancelled · {{.Counts.Interrupted}} interrupted · {{.Counts.Retries}} retries</p>
+      <p>{{.Counts.Requests}} review requests · {{.Counts.Reviews}} decisions · {{.Counts.Findings}} findings · {{.Counts.Untimed}} untimed</p>
+      <nav class="d-flex flex-wrap gap-2 align-items-center mb-3" aria-label="Statistics pages">
+        {{if .Stage}}<a href="/dashboard/session/{{.SessionID}}/stats">All events</a> · {{stageLabel .Stage}}{{end}}
+        <span>Page {{.Page.Number}} · {{.Page.Total}} events · {{.Page.Omitted}} omitted</span>
+        {{if .Page.Previous}}<a id="stats-prev" class="btn" href="?{{if .Stage}}stage={{.Stage}}&amp;{{end}}page={{.Page.Previous}}">Previous</a>{{end}}
+        {{if .Page.Next}}<a id="stats-next" class="btn" href="?{{if .Stage}}stage={{.Stage}}&amp;{{end}}page={{.Page.Next}}">Next</a>{{end}}
+      </nav>
+      {{range .Details}}
+      <article id="stats-event-{{.EventID}}">
+        <div class="d-flex flex-wrap gap-2 align-items-baseline">
+          <strong>{{if .Stage}}{{stageLabel .Stage}} · {{end}}{{label .Kind}}</strong>
+          {{if .Outcome}}<span class="badge {{if eq .Outcome "failed"}}bg-red-lt{{else}}bg-secondary-lt{{end}}">{{.Outcome}}</span>{{end}}
+          {{if .ElapsedUS}}<span data-us="{{.ElapsedUS}}">{{duration .ElapsedUS}}</span>{{end}}
+          {{if .ObservedEnd}}Observed end{{end}}
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <a href="{{eventURL $.SessionID .EventID}}">Event #{{.EventID}}</a>
+          {{if .StepID}}<a href="/dashboard/session/{{$.SessionID}}/activity?view=steps&amp;at={{.StepID}}#step-{{.StepID}}">Step #{{.StepID}}</a>{{end}}
+          {{if .TaskID}}<span>Task #{{.TaskID}}</span>{{end}}
+          {{if .Revision}}<span>Revision {{.Revision}}</span>{{end}}
+          {{if .Round}}<span>Round {{.Round}}</span>{{end}}
+          {{if .Finding}}<span>Finding {{.Finding}}</span>{{end}}
+          {{if .TestingStepID}}<a href="/dashboard/session/{{$.SessionID}}/activity?view=steps&amp;at={{.TestingStepID}}#step-{{.TestingStepID}}">Testing step #{{.TestingStepID}}</a>{{end}}
+          {{if .RetryOf}}<span>Retry of <a href="{{eventURL $.SessionID .RetryOf}}">Event #{{.RetryOf}}</a></span>{{end}}
+          {{if .InvalidatedBy}}<span>Invalidated by <a href="{{eventURL $.SessionID .InvalidatedBy}}">Event #{{.InvalidatedBy}}</a></span>{{end}}
+          {{if .SupersededBy}}<span>Superseded by <a href="{{eventURL $.SessionID .SupersededBy}}">Event #{{.SupersededBy}}</a></span>{{end}}
+          {{if .ReportEventID}}<span>Report <a href="{{eventURL $.SessionID .ReportEventID}}">Event #{{.ReportEventID}}</a></span>{{end}}
+          {{if .FinishEventID}}<span>Finish <a href="{{eventURL $.SessionID .FinishEventID}}">Event #{{.FinishEventID}}</a></span>{{end}}
+          {{if .RegistrationID}}<span>Registration <a href="{{eventURL $.SessionID .RegistrationID}}">Event #{{.RegistrationID}}</a></span>{{end}}
+          {{if .ReviewID}}<span>Review <a href="{{eventURL $.SessionID .ReviewID}}">Event #{{.ReviewID}}</a></span>{{end}}
+        </div>
+        <div><time datetime="{{.RecordedAt}}" title="{{.RecordedAt}}">{{.RecordedAt}}</time>{{if .Actor}} · {{.Actor}}{{else if .ElapsedUS}} · Unknown actor{{end}}{{if .Source}} · {{.Source.Revision}} / {{.Source.Digest}}{{else if .ElapsedUS}} · Unknown source{{end}}{{if .Truncated}} (truncated){{end}}</div>
+      </article>
+      {{else}}<p>No events on this page.</p>{{end}}
+    </section>
+    <div class="stats-columns">
+      <section class="card card-body">
+        <h2>Actors · non-additive</h2>
+        <dl class="stats-list">
+          {{range .Actors}}<div><dt>{{or .Key "Unknown"}}{{if .Truncated}} (truncated){{end}}</dt><dd>{{duration .ElapsedUS}}</dd></div>{{end}}
+        </dl>
+        {{if remaining .ActorTotal .Actors}}<p>{{remaining .ActorTotal .Actors}} more actors</p>{{end}}
+      </section>
+      <section class="card card-body">
+        <h2>Sources · non-additive</h2>
+        <dl class="stats-list">
+          {{range .Sources}}<div><dt>{{if .Source}}{{.Source.Revision}} / {{.Source.Digest}}{{else}}Unknown{{end}}{{if .Truncated}} (truncated){{end}}</dt><dd>{{duration .ElapsedUS}}</dd></div>{{end}}
+        </dl>
+        {{if remaining .SourceTotal .Sources}}<p>{{remaining .SourceTotal .Sources}} more sources</p>{{end}}
+      </section>
+    </div>
+    <section class="card card-body">
+      <h2>CLI activity</h2>
+      {{range $scope:=.Commands.Scopes}}
+      <details>
+        <summary>{{stageLabel .Scope}} · {{template "command" .}}</summary>
+        {{range $.Commands.Groups}}{{if eq .Scope $scope.Scope}}<p>{{.Command}} · {{.Outcome}} · {{template "command" .}}</p>{{end}}{{end}}
+      </details>
+      {{end}}
+      {{if .Commands.Omitted}}<p>{{.Commands.Omitted}} more command groups</p>{{end}}
+    </section>
+  </main>
+</body>
+</html>
+{{define "command"}}{{.Count}} calls · server {{.ServerMS}} ms · client {{.ClientMS}} ms · {{.ResponseBytes}} bytes · unknown duration {{.UnknownDuration}} · unknown size {{.UnknownBytes}}{{end}}

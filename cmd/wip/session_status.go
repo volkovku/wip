@@ -37,6 +37,12 @@ func sessionStatus(ctx context.Context, op cli.Operation) error {
 	if task := status.Workflow.DeliveryTask; task != nil {
 		fmt.Fprintf(&text, "#%d %s %s\n", task.TaskID, task.Status, taskLabel(*task, time.Now()))
 	}
+	if task := status.Workflow.TestingTask; task != nil {
+		fmt.Fprintf(&text, "#%d %s %s\n", task.TaskID, task.Status, taskLabel(*task, time.Now()))
+		if len(status.Workflow.Truncated) > 0 {
+			fmt.Fprintf(&text, "Abbreviated source · wip task-show %d --session-id %s\n", task.TaskID, status.SessionID)
+		}
+	}
 	if draft := status.Workflow.Draft; draft != nil {
 		fmt.Fprintf(&text, "Active revision %d · Draft revision %d %s\n", *status.Workflow.Revision, draft.Revision, draft.Approval)
 		if draft.Reason != "" {

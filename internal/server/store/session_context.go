@@ -38,6 +38,7 @@ func SessionContextView(db *sql.DB) func(context.Context, string, *int64, string
 		result.Goal = limit(&result, "goal", next.Goal, 512)
 		result.Actor = limit(&result, "actor", next.Actor, 256)
 		result.Reason = limit(&result, "reason", next.Reason, 1024)
+		result.TestingTask = compactTestingTask(next.TestingTask, "testing_task.testing", &result.Truncated)
 		if result.Draft != nil {
 			result.Draft.Reason = limit(&result, "draft.reason", result.Draft.Reason, 256)
 		}
@@ -85,6 +86,8 @@ func SessionContextView(db *sql.DB) func(context.Context, string, *int64, string
 				selected = &next.ReviewTaskID
 			} else if next.DeliveryTask != nil {
 				selected = &next.DeliveryTask.TaskID
+			} else if next.TestingTask != nil {
+				selected = &next.TestingTask.TaskID
 			}
 		}
 		var selectedState *taskState
@@ -131,6 +134,9 @@ func SessionContextView(db *sql.DB) func(context.Context, string, *int64, string
 func compactTask(result *rpc.SessionContext, state taskState) *rpc.ContextTask {
 	task := &rpc.ContextTask{TaskSummary: state.TaskSummary, Version: state.version, UnmetPrerequisites: state.unmet}
 	task.Summary = limit(result, "task.summary", task.Summary, 256)
+	if task.Testing != nil {
+		task.Testing = compactTestingTask(&state.TaskSummary, "task.testing", &result.Truncated).Testing
+	}
 	if task.Delivery != nil && result.DeliveryTask != nil && task.TaskID == result.DeliveryTask.TaskID {
 		task.Delivery = result.DeliveryTask.Delivery
 	} else if task.Delivery != nil {
@@ -170,8 +176,26 @@ func compactCheckpoint(result *rpc.SessionContext, checkpoint rpc.CheckpointResu
 }
 
 func limit(result *rpc.SessionContext, field, value string, max int) string {
+	return limitField(&result.Truncated, field, value, max)
+}
+
+func limitField(truncated *[]string, field, value string, max int) string {
 	if len(value) > max {
-		result.Truncated = append(result.Truncated, field)
+		*truncated = append(*truncated, field)
 	}
 	return excerpt(value, max)
+}
+
+// Keep the full source in the workflow, task detail and export. The two
+// compact views identify every abbreviated copy for a full task-show lookup.
+func compactTestingTask(task *rpc.TaskSummary, field string, truncated *[]string) *rpc.TaskSummary {
+	if task == nil {
+		return nil
+	}
+	summary := *task
+	round := *task.Testing
+	round.Source.Revision = limitField(truncated, field+".source_revision", round.Source.Revision, 256)
+	round.Source.Digest = limitField(truncated, field+".source_digest", round.Source.Digest, 256)
+	summary.Testing = &round
+	return &summary
 }

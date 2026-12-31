@@ -117,7 +117,7 @@ func call(ctx context.Context, endpoint, credential, method string, params any) 
 	}
 	message := request{"2.0", id, method, params}
 	var body []byte
-	if method == "checkpoint.set" {
+	if method == "checkpoint.set" || method == "checkpoint.patch" || method == "check.batch" {
 		// The server limits the submitted report itself. Avoid expanding HTML
 		// characters when forwarding a valid report over JSON-RPC.
 		var buffer bytes.Buffer

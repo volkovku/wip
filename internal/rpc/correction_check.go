@@ -19,7 +19,7 @@ func ParseCorrectionCheck(raw []byte) (CorrectionCheck, error) {
 		return CorrectionCheck{}, ErrProtocol
 	}
 	report, err := ParseCheck(check)
-	if err != nil || report.CriterionID != 0 || report.Outcome == "invalidated" || report.SourceRevision == nil || report.SourceDigest == nil || validatePlanText(*report.SourceRevision, "source_revision") != nil || validatePlanText(*report.SourceDigest, "source_digest") != nil {
+	if err != nil || report.CriterionID != 0 || report.TestingStepID != 0 || report.Outcome == "invalidated" || report.SourceRevision == nil || report.SourceDigest == nil || validatePlanText(*report.SourceRevision, "source_revision") != nil || validatePlanText(*report.SourceDigest, "source_digest") != nil {
 		return CorrectionCheck{}, ErrProtocol
 	}
 	return CorrectionCheck{CheckReport: report, ReviewID: *review, Finding: *finding}, nil

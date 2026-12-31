@@ -38,12 +38,14 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 	if strings.HasPrefix(method, "check.") || strings.HasPrefix(method, "dependency.") || strings.HasPrefix(method, "requirement.") || strings.HasPrefix(method, "example.") || strings.HasPrefix(method, "criterion.") || strings.HasPrefix(method, "task.") || method == "session.context" || method == "session.history" || method == "step.start" || method == "comment.add" || method == "decision.add" {
 		task = queryTaskID(fields)
 		if method == "step.start" {
-			for _, selector := range []string{"delivery_task", "review_task"} {
+			count := 0
+			for _, selector := range []string{"delivery_task", "review_task", "testing_task"} {
 				if fields[selector] == nil {
 					continue
 				}
 				task = nil
-				if fields["task_id"] == nil && (fields["delivery_task"] == nil || fields["review_task"] == nil) {
+				count++
+				if fields["task_id"] == nil && count == 1 {
 					task = positiveID(fields[selector])
 				}
 			}
@@ -60,16 +62,21 @@ func beginQuery(ctx context.Context, track QueryTracker, method string, fields m
 		actor = taskActor(fields)
 	}
 	switch method {
-	case "checkpoint.set", "task.handoff", "task.check", "session.verify", "session.review", "task.review", "correction.add", "correction.check":
+	case "usage.add":
+		if report, err := ParseUsage(fields["report"]); err == nil {
+			actor, task = &report.Actor, report.TaskID
+			ctx = context.WithValue(ctx, stepKey{}, report.StepID)
+		}
+	case "checkpoint.patch", "checkpoint.set", "task.handoff", "task.check", "session.verify", "session.review", "task.review", "correction.add", "correction.check":
 		report := object(fields["report"])
-		if method == "checkpoint.set" {
+		if method == "checkpoint.set" || method == "checkpoint.patch" {
 			task = queryTaskID(report)
 		}
 		if reporter := report["reporter"]; reporter != nil {
 			actor = taskActor(map[string]json.RawMessage{"actor": reporter})
 		}
 	}
-	finish, err := track(ctx, session, strings.Replace(method, ".", "-", 1), task, actor, method == "session.history" && string(fields["commands"]) == "true", started)
+	finish, err := track(ctx, session, strings.Replace(method, ".", "-", 1), task, actor, method == "session.stats" || method == "session.history" && string(fields["commands"]) == "true", started)
 	if errors.Is(err, ErrSessionNotFound) {
 		return Invocation{}, nil
 	}
@@ -125,7 +132,7 @@ func validReviewTaskID(fields map[string]json.RawMessage, id int64, action strin
 
 func validDeliveryTask(fields map[string]json.RawMessage, task *TaskSummary, action string, completed, total int) bool {
 	if fields["delivery_task"] == nil {
-		return task == nil && action != "step-start"
+		return task == nil
 	}
 	delete(fields, "delivery_task")
 	if task == nil || task.Delivery == nil || !task.valid() || completed >= total {
@@ -142,7 +149,10 @@ func validDeliveryTask(fields map[string]json.RawMessage, task *TaskSummary, act
 	return false
 }
 
-func validDecision(revision *int64, approval *string, draft *PlanDraft, action string, total, completed int, reviewTaskID int64, delivery *TaskSummary) bool {
+func validDecision(revision *int64, approval *string, draft *PlanDraft, action string, total, completed int, reviewTaskID int64, delivery, testing *TaskSummary) bool {
+	if testing != nil && (delivery != nil || reviewTaskID != 0 || draft != nil && action != "session-resume" && action != "blocked" && action != "draft-decision" && action != "answer" && action != "revise") {
+		return false
+	}
 	if revision == nil {
 		return approval == nil && total == 0 && completed == 0 && (action == "import" || action == "finished" || action == "session-resume")
 	}
@@ -164,9 +174,9 @@ func validDecision(revision *int64, approval *string, draft *PlanDraft, action s
 	case "task-review":
 		return *approval == "approved" && completed > 0
 	case "verify", "review":
-		return *approval == "approved" && (completed == total || reviewTaskID > 0 && completed+1 == total || action == "verify" && delivery != nil)
+		return *approval == "approved" && (completed == total || reviewTaskID > 0 && completed+1 == total || action == "verify" && (delivery != nil || testing != nil))
 	case "step-start", "step-finish", "draft-decision":
-		return *approval == "approved" && (completed == total || delivery != nil)
+		return *approval == "approved" && (completed == total && action != "step-start" || delivery != nil || testing != nil)
 	case "session-finish":
 		return *approval == "approved" && completed == total
 	case "blocked":

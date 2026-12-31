@@ -86,6 +86,8 @@ func execute(op cli.Operation) error {
 		return taskMove(ctx, op)
 	case "task-delete":
 		return taskDelete(ctx, op)
+	case "check-batch":
+		return checkBatch(ctx, op)
 	case "check-edit":
 		return checkEdit(ctx, op)
 	case "check-delete":
@@ -140,6 +142,8 @@ func execute(op cli.Operation) error {
 		return sessionPause(ctx, op)
 	case "session-resume":
 		return sessionResume(ctx, op)
+	case "checkpoint-patch":
+		return checkpointPatch(ctx, op)
 	case "checkpoint-set":
 		return checkpointSet(ctx, op)
 	case "checkpoint-show":
@@ -156,8 +160,16 @@ func execute(op cli.Operation) error {
 		return sessionContext(ctx, op)
 	case "session-next":
 		return sessionNext(ctx, op)
+	case "usage-summary":
+		return usageSummary(ctx, op)
+	case "usage-list":
+		return usageList(ctx, op)
+	case "usage-add":
+		return usageAdd(ctx, op)
 	case "session-verify":
 		return sessionVerify(ctx, op)
+	case "session-stats":
+		return sessionStats(ctx, op)
 	case "session-status":
 		return sessionStatus(ctx, op)
 	case "step-finish":

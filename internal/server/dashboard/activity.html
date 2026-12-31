@@ -48,12 +48,14 @@
         {{range .Answers}}<p>Question {{.QuestionID}} · {{if .OptionID}}{{.OptionID}}. {{.Label}}{{else}}Other {{.Text}}{{end}}</p>{{end}}
         {{with .Reason}}<p>{{.}}</p>{{end}}
         {{with .Review}}{{template "review" .}}{{end}}
+        {{with .Testing}}<p>{{.Summary}} · Decision #{{.ReviewID}} · {{.Revision}} · {{.Digest}}</p>{{end}}
         {{with .Checkpoint}}{{template "checkpoint" .}}{{end}}
         {{with .TaskReview}}{{template "taskReview" .}}{{end}}
         {{with .CorrectionBatch}}<h3>Review #{{.ReviewID}}</h3>{{range .Corrections}}<p>Finding #{{.Finding}} · {{.Location}} · {{.Trigger}} · {{.Check}}</p>{{end}}{{end}}
         {{with .CorrectionCheck}}<h3>Review #{{.ReviewID}} · finding #{{.Finding}}</h3>{{template "check" .CheckSummary}}<p>Source revision · {{.SourceRevision}}</p><p>Source digest · {{.SourceDigest}}</p>{{end}}
         {{with .CheckReport}}
         <h3>Agent report</h3>
+        {{with .TestingStepID}}<p>Testing step #{{.}}</p>{{end}}
         {{template "check" .CheckSummary}}
         <p>Started {{template "time" .StartedAt}}</p>
         {{with .SourceRevision}}<p>Source revision · {{.}}</p>{{end}}

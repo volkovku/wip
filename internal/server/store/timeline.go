@@ -123,6 +123,10 @@ func readEventRange(ctx context.Context, tx *sql.Tx, id string, filter *int64, e
 		}
 		if activity != nil {
 			switch event.Kind {
+			case "testing-task-added":
+				if err := json.Unmarshal(activity, &event.Testing); err != nil {
+					return nil, err
+				}
 			case "task-review":
 				report, err := rpc.ParseTaskReview(activity)
 				if err != nil {

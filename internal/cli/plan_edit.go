@@ -34,6 +34,7 @@ func registerEditor(command func(string, string, string, *Operation) *cobra.Comm
 			p.SessionID = op.SessionID
 			if name == "task-add" {
 				p.ReviewTask, _ = cmd.Flags().GetBool("review-task")
+				p.TestingTask, _ = cmd.Flags().GetBool("testing-task")
 				for _, field := range []struct {
 					name string
 					dest *int64
@@ -138,9 +139,10 @@ func registerEditor(command func(string, string, string, *Operation) *cobra.Comm
 	goal := register("plan-edit", "Change the plan goal or description", "")
 	goal.Flags().String("goal", "", "Single-line plan goal")
 	goal.Flags().String("description", "", "Plan description (empty to clear)")
-	addTask := register("task-add", "Append a task to the plan", "")
+	addTask := register("task-add", "Append a plan task or track review or repeat final testing", "")
 	addTask.Flags().Bool("review-task", false, "Track the current review round or a finding on the approved plan")
-	addTask.Flags().String("review-id", "", "Review decision event ID for a correction")
+	addTask.Flags().Bool("testing-task", false, "Register repeat final testing after corrections with --review-id")
+	addTask.Flags().String("review-id", "", "Review decision event ID for a correction or repeat testing")
 	addTask.Flags().String("finding", "", "Original finding number for a correction")
 	addTask.Flags().String("requires", "", "Prerequisite task ID in the current proposal")
 	for _, cmd := range []*cobra.Command{addTask, register("task-edit", "Change a task summary or details", "<task_id>")} {

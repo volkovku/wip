@@ -104,6 +104,7 @@ func TestDashboardDeleteSession(t *testing.T) {
 	postDeletion(t, target, origin, token, 404)
 	dashboardPage(t, page, 404, "/dashboard/")
 	dashboardPage(t, page+"/plan?revision=1", 404, "no longer exists", "/dashboard/")
+	dashboardPage(t, page+"/stats", 404, "no longer exists", "/dashboard/")
 	dashboardPage(t, target, 404)
 	if got := dashboardPage(t, origin+"/dashboard/", 200, second); strings.Contains(got, first) {
 		t.Fatal("deleted session listed")

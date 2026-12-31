@@ -26,6 +26,9 @@ func sessionNext(ctx context.Context, op cli.Operation) error {
 	if task := result.DeliveryTask; task != nil {
 		text += fmt.Sprintf("#%d %s %s\n", task.TaskID, task.Status, taskLabel(*task, time.Now()))
 	}
+	if task := result.TestingTask; task != nil {
+		text += fmt.Sprintf("#%d %s %s\n", task.TaskID, task.Status, taskLabel(*task, time.Now()))
+	}
 	if a := result.ReviewAttempt; a != nil {
 		text += fmt.Sprintf("Review · %s · step %d · started %s\n", a.Actor, a.StepID, a.StartedAt)
 	}

@@ -23,6 +23,7 @@ type CheckSummary struct {
 }
 
 type CheckReport struct {
+	TestingStepID int64 `json:"testing_step_id,omitempty"`
 	CheckSummary
 	Revision       int64     `json:"revision"`
 	StartedAt      string    `json:"started_at"`
@@ -55,11 +56,18 @@ type CheckWriter func(context.Context, CheckParams, time.Time, json.RawMessage) 
 
 func ParseCheck(raw []byte) (CheckReport, error) {
 	var report CheckReport
-	if jsonv2.Unmarshal(raw, &report, jsonv2.RejectUnknownMembers(true)) != nil || report.Revision <= 0 || !report.CheckSummary.valid() {
+	if jsonv2.Unmarshal(raw, &report, jsonv2.RejectUnknownMembers(true)) != nil || report.Revision <= 0 {
+		return CheckReport{}, ErrProtocol
+	}
+	return validateCheck(raw, report)
+}
+
+func validateCheck(raw []byte, report CheckReport) (CheckReport, error) {
+	if !report.CheckSummary.valid() {
 		return CheckReport{}, ErrProtocol
 	}
 	fields := object(raw)
-	if fields["criterion_id"] != nil && report.CriterionID <= 0 {
+	if fields["testing_step_id"] != nil && report.TestingStepID <= 0 || fields["criterion_id"] != nil && report.CriterionID <= 0 {
 		return CheckReport{}, ErrProtocol
 	}
 	for _, value := range fields {

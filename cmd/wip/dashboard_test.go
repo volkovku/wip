@@ -233,14 +233,14 @@ func TestDashboard(t *testing.T) {
 		previousSalt = parts[4]
 	}
 	origin = start()
-	for _, path := range []string{"/dashboard/", "/dashboard/session/" + second + "/activity", "/dashboard/events", "/dashboard/index.js", "/dashboard/style.css", "/dashboard/tabler.min.css"} {
+	for _, path := range []string{"/dashboard/", "/dashboard/session/" + second + "/activity", "/dashboard/session/" + second + "/stats", "/dashboard/events", "/dashboard/index.js", "/dashboard/time.js", "/dashboard/style.css", "/dashboard/tabler.min.css"} {
 		if resp := request(path, "", "", nil, 401); !strings.HasPrefix(resp.Header.Get("WWW-Authenticate"), "Basic ") {
 			t.Fatal("missing Basic challenge")
 		}
 		request(path, "wip", strings.TrimSpace(password), nil, 401)
 		request(path, "other", password, nil, 401)
 	}
-	for _, path := range []string{"/dashboard/index.js", "/dashboard/style.css", "/dashboard/tabler.min.css"} {
+	for _, path := range []string{"/dashboard/index.js", "/dashboard/time.js", "/dashboard/style.css", "/dashboard/tabler.min.css"} {
 		get(path, 200)
 	}
 	css := get("/dashboard/tabler.min.css", 200)

@@ -44,7 +44,7 @@ bash scripts/test-dashboard.sh --quick --case timers
 bash scripts/test-dashboard.sh --full --evidence
 ```
 
-With no arguments the wrapper runs the full suite against `./wip`. A positional binary path overrides that default. Quick mode runs both focused cases unless `--case` selects one. Approval checks project filters, queued requests, live focus and approval before and after reload. Timers checks active, paused, idle and finished states. Both use 1440 and 320 CSS pixels. Full mode includes translation and checks all seven widths. Each scenario reports elapsed milliseconds.
+With no arguments the wrapper runs the full suite against `./wip`. A positional binary path overrides that default. Quick mode runs both focused cases unless `--case` selects one. Approval checks project filters, queued requests, live focus and approval before and after reload. Timers checks active, paused, idle and finished states. It also follows Statistics by keyboard, checks retry details, pages through attempts and reloads a completed report. Both use 1440 and 320 CSS pixels. Full mode includes translation and checks all seven widths. Each scenario reports elapsed milliseconds.
 
 On a failed browser assertion the wrapper retains a screenshot and prints its path. Use `--evidence` to retain screenshots on success too. Setting `WIP_BROWSER_EVIDENCE` to a private directory outside the checkout enables capture and creates a fresh screenshot subdirectory there.
 

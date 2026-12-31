@@ -30,16 +30,9 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	if err != nil {
 		return nil, err
 	}
-	invocation := step.invocation
-	if invocation == 0 {
-		invocation = rpc.InvocationID(ctx)
-	}
-	if invocation == 0 {
-		err = tx.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,task_id,step_id,actor_id,command,started_at,origin,outcome)
- VALUES (?,?,?,?,?,?,'server','running') RETURNING invocation_id`, session, step.TaskID, step.stepID(), step.actor, command, started.UnixMicro()).Scan(&invocation)
-		if err != nil {
-			return nil, err
-		}
+	invocation, err := transitionInvocation(ctx, tx, step, command, started)
+	if err != nil {
+		return nil, err
 	}
 	if command == "task-start" {
 		_, err = tx.ExecContext(ctx, `INSERT INTO events(session_id,task_id,actor_id,invocation_id,recorded_at,kind,revision)
@@ -85,6 +78,12 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	if update, ok := payload.(*rpc.SessionUpdate); ok {
 		update.EventID = event
 	}
+	if patch, ok := payload.(patchedCheckpoint); ok {
+		if err := saveCheckpoint(ctx, tx, patch.checkpoint, event); err != nil {
+			return nil, err
+		}
+		payload = rpc.CheckpointConfirmation{StartResult: patch.checkpoint.StartResult, Revision: patch.checkpoint.Report.Revision, EventID: event}
+	}
 	if checkpoint, ok := payload.(*rpc.CheckpointResult); ok {
 		if err := saveCheckpoint(ctx, tx, checkpoint, event); err != nil {
 			return nil, err
@@ -100,7 +99,7 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 			}
 		}
 	}
-	if kind == "review-task-added" || kind == "step-started" && step.activity != nil {
+	if kind == "review-task-added" || kind == "testing-task-added" || kind == "step-started" && step.activity != nil {
 		record := &rpc.ReviewActivityResult{StartResult: rpc.StartResult{SessionID: session, ProjectID: step.ProjectID}, TaskID: step.TaskID, Revision: *step.revision}
 		if err := saveActivity(ctx, tx, record, step.activity, event); err != nil {
 			return nil, err
@@ -119,6 +118,9 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 	if err := interruptStaleReview(ctx, tx, &step, at, invocation, kind); err != nil {
 		return nil, err
 	}
+	if err := supersedeTesting(ctx, tx, session, at, invocation, kind); err != nil {
+		return nil, err
+	}
 	if len(step.editedTasks) > 1 {
 		if err := checkPlanTaskSizes(ctx, tx, session, step.revision); err != nil {
 			return nil, err
@@ -134,16 +136,40 @@ func transition(ctx context.Context, db *sql.DB, now func() time.Time, started t
 		}
 	}
 	result, err := json.Marshal(payload)
-	if err != nil || !rpc.ResultFits(id, result) {
-		return nil, err
-	}
-	if _, err := tx.ExecContext(ctx, "UPDATE sessions SET last_activity_at=max(last_activity_at,?) WHERE session_id=?", at, session); err != nil {
-		return nil, err
-	}
-	end := now()
-	var updated int64
-	err = tx.QueryRowContext(ctx, `UPDATE command_invocations SET task_id=?,step_id=?,finished_at=?,duration_ms=?,outcome='succeeded',response_bytes=? WHERE session_id=? AND invocation_id=? AND outcome='running' RETURNING invocation_id`, step.TaskID, step.stepID(), max(end.UnixMicro(), started.UnixMicro()), max(0, end.Sub(started).Milliseconds()), len(result), session, invocation).Scan(&updated)
 	if err != nil {
+		return nil, err
+	}
+	return finishTransition(ctx, tx, now, started, id, step, invocation, at, result, true)
+}
+
+func transitionInvocation(ctx context.Context, tx *sql.Tx, step transitionScope, command string, started time.Time) (int64, error) {
+	session := step.SessionID
+	var err error
+	invocation := step.invocation
+	if invocation == 0 {
+		invocation = rpc.InvocationID(ctx)
+	}
+	if invocation == 0 {
+		err = tx.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,task_id,step_id,actor_id,command,started_at,origin,outcome)
+ VALUES (?,?,?,?,?,?,'server','running') RETURNING invocation_id`, session, step.TaskID, step.stepID(), step.actor, command, started.UnixMicro()).Scan(&invocation)
+		if err != nil {
+			return 0, err
+		}
+	}
+	return invocation, nil
+}
+
+func finishTransition(ctx context.Context, tx *sql.Tx, now func() time.Time, started time.Time, id json.RawMessage, step transitionScope, invocation, at int64, result json.RawMessage, changed bool) (json.RawMessage, error) {
+	if !rpc.ResultFits(id, result) {
+		return nil, nil
+	}
+	session := step.SessionID
+	if changed {
+		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET last_activity_at=max(last_activity_at,?) WHERE session_id=?", at, session); err != nil {
+			return nil, err
+		}
+	}
+	if err := completeInvocation(ctx, tx, session, invocation, step.TaskID, step.stepID(), started, now(), len(result)); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {

@@ -47,6 +47,9 @@ func sessionHistory(ctx context.Context, op cli.Operation) error {
 		}
 		fmt.Fprintln(&text)
 		writeAnswers(&text, event.Answers)
+		if r := event.Testing; r != nil {
+			fmt.Fprintf(&text, "%s · decision #%d · %s · %s\n", r.Summary(), r.ReviewID, cli.TerminalText(r.Revision), cli.TerminalText(r.Digest))
+		}
 		if event.Text != "" {
 			fmt.Fprintln(&text, cli.TerminalText(event.Text))
 		}
@@ -77,6 +80,9 @@ func sessionHistory(ctx context.Context, op cli.Operation) error {
 			}
 		}
 		if report := event.CheckReport; report != nil {
+			if report.TestingStepID != 0 {
+				fmt.Fprintf(&text, "Testing step #%d\n", report.TestingStepID)
+			}
 			writeReports(&text, []rpc.CheckSummary{report.CheckSummary})
 			fmt.Fprintln(&text, "Started", report.StartedAt)
 			for _, field := range []struct {

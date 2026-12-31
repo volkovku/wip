@@ -34,23 +34,27 @@ func SetCheckpoint(db *sql.DB, now func() time.Time) rpc.CheckpointWriter {
 			if err != nil {
 				return nil, err
 			}
-			if source != nil && source.Revision != report.BaseCommit {
-				return nil, rpc.ErrSourceConflict
-			}
-			if report.TaskID != 0 {
-				if _, err := view.taskDefinition(ctx, tx, report.TaskID); err != nil {
-					if err == sql.ErrNoRows {
-						return nil, rpc.ErrTaskNotFound
-					}
-					return nil, err
-				}
-				scope.TaskID = &report.TaskID
-			}
-			scope.actor = &report.Reporter
-			scope.revision = &report.Revision
-			return &rpc.CheckpointResult{StartResult: view.StartResult, Report: report}, nil
+			return prepareCheckpoint(ctx, tx, scope, view, report, source)
 		})
 	}
+}
+
+func prepareCheckpoint(ctx context.Context, tx *sql.Tx, scope *transitionScope, view planView, report *rpc.CheckpointReport, source *rpc.Source) (*rpc.CheckpointResult, error) {
+	if source != nil && source.Revision != report.BaseCommit {
+		return nil, rpc.ErrSourceConflict
+	}
+	if report.TaskID != 0 {
+		if _, err := view.taskDefinition(ctx, tx, report.TaskID); err != nil {
+			if err == sql.ErrNoRows {
+				return nil, rpc.ErrTaskNotFound
+			}
+			return nil, err
+		}
+		scope.TaskID = &report.TaskID
+	}
+	scope.actor = &report.Reporter
+	scope.revision = &report.Revision
+	return &rpc.CheckpointResult{StartResult: view.StartResult, Report: report}, nil
 }
 
 func saveCheckpoint(ctx context.Context, tx *sql.Tx, result *rpc.CheckpointResult, event int64) error {

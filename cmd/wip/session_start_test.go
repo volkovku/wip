@@ -160,34 +160,7 @@ func TestSessionStartAliases(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	path := home + "/runtime/wip/server.json"
-	record := []byte(`{"endpoint":"` + server.URL + `/rpc","credential":"` + key + `"}`)
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, record, 0600); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := net.Listen("unix", scope)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan struct{})
-	defer func() {
-		owner.Close()
-		<-done
-	}()
-	go func() {
-		defer close(done)
-		for {
-			conn, err := owner.Accept()
-			if err != nil {
-				return
-			}
-			fmt.Fprintf(conn, "%x", sha256.Sum256(record))
-			conn.Close()
-		}
-	}()
+	registerTestOwner(t, home, scope, server.URL, key)
 	cmd := func(name string) *exec.Cmd {
 		return command(t, binary, home, home+"/data", name, "--project-id", " ader ", "--issue", " prompt ", "--branch", " feature ", "--working-tree", " /missing ", "--json")
 	}
@@ -202,4 +175,33 @@ func TestSessionStartAliases(t *testing.T) {
 	if calls.Load() != 5 {
 		t.Fatalf("calls %d", calls.Load())
 	}
+}
+
+func registerTestOwner(t *testing.T, home, scope, url, key string) {
+	t.Helper()
+	path := home + "/runtime/wip/server.json"
+	record := []byte(`{"endpoint":"` + url + `/rpc","credential":"` + key + `"}`)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, record, 0600); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := net.Listen("unix", scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	t.Cleanup(func() { owner.Close(); <-done })
+	go func() {
+		defer close(done)
+		for {
+			conn, err := owner.Accept()
+			if err != nil {
+				return
+			}
+			fmt.Fprintf(conn, "%x", sha256.Sum256(record))
+			conn.Close()
+		}
+	}()
 }

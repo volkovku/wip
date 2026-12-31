@@ -237,3 +237,56 @@
 #plan-answers .form-control {
   max-width: 36rem;
 }
+
+.statistics .stats-grid,
+.statistics .stats-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.statistics .stats-columns {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+}
+
+.statistics .stats-grid > div {
+  padding: 1rem;
+  background: var(--tblr-bg-surface);
+  border-radius: var(--tblr-border-radius);
+}
+
+.statistics .stats-grid dd {
+  font-size: 1.25rem;
+  margin: 0;
+}
+
+.statistics .stats-list > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .25rem 1rem;
+  padding: .375rem 0;
+}
+
+.statistics .stats-list dt {
+  min-width: 0;
+  font-weight: normal;
+}
+
+.statistics .stats-list dd {
+  margin: 0;
+}
+
+.statistics [data-us] {
+  font-variant-numeric: tabular-nums;
+}
+
+.statistics > section {
+  margin-bottom: 1rem;
+}
+
+.statistics article > div + div {
+  margin-top: .25rem;
+}

@@ -7,6 +7,7 @@
   <title>{{if .Activity}}Activity · {{end}}{{.Next.Goal}} · wip</title>
   <link rel="stylesheet" href="/dashboard/tabler.min.css">
   <link rel="stylesheet" href="/dashboard/style.css">
+  <script defer src="/dashboard/time.js"></script>
   <script defer src="/dashboard/index.js"></script>
   {{if not .Activity}}  <script defer src="/dashboard/duration.js"></script>{{end}}
 </head>
@@ -27,6 +28,7 @@
       <h1 class="mb-0">{{.Next.Goal}}</h1>
       <div class="d-flex flex-wrap gap-2 align-items-center">
         <a class="btn" id="activity-link" href="/dashboard/session/{{.Status.SessionID}}/activity">Activity</a>
+        <a class="btn" id="statistics-link" href="/dashboard/session/{{.Status.SessionID}}/stats">Statistics</a>
       {{if .Revisions}}
       <form class="d-flex flex-wrap gap-2 align-items-center" action="/dashboard/session/{{.Status.SessionID}}/plan" target="_blank">
         <label for="revision">Revision</label>
@@ -74,9 +76,13 @@
             {{if .Shared}}<details class="list-group-item" id="shared"><summary>Shared requirements and checks</summary>{{range .Shared}}{{template "section" .}}{{end}}</details>{{end}}
             {{range .Tasks}}
             <details class="list-group-item" id="task-{{.ID}}">
-              <summary><span>#{{.ID}} {{if .ReviewMarker}}[review] {{end}}{{if .Delivery}}[delivery] {{end}}{{.Summary}}</span>{{$taskID := .ID}}{{with index $.Progress .ID}}<span data-progress="{{$taskID}}" class="badge {{if eq .State "active"}}bg-blue-lt{{else if eq .State "closed"}}bg-green-lt{{else if eq .State "blocked"}}bg-yellow-lt{{else}}bg-secondary-lt{{end}}"{{with .Since}} data-since="{{.}}"{{end}}>{{.Text}}</span>{{end}}{{with .Delivery}}{{if .Actor}} <span class="text-secondary">{{.Actor}}</span>{{end}}{{end}}</summary>
+              <summary><span>#{{.ID}} {{if .ReviewMarker}}[review] {{end}}{{if .Testing}}[testing] {{end}}{{if .Delivery}}[delivery] {{end}}{{.Summary}}</span>{{$taskID := .ID}}{{with index $.Progress .ID}}<span data-progress="{{$taskID}}" class="badge {{if eq .State "active"}}bg-blue-lt{{else if eq .State "closed"}}bg-green-lt{{else if eq .State "blocked"}}bg-yellow-lt{{else}}bg-secondary-lt{{end}}"{{with .Since}} data-since="{{.}}"{{end}}>{{.Text}}</span>{{end}}{{with .Delivery}}{{if .Actor}} <span class="text-secondary">{{.Actor}}</span>{{end}}{{end}}{{with .Testing}}{{with .Attempt}} <span class="text-secondary">{{.Actor}} · step {{.StepID}} {{.Outcome}}</span>{{end}}{{end}}</summary>
               {{with .Delivery}}
               <p>Review #{{.ReviewID}} · Destination {{.Destination}}</p>
+              {{end}}
+              {{with .Testing}}
+              <p>Decision #{{.ReviewID}} · {{.Revision}} · {{.Digest}}</p>
+              {{if .Superseded}}<p>Superseded</p>{{end}}
               {{end}}
               {{with .ReviewMarker}}
                 {{with .ReviewAttempt}}<p>Review · {{.Actor}} · step {{.StepID}}</p>{{end}}
@@ -117,6 +123,7 @@
             {{with .Review}}{{template "review" .}}{{else}}<p>No review recorded</p>{{end}}
               </div>
         </div>
+        {{template "usage" .Usage}}
       </aside>
     </div>
   </main>

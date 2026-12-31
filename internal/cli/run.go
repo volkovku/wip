@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -14,37 +15,41 @@ import (
 
 // Operation carries validated CLI inputs. Local startup has an empty Method.
 type Operation struct {
-	View         string
-	Answers      bool
-	Activity     string
-	Edit         rpc.PlanEdit
-	Text         string
-	Commands     bool
-	Stdin        bool
-	Report       *rpc.Handoff
-	Check        rpc.CheckReport
-	Review       *rpc.ReviewReport
-	Checkpoint   *rpc.CheckpointReport
-	Reason       string
-	Actor        string
-	Delivery     string
-	DeliveryTask *int64
-	ReviewTask   *int64
-	PlanFile     string
-	Revision     *int64
-	IfVersion    *int64
-	StepID       int64
-	Outcome      string
-	Name         string
-	TaskID       *int64
-	Command      string
-	Method       string
-	JSON         bool
-	ProjectID    string
-	Issue        string
-	Branch       string
-	WorkingTree  string
-	SessionID    string
+	View          string
+	Stats         rpc.StatsParams
+	Usage         rpc.UsageReport
+	UsageSelector rpc.UsageSelector
+	Answers       bool
+	Activity      string
+	Edit          rpc.PlanEdit
+	Text          string
+	Commands      bool
+	Stdin         bool
+	Report        *rpc.Handoff
+	Check         rpc.CheckReport
+	Review        *rpc.ReviewReport
+	Checkpoint    *rpc.CheckpointReport
+	Reason        string
+	Actor         string
+	Delivery      string
+	DeliveryTask  *int64
+	ReviewTask    *int64
+	TestingTask   *int64
+	PlanFile      string
+	Revision      *int64
+	IfVersion     *int64
+	StepID        int64
+	Outcome       string
+	Name          string
+	TaskID        *int64
+	Command       string
+	Method        string
+	JSON          bool
+	ProjectID     string
+	Issue         string
+	Branch        string
+	WorkingTree   string
+	SessionID     string
 }
 
 const usage = `Usage:
@@ -220,13 +225,15 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 	}
 
 	step := &Operation{}
-	open := command("step-start", "step.start", "Start a named step", step)
+	open := command("step-start", "step.start", "Start a named step or a selected task attempt", step)
+	open.Long = "For repeat final testing use the selected task ID and exact summary from session-next --json. Use --testing-task with --actor tdd. For a retry keep the task ID and start a fresh step."
 	open.Use = "step-start <name>"
 	open.Flags().StringVar(&step.SessionID, "session-id", "", "Session UUID")
 	open.Flags().String("task-id", "", "Open task ID in the selected session")
 	open.Flags().String("delivery-task", "", "Delivery task ID from the current final review")
 	open.Flags().String("review-task", "", "Review round or correction task ID")
-	open.Flags().StringVar(&step.Actor, "actor", "", "Actor for a delivery or review attempt")
+	open.Flags().String("testing-task", "", "Repeat final testing task ID (requires --actor tdd)")
+	open.Flags().StringVar(&step.Actor, "actor", "", "Actor for a delivery, review or testing attempt")
 	oneArgument := func(cmd *cobra.Command, args []string) error {
 		if err := validateFlags(cmd); err != nil {
 			return err
@@ -377,7 +384,13 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 			return fmt.Errorf("step name must be nonblank UTF-8")
 		}
 		step.Name = args[0]
-		if cmd.Flags().Changed("review-task") {
+		if cmd.Flags().Changed("testing-task") {
+			id, err := positiveID(cmd.Flags().Lookup("testing-task").Value.String())
+			if err != nil || cmd.Flags().Changed("task-id") || cmd.Flags().Changed("review-task") || cmd.Flags().Changed("delivery-task") || step.Actor != "tdd" {
+				return fmt.Errorf("--testing-task requires a positive ID and --actor tdd without another task selector")
+			}
+			step.TestingTask = &id
+		} else if cmd.Flags().Changed("review-task") {
 			id, err := positiveID(cmd.Flags().Lookup("review-task").Value.String())
 			if err != nil || cmd.Flags().Changed("task-id") || cmd.Flags().Changed("delivery-task") || !rpc.ValidReviewActor(step.Actor) {
 				return fmt.Errorf("--review-task requires a positive ID and --actor tdd or review, without --task-id or --delivery-task")
@@ -390,7 +403,7 @@ func RunWithReporting(args []string, out, diagnostics io.Writer, execute func(Op
 			}
 			step.DeliveryTask = &id
 		} else if cmd.Flags().Changed("actor") {
-			return fmt.Errorf("--actor requires --delivery-task or --review-task")
+			return fmt.Errorf("--actor requires --delivery-task, --review-task or --testing-task")
 		}
 		if cmd.Flags().Changed("task-id") {
 			raw, _ := cmd.Flags().GetString("task-id")
@@ -514,6 +527,7 @@ Valid plans exit 0. The status is questions for a preliminary round, ready for a
 when criteria need task IDs. Invalid plans and runtime failures exit 1.`
 	closeStep := &Operation{}
 	finish := command("step-finish", "step.finish", "Finish an open step", closeStep)
+	finish.Long = "For repeat final testing use succeeded only after all required checks pass. Use failed, cancelled or interrupted to release the attempt for a retry."
 	finish.Use = "step-finish <step_id>"
 	finish.Flags().StringVar(&closeStep.SessionID, "session-id", "", "Session UUID")
 	finish.Flags().StringVar(&closeStep.Outcome, "outcome", "", "Outcome (succeeded, failed, cancelled or interrupted)")
@@ -610,8 +624,12 @@ when criteria need task IDs. Invalid plans and runtime failures exit 1.`
 		return validateSessionID(history.SessionID)
 	}
 	checkpointCommands(command, oneArgument)
+	checkBatchCommand(command, oneArgument)
+	registerUsageAdd(command, oneArgument)
+	registerUsageRead(command)
 	compact := &Operation{}
 	compactCmd := command("session-context", "session.context", "Show handoff context and outstanding checks", compact)
+	compactCmd.Long = "Use --view verify for outstanding checks and ordinary named steps. For repeat final testing match testing_task.testing.attempt.step_id with the returned step ID before reporting."
 	compactCmd.Flags().StringVar(&compact.SessionID, "session-id", "", "Session UUID")
 	compactCmd.Flags().String("task-id", "", "Select a task without changing the recommendation")
 	compactCmd.Flags().StringVar(&compact.View, "view", "", "Include task, verify, review or delivery details")
@@ -634,6 +652,7 @@ when criteria need task IDs. Invalid plans and runtime failures exit 1.`
 	nextCmd.PreRunE = func(cmd *cobra.Command, args []string) error { return validateSessionID(next.SessionID) }
 	verify := &Operation{}
 	verifyCmd := command("session-verify", "session.verify", "Save an agent's session check report", verify)
+	verifyCmd.Long = "For registered repeat final testing include the active testing_step_id, source_revision and source_digest in the report. Use reporter tdd and the approved revision. The returned step_id identifies the check itself."
 	verifyCmd.Use = "session-verify <report>"
 	verifyCmd.Args = oneArgument
 	verifyCmd.Flags().StringVar(&verify.SessionID, "session-id", "", "Session UUID")
@@ -701,6 +720,32 @@ when criteria need task IDs. Invalid plans and runtime failures exit 1.`
 	exportCmd := command("session-export", "session.export", "Export session progress, plan and review evidence", export)
 	exportCmd.Flags().StringVar(&export.SessionID, "session-id", "", "Session UUID")
 	exportCmd.PreRunE = func(cmd *cobra.Command, args []string) error { return validateSessionID(export.SessionID) }
+	stats := &Operation{}
+	statsCmd := command("session-stats", "session.stats", "Show session time and activity statistics", stats)
+	statsCmd.Flags().StringVar(&stats.SessionID, "session-id", "", "Session UUID")
+	statsCmd.Flags().String("page", "", "Positive detail page number (default 1)")
+	statsCmd.Flags().String("stage", "", "Filter details by stage")
+	statsCmd.Long = "Show session time and activity statistics. Page through events with --page and filter details with --stage. Stage keys are " + strings.Join(rpc.StatsStages[:], ", ") + "."
+	statsCmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+		if err := validateSessionID(stats.SessionID); err != nil {
+			return err
+		}
+		if cmd.Flags().Changed("page") {
+			page, err := positiveID(cmd.Flags().Lookup("page").Value.String())
+			if err != nil {
+				return fmt.Errorf("page must be a positive decimal integer")
+			}
+			stats.Stats.Page = page
+		}
+		if cmd.Flags().Changed("stage") {
+			stage := cmd.Flags().Lookup("stage").Value.String()
+			if !slices.Contains(rpc.StatsStages[:], stage) {
+				return fmt.Errorf("unknown statistics stage")
+			}
+			stats.Stats.Stage = stage
+		}
+		return nil
+	}
 	status := &Operation{}
 	show := command("session-status", "session.status", "Show session status", status)
 	show.Flags().StringVar(&status.SessionID, "session-id", "", "Session UUID")

@@ -7,7 +7,7 @@ import (
 )
 
 func CheckTask(ctx context.Context, endpoint, credential string, params CheckParams) (CheckResult, error) {
-	if params.TaskID == nil {
+	if params.TaskID == nil || params.Report.TestingStepID != 0 {
 		return CheckResult{}, ErrProtocol
 	}
 	return sendCheck(ctx, endpoint, credential, "task.check", params)
@@ -15,7 +15,7 @@ func CheckTask(ctx context.Context, endpoint, credential string, params CheckPar
 
 func taskCheck(ctx context.Context, fields map[string]json.RawMessage, write CheckWriter, started time.Time, id json.RawMessage, invocation int64) (json.RawMessage, *Error) {
 	report, err := ParseCheck(fields["report"])
-	if err != nil || fields["actor"] != nil {
+	if err != nil || fields["actor"] != nil || report.TestingStepID != 0 {
 		return nil, &Error{CodeInvalidParams, "Invalid params"}
 	}
 	delete(fields, "report")

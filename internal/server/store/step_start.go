@@ -22,6 +22,9 @@ func StartStep(db *sql.DB, now func() time.Time) rpc.StepStarter {
 			if params.ReviewTask != nil {
 				return startReviewStep(ctx, tx, step, at, params)
 			}
+			if params.TestingTask != nil {
+				return startTestingStep(ctx, tx, step, at, params)
+			}
 			if params.DeliveryTask != nil {
 				return startDelivery(ctx, tx, step, at, params)
 			}

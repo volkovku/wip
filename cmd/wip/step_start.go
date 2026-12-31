@@ -13,7 +13,7 @@ import (
 )
 
 func stepStart(ctx context.Context, op cli.Operation) error {
-	result, err := bootstrap.StartStep(ctx, rpc.StepStartParams{SessionID: op.SessionID, Name: op.Name, TaskID: op.TaskID, DeliveryTask: op.DeliveryTask, ReviewTask: op.ReviewTask, Actor: op.Actor})
+	result, err := bootstrap.StartStep(ctx, rpc.StepStartParams{SessionID: op.SessionID, Name: op.Name, TaskID: op.TaskID, DeliveryTask: op.DeliveryTask, ReviewTask: op.ReviewTask, TestingTask: op.TestingTask, Actor: op.Actor})
 	return writeStepStart(op.JSON, result, err)
 }
 
@@ -32,6 +32,8 @@ func stepError(err error) error {
 	var rejected *rpc.Error
 	if errors.As(err, &rejected) {
 		switch rejected.Code {
+		case rpc.CodeMethodNotFound:
+			return errors.New("Method not found")
 		case rpc.CodeStaleRevision:
 			return rpc.ErrStaleRevision
 		case rpc.CodeSessionNotFound:

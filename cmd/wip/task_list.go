@@ -54,6 +54,22 @@ func taskLabel(task rpc.TaskSummary, now time.Time) string {
 		}
 		return text
 	}
+	if round := task.Testing; round != nil {
+		text = fmt.Sprintf("[testing] %s · decision #%d", text, round.ReviewID)
+		if a := round.Attempt; a != nil {
+			text += fmt.Sprintf(" · %s · step %d", a.Actor, a.StepID)
+			if a.Outcome != "" {
+				text += " · " + a.Outcome
+			}
+		}
+		if task.Work != nil {
+			text += " · " + workAt(task.Work, now)
+		}
+		if round.Superseded {
+			text += " · superseded"
+		}
+		return text
+	}
 	if !task.ReviewTask {
 		return text
 	}

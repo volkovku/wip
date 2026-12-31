@@ -312,6 +312,12 @@ func (result SessionContext) validNamedSteps(raw json.RawMessage) bool {
 		if task.ReviewAttempt != nil {
 			seen[task.ReviewAttempt.StepID] = true
 		}
+		if task.Testing != nil && task.Testing.Attempt != nil {
+			seen[task.Testing.Attempt.StepID] = true
+		}
+	}
+	if task := result.TestingTask; task != nil && task.Testing.Attempt != nil {
+		seen[task.Testing.Attempt.StepID] = true
 	}
 	if task := result.DeliveryTask; task != nil && task.Delivery != nil {
 		seen[task.Delivery.StepID] = true

@@ -200,7 +200,7 @@ func TestSessionCommandTracking(t *testing.T) {
 	now := func() time.Time { return time.UnixMicro(stepEpoch) }
 	_, db := stepServer(t, now)
 	server := rpc.Handler(endpoint, credential, func() {}, rpc.SessionMethods{History: store.History(db), TrackQuery: store.TrackQuery(db, now)})
-	methods := []string{"task.add", "task.edit", "task.delete", "task.move", "dependency.add", "dependency.remove", "dependency.list", "requirement.add", "requirement.edit", "requirement.delete", "requirement.list", "criterion.add", "criterion.edit", "criterion.delete", "criterion.list", "criterion.map", "example.add", "example.edit", "example.delete", "example.list", "session.pause", "session.resume", "session.finish", "session.review", "comment.add", "decision.add", "plan.import", "plan.preview", "plan.export", "plan.approve", "plan.reject", "step.start", "step.finish", "task.check", "task.start", "task.done", "task.reopen", "task.block", "task.unblock", "task.handoff", "task.list", "task.show", "session.next", "session.status", "session.verify", "session.history"}
+	methods := []string{"task.add", "task.edit", "task.delete", "task.move", "dependency.add", "dependency.remove", "dependency.list", "requirement.add", "requirement.edit", "requirement.delete", "requirement.list", "criterion.add", "criterion.edit", "criterion.delete", "criterion.list", "criterion.map", "example.add", "example.edit", "example.delete", "example.list", "session.pause", "session.resume", "session.finish", "session.review", "comment.add", "decision.add", "plan.import", "plan.preview", "plan.export", "plan.approve", "plan.reject", "step.start", "step.finish", "task.check", "task.start", "task.done", "task.reopen", "task.block", "task.unblock", "task.handoff", "task.list", "task.show", "session.next", "session.stats", "session.status", "session.verify", "session.history", "usage.add", "usage.list", "usage.summary"}
 	for _, method := range methods {
 		if got := sendStep(server, method, strings.TrimSuffix(querySession, "}")+`,"private":"credential"}`).Body.String(); !hasErrorCode(got, rpc.CodeInvalidParams) {
 			t.Fatal(method, got)
@@ -210,7 +210,7 @@ func TestSessionCommandTracking(t *testing.T) {
 		sendStep(server, method, querySession)
 	}
 	log := trackedCalls(t, server, querySession)
-	if len(log.Rows) != len(methods) || log.Work.ByOutcome["rejected"] != len(methods) {
+	if len(log.Rows) != len(methods) || log.Work.ByOutcome["rejected"] != len(methods)-1 || log.Other.ByCommand["session-stats"] != 1 {
 		t.Fatal(log)
 	}
 	for i, row := range log.Rows {

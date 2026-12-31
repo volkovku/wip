@@ -1,0 +1,32 @@
+{{define "usage"}}
+<details class="card card-body mt-3" id="reported-usage">
+  <summary>Reported usage{{with .}} · {{.Totals.Requests}} requests{{else}} · Unknown{{end}}</summary>
+  {{with .}}
+  {{template "usage-totals" .Totals}}
+  <p>{{.Workers}} reporting workers</p>
+  {{with .Peak}}<p>Peak input · {{.WorkerID}} / {{.SampleID}} · {{.Input}}</p>{{end}}
+  {{if .TopUncached}}
+  <h3>Largest uncached requests{{if .Totals.Partial}} · partial{{end}}</h3>
+  {{range .TopUncached}}<p>{{.WorkerID}} / {{.SampleID}} · {{.Uncached}}</p>{{end}}
+  {{end}}
+  {{range .Gaps}}<p>{{.Reason}} · {{.Count}}</p>{{end}}
+  <h3>By actor</h3>{{template "usage-groups" .Actors}}
+  <h3>By worker</h3>{{template "usage-groups" .ByWorker}}
+  <h3>By task</h3>{{template "usage-groups" .Tasks}}
+  <h3>By reported stage</h3>{{template "usage-groups" .Stages}}
+  {{if .Excluded.Rows}}<h3>Excluded workers</h3>{{template "usage-groups" .Excluded}}{{end}}
+  {{end}}
+</details>
+{{end}}
+{{define "usage-groups"}}
+  {{range .Rows}}<p><strong>{{.Name}}</strong></p>{{template "usage-totals" .UsageTotals}}{{end}}
+  {{if .Omitted}}<p>{{.Omitted}} more groups · See usage-list</p>{{end}}
+{{end}}
+{{define "usage-totals"}}
+  <p>{{.Requests}} requests · {{.Gaps}} gaps{{if .Partial}} · partial{{end}}</p>
+  {{if .Requests}}
+    <p>Input {{.Input}} · Output {{.Output}}</p>
+    {{if .Cached}}<p>Cached {{.Cached}} · Uncached {{.Uncached}} · Cache share {{.ShareText}}</p>{{else}}<p>Cache unknown</p>{{end}}
+    <p>Cache measured for {{.KnownRequests}} of {{.Requests}} requests · {{.KnownInput}} of {{.Input}} input</p>
+  {{else}}<p>Usage unknown</p>{{end}}
+{{end}}

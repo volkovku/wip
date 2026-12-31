@@ -23,7 +23,7 @@
 - Require the agent's `--project-id` on `session-start`. Store it unchanged and generate a new `session_id`. Never infer the project from the branch or worktree. Allow `project-list` and `session-list` before selecting a session. Require `--session-id` on every command targeting an existing session. See [session identity](docs/ARCHITECTURE.md#session-identity).
 - Record UTC start and finish times for every step. Only open steps may lack a finish time. Preserve failed attempts and create a new step for each retry.
 - [Track every session command](docs/ARCHITECTURE.md#command-tracking), including reads, errors and retries. Keep invocation metadata separate from workflow events and exclude raw inputs and outputs.
-- Keep queries read-only with respect to workflow state. Repeated queries over the same data must be deterministic. Only `session-history --commands` reads the invocation log. Keep routine output short. Expose history and full evidence on demand. Send diagnostics to stderr and keep `--json` output machine-readable.
+- Keep queries read-only with respect to workflow state. Repeated queries over the same data must be deterministic. Only `session-history --commands` reads the raw invocation log through the CLI. Statistics may read compact command aggregates only. Keep routine output short. Expose history and full evidence on demand. Send diagnostics to stderr and keep `--json` output machine-readable.
 - Derive progress, pending checks and review status solely from stored records. Label results as agent reports. Never claim independent verification of the source.
 
 ## Verification
@@ -54,3 +54,9 @@ CGO_ENABLED=0 go build ./cmd/wip
 Use temporary data directories and synthetic session data for tests. Include nonexistent worktree paths and assert that supplied URLs cause no network requests. Keep tests isolated from the user's running service and database. Exercise concurrent changes with `go test -race ./...` where supported. For interface changes, verify the affected CLI output or browser flow against the same session state.
 
 Report what you verified and identify any checks you could not run.
+
+### Destination verification
+
+Default to the full suite. This project permits a reduced run only under the [WIP-77 procedure](docs/tasks/WIP-77-destination-verification.md). Require explicit permission in the approved plan, any necessary user decision, a current independent clean review and all passing source evidence on equivalent inputs. Any full requirement wins. Stop on a stale review, incomplete source results or mismatched files in any checkout. Unknown or different verification inputs require the full destination suite.
+
+Always rebuild, run isolated CLI and affected launch checks, run the focused Go and Firefox regressions and repeat source, input, status and whitespace checks. Approval changes require the questions, answers, replacement proposal and explicit approval flow. Use full coverage for shared layout, translations and every other full-browser mandate. Keep source references and fresh timings separate. Failed attempts block completion.

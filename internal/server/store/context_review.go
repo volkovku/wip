@@ -34,7 +34,7 @@ func (w workflow) contextReview(next rpc.SessionNext, selected *taskState, view 
 				break
 			}
 		}
-	} else if next.Action != "review" && next.Action != "verify" && next.Action != "correct" && next.Action != "task-review" && selected != nil {
+	} else if next.TestingTask == nil && next.Action != "review" && next.Action != "verify" && next.Action != "correct" && next.Action != "task-review" && selected != nil {
 		if selected.ReviewTask {
 			target = selected.ReviewTarget
 		} else if selected.review != nil {

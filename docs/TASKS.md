@@ -179,8 +179,14 @@ Require `--session-id` and test the CLI and authenticated RPC methods with isola
 
 - [x] [WIP-70 — Reduce verification startup overhead](tasks/WIP-70-verification-startup.md)
 - [x] [WIP-71 — Recover named verification steps](tasks/WIP-71-named-verification-steps.md)
+- [x] [WIP-80 — Track repeat final testing after corrections](tasks/WIP-80-repeat-final-testing.md)
 
 - [x] [WIP-72 — Reject incomplete or malformed handoff replays](tasks/WIP-72-handoff-replay.md)
+
+- [x] [WIP-83 — Update checkpoints and submit related checks in fewer calls](tasks/WIP-83-reporting.md)
+  - `checkpoint-patch`, `check-batch`
+
+- [x] [WIP-79 — Reduce idle polling while workers run](tasks/WIP-79-idle-coordination.md)
 
 ## 11. Verification
 
@@ -193,3 +199,16 @@ Require `--session-id` and test the CLI and authenticated RPC methods with isola
   - The revised recovery guide yielded 21 of 21 correct actions in the follow-up. Median uncached input fell from 11,636 to 8,703 tokens and median wall time rose from 19,329 to 19,741 ms.
 
 - [x] [WIP-76 — Read session snapshots while recording writes](tasks/WIP-76-query-snapshot.md)
+- [x] [WIP-81 — Explain session time, attempts and CLI activity](tasks/WIP-81-session-statistics.md)
+
+- [x] [WIP-77 — Reuse source checks for equivalent deliveries](tasks/WIP-77-destination-verification.md)
+
+- [x] [WIP-78 — Review a risky decision before the first full run](tasks/WIP-78-early-review.md)
+
+## 12. Reported usage
+
+- [x] [WIP-82 — Report token usage and cache efficiency](tasks/WIP-82-token-usage.md)
+
+## 13. Integrated workflows
+
+- [x] [WIP-84 — Verify the combined reporting and review workflow](tasks/WIP-84-integrated-workflows.md)

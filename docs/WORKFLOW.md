@@ -8,7 +8,7 @@ This document defines the first release behavior for the [implementation tasks](
 
 Use `wip --help` for the command list and `wip <command> --help` for flags. The [installation guide](INSTALL.md) includes a complete example. Use the [discovery commands](#finding-a-session) to find a UUID, then pass it as `--session-id` to every [session command](#session-commands). Only `session-start` creates a session. It requires `--project-id`, `--issue`, `--branch` and `--working-tree`.
 
-All 71 commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
+All commands accept `--json`. Help exits with code 0. Bad arguments, including missing required values, repeated flags and blank filters, exit with code 2. Positive decimal IDs may range from 1 to 9223372036854775807. Runtime failures such as an unknown session or unreadable file exit with code 1. Errors go to stderr with empty stdout. When a command needs an absent server, the CLI suggests `wip server-start`.
 
 ## Command names
 
@@ -189,9 +189,13 @@ wip task-start "$task_id" --session-id "$session_id" --actor tdd --if-version "$
 wip session-context --session-id "$session_id" --view verify --json
 ```
 
+Wait for worker notifications or user input. An empty timeout resumes the same wait. If the host needs timed returns, start at 60 seconds, double up to 240 seconds and reset on a genuine transition. Respect shorter host limits. On a confirmed testing or review start, share the session link and task or marker ID. Surface failures and decisions promptly.
+
+For each transition match the UUID, revision, owner, task or marker, attempt, verified source and recorded result. Ignore duplicates and stale notices. A delayed completion from a replaced tester leaves the current claim intact. See the [quiet verification example](tasks/WIP-79-idle-coordination.md).
+
 A matching actor name alone cannot identify the original worker. If testing stops after `Pages` passes, retain that event, the unfinished `Layout` check and the current step in the handoff. Confirm the owner stopped before releasing that step as `interrupted`. The replacement checks the latest handoff, claims a new step and continues with `Layout`. For a lost reply compare the attempt, report and source with history before retrying. Record failures and preserve previous results. Require zero pending checks on the verified source before closing testing.
 
-For corrections read the review view. If the repair order is finding 2 then 1, match the decision and the completed marker for 2 before starting 1. After the last fix start a new named testing step before repeating all required checks. Confirm the fresh independent decision before delivery. The tester checks the successful transfer and destination files before starting destination testing. See the [isolated example](tasks/WIP-69-worker-handoff.md).
+For corrections read the review view. If the repair order is finding 2 then 1, match the decision and the completed marker for 2 before starting 1. After the last final fix use [repeat final testing](#repeat-final-testing). For early repairs use a named batch step. Confirm the fresh independent decision before delivery. The tester checks the successful transfer and destination files before starting destination testing. See the [isolated example](tasks/WIP-69-worker-handoff.md).
 
 Before a named verification start, retain the complete open set and confirm the session, approval, scope, source and ownership. After the start, read the verify view again. Match the returned ID, exact name and task scope. If the reply was lost, require one controlled start, unchanged selectors and complete open sets. Identify exactly one new matching ID. A name alone cannot establish ownership. After finishing, confirm that ID and outcome in `recent`.
 
@@ -257,22 +261,25 @@ The last command reports a finished session.
 
 ## Session commands
 
-Every command below requires `--session-id <session_id>`. The CLI passes this value as `params.session_id` on every call. Task numbers are local to that session. Examples use task 3. Use `--json` for machine-readable output with both `project_id` and `session_id`. Reject missing or unknown session IDs even if only one session is open.
+Every command below requires `--session-id <session_id>`. The CLI passes this value as `params.session_id` on every call. Task numbers are local to that session. Examples use task 3. Use `--json` for machine-readable output with `session_id`. The usage summary and list omit the project label. Reject missing or unknown session IDs even if only one session is open.
 
 ### Session state
 
 | CLI command | JSON-RPC method | Result |
 | --- | --- | --- |
 | `session-status` | `session.status` | Goal, stage, progress, blockers and latest reported results |
+| `session-stats [--stage KEY] [--page N]` | `session.stats` | [Statistics](#session-statistics) for time, attempts, reviews and command activity |
 | `session-export` | `session.export` | Save a [session report](#session-export) with the plan, progress and review evidence |
 | `session-pause [--actor <name>] [--reason <text>]` | `session.pause` | Pause work and retain the current task, claims and open steps |
 | `session-resume [--actor <name>]` | `session.resume` | Continue the same session and preserve existing blockers |
 | `session-context [--task-id N] [--view task\|verify\|review\|delivery]` | `session.context` | Compact handoff, claim, checkpoint and outstanding checks |
 | `session-next` | `session.next` | One action, who can take it and why, or an explicit blocked or complete result |
 | `session-history [<task_id>] [--commands]` | `session.history` | Workflow events by default. Use `--commands` for the [invocation log and summary](#retrospective-analysis) |
+| `checkpoint-patch -` | `checkpoint.patch` | [Update selected checkpoint fields](#partial-checkpoint-updates) |
 | `checkpoint-set <report>` | `checkpoint.set` | Save a [session checkpoint](#session-checkpoints) |
 | `checkpoint-show` | `checkpoint.show` | Recover the latest checkpoint and review |
 | `session-verify <report>` | `session.verify` | Store one agent check result for the session |
+| `check-batch - [--task-id N --if-version N]` | `check.batch` | [Submit related reports](#batch-check-reports) |
 | `session-review <report> [--delivery <destination>]` | `session.review` | Record a review decision and associated findings |
 | `task-review <task_id> <report>` | `task.review` | Request or answer an early review of a verified task |
 | `correction-add <report>` | `correction.add` | Describe the ordered fixes for a review |
@@ -280,6 +287,47 @@ Every command below requires `--session-id <session_id>`. The CLI passes this va
 | `session-finish` | `session.finish` | Recheck completion conditions and close the session |
 
 While paused, allow reads and ordinary check reports about ongoing work. Reject new reviews, corrections, task and step starts, task reopening, task completion and session completion. A finished session cannot be resumed. Pause and resume default to the actor `agent`. History records the actor, time and optional pause reason.
+
+### Reported usage
+
+Usage is optional. Only submit measurements from a dedicated source you have permission to read. The companion skills checkout documents its opt-in adapter in `docs/worker-usage.md`. The app accepts counters and attribution through the CLI. Keep prompts, reasoning, credentials, paths and source text out of every field. Choose opaque labels for the actor, worker and sample.
+
+| CLI command | JSON-RPC method | Result |
+| --- | --- | --- |
+| `usage-add <report>` | `usage.add` | Save one request or coverage gap and return the revision and replay status |
+| `usage-summary` | `usage.summary` | Show whole-session totals, coverage, peaks and grouped usage |
+| `usage-list` | `usage.list` | Page samples or groups, or look up one worker and sample |
+
+Use an active revision. Submit before `session-finish`, including during a pause or after task closure. Exact retries are safe even after finish. The server identifies each sample by session, worker and sample ID. A changed report for the same key conflicts. A second worker may reuse a sample ID. Retries, conflicts and reads leave workflow state and recorded work time unchanged.
+
+The report is one JSON object of at most 4096 bytes. Pass it as a quoted argument or use `-` for stdin. Send only these fields.
+
+- `actor`, `worker_id` and `sample_id` are required ASCII labels. Use 1–64 letters, digits, underscores or hyphens.
+- `revision` is the positive active plan revision. `observed_at` is an RFC 3339 timestamp with a zone and up to six fractional digits. The server normalizes it to UTC.
+- Optional positive `task_id` and `step_id` must belong to this session and agree. The server infers the task from a scoped step. Omit both for session-only work.
+- Optional `stage` is one of `implementation`, `focused_checks`, `full_verification`, `independent_review`, `corrections`, `transfer`, `destination_testing` or `unclassified`. The default is `unclassified`.
+- For one request, supply integer `input_tokens` and `output_tokens`. Input includes cached input. Output includes reasoning once. Optional `cached_input_tokens` must be at most input. Each counter ranges from zero to one billion.
+- For a coverage gap, replace all counters with `reason`. Use `missing_counters`, `excluded_worker`, `malformed_input`, `ambiguous_jump`, `interrupted`, `unavailable`, `unverified_reset`, `parent_rollup` or `inherited_baseline`.
+
+The following example uses a session with active revision 1. The first request belongs to task 6 and step 410. Substitute existing IDs or omit both selectors for session-only work.
+
+```sh
+wip usage-add --session-id "$session_id" - --json <<'REPORT'
+{"actor":"tdd","worker_id":"worker-a","sample_id":"request-42","revision":1,"task_id":6,"step_id":410,"observed_at":"2026-01-02T10:00:00Z","input_tokens":386008,"cached_input_tokens":13184,"output_tokens":37}
+REPORT
+wip usage-add --session-id "$session_id" '{"actor":"review","worker_id":"worker-b","sample_id":"second","revision":1,"observed_at":"2026-01-02T10:01:00Z","input_tokens":1000,"cached_input_tokens":900,"output_tokens":10}'
+wip usage-summary --session-id "$session_id"
+wip usage-list --session-id "$session_id" --worker-id worker-a --sample-id request-42 --json
+wip usage-list --session-id "$session_id" --group worker --offset 20 --limit 20
+```
+
+The two requests give 387008 input, 14084 cached, 372924 uncached and 47 output. The cache share is 14084 / 387008, about 3.64%. The largest input is 386008. The largest known uncached request is worker-a / request-42 with 372824 uncached tokens.
+
+Only requests with a known cache counter contribute to cached and uncached totals. Subtract cached from input for each measured request. Divide the sum of cached tokens by the measured input sum. A zero denominator leaves the share unknown. A measured zero stays visible. Coverage includes measured requests and input volume. Gaps contribute to coverage counts only. Unreported workers are unknown.
+
+The summary includes up to 20 groups per actor, worker, task, reported stage and excluded workers. Groups sort by descending input then label. The five largest known uncached requests sort by uncached input, then worker and sample IDs. The ranking is marked partial when reports have gaps or missing cache counters. The list returns samples in insertion order. Use `--group actor`, `worker`, `task`, `stage` or `excluded` to page groups. Use a zero-based offset and a limit of 1–100, default 20. Each page keeps the whole-session totals. An exact lookup uses both IDs without grouping or an offset.
+
+JSON acknowledgements include `replayed`. The summary returns `usage: null` for an existing session without reports. The list returns `totals: null` in that case. The session export covers workflow evidence. Open **Reported usage** on Session or Statistics for the same bounded summary and coverage.
 
 ### Session export
 
@@ -528,6 +576,7 @@ wip plan-approve --revision 2 --session-id "$session_id"
 | --- | --- | --- |
 | `task-add --summary <text> [--details <text>] [--requires <task_id>]` | `task.add` | Append a task and return its stable ID |
 | `task-add --review-task --summary <text> [--details <text>] [--review-id <event> --finding <n>]` | `task.add` | Track a [review round or correction](#review-tasks) on the approved revision |
+| `task-add --testing-task --review-id <event>` | `task.add` | Register [repeat final testing](#repeat-final-testing) after corrections |
 | `task-edit 3 [--summary <text>] [--details <text>]` | `task.edit` | Update the supplied fields, requiring at least one |
 | `task-delete 3` | `task.delete` | Remove an inactive task from the plan while retaining its ID and history |
 | `task-move 3 --position <n>` | `task.move` | Move task 3 to a one-based position without renumbering tasks |
@@ -681,6 +730,7 @@ Approving a draft reopens closed tasks whose effective requirements, criteria or
 | --- | --- | --- |
 | `step-start <name> [--task-id 3]` | `step.start` | Open a named step at session or task scope and return its `step_id` |
 | `step-start <name> --review-task <id> --actor <tdd\|review>` | `step.start` | Time the selected review round or correction |
+| `step-start <name> --testing-task <id> --actor tdd` | `step.start` | Start or retry the selected repeat testing task |
 | `step-start <name> --delivery-task <id> --actor <name>` | `step.start` | Time the selected delivery attempt |
 | `step-finish <step_id> --outcome <value>` | `step.finish` | Record the finish time and outcome of that open step |
 | `comment-add <text> [--task-id 3] [--actor Ada]` | `comment.add` | Append a comment to the session or task timeline |
@@ -692,7 +742,8 @@ Choose the form for the current stage. Use the actual IDs from the recommendatio
 
 | Stage | Start | Confirm |
 | --- | --- | --- |
-| Repeat testing after corrections | `wip step-start "Final testing #2" --session-id "$session_id"` | `--view verify` and the matching `step_id` in `view.verify.named_steps.open` |
+| Repeat testing after final corrections | `wip step-start "Final testing #2" --testing-task "$testing_id" --actor tdd --session-id "$session_id"` | `--view verify` and `testing_task.testing.attempt.step_id` |
+| Early batch verification | `wip step-start "Check focus" --session-id "$session_id"` | `--view verify` and the matching `step_id` in `view.verify.named_steps.open` |
 | Selected full review round | `wip step-start "Full review #2" --review-task "$round_id" --actor review --session-id "$session_id"` | `--view review` and `view.review.round.attempt.step_id` |
 | Selected transfer after clean review | `wip step-start "Apply changes" --delivery-task "$apply_id" --actor lead --session-id "$session_id"` | `--view delivery` and `view.delivery.apply.attempt.step_id` |
 
@@ -729,13 +780,15 @@ For `<report>`, pass one JSON object as a quoted argument or use `-` to read it 
 | `task-handoff` | `reporter` and arrays of strings for `done`, `remaining`, `decisions`, `uncertainties` |
 | `session-review` | `reporter`, `revision`, `decision` (approved or changes_requested), a `findings` array of strings and the [known source identifiers](#source-for-final-checks-and-review) |
 | `checkpoint-set` | `reporter`, `revision`, `if_event_id`, `base_commit`, `initial_snapshot`, `check_refs`, `environment` and the [next action or blocker](#session-checkpoints) |
+| `checkpoint-patch` | `reporter`, `revision`, `if_event_id` and [fields to update](#partial-checkpoint-updates) |
+| `check-batch` | `key`, `revision`, `source_revision`, `source_digest` and ordered [reports](#batch-check-reports). For repeat testing use the active `testing_step_id` |
 | `task-review` | `reporter`, `revision`, `source_revision`, `source_digest` and either `risk` or the [reply fields](#early-reviews-and-corrections) |
 | `correction-add` | `reporter`, `revision`, `review_id` and the ordered `corrections` array |
 | `correction-check` | Check report with both source identifiers, `review_id` and `finding` |
 
 For a check, use a valid actor name for `reporter`, the positive integer revision of the current plan and a nonblank `name`. Supply both times in RFC 3339 with a zone and up to six fractional digits. The server stores UTC. Equal times are valid. The finish must be at or after the start. Optional strings include `source_revision`, `source_digest`, `command` and `notes`. The optional `evidence` array preserves the supplied strings and order. Notes and references can contain tabs and LF or CRLF line breaks. Use each key once. Unknown fields, nulls, unsafe controls and trailing documents are errors.
 
-`task-check` requires a current open task. It accepts a report during a block or claim and advances the task version. `session-verify` accepts reports before tasks close. Both work during a pause and on pending or rejected plans. Both require an unfinished session. Neither changes approval, task progress or open steps.
+`task-check` requires a current open task. It accepts a report during a block or claim and advances the task version. Ordinary `session-verify` accepts reports before tasks close. Both work during a pause and on pending or rejected plans. Both require an unfinished session. For a registered round follow [repeat final testing](#repeat-final-testing) and supply its `testing_step_id` on each attempt report.
 
 For a criterion, include its positive integer `criterion_id` in the `task-check` report. The ID must appear on that task in the current revision. Give the report a descriptive name. The ID follows the report in the acknowledgement, latest results and history. A renamed retry replaces the result for that ID. A report without an ID covers a named check only, even when both names match. Use `session-verify` for session checks without a criterion ID.
 
@@ -764,9 +817,37 @@ wip session-review --session-id "$session_id" \
   '{"reporter":"reviewer","revision":2,"decision":"changes_requested","findings":["Cover the resize case."]}'
 ```
 
+### Batch check reports
+
+Use `check-batch -` (`check.batch`) for one related set of checks on the latest verified checkpoint of an approved revision. Match both source identifiers against the current source. If a correction changed the source, save its verified checkpoint first. Submit the document as `params.report`. Keep the batch within 1 MiB of UTF-8 JSON, including stdin whitespace, and include 1 to 64 reports.
+
+For [repeat final testing](#repeat-final-testing), set the positive `testing_step_id` once at the top level and use `reporter` set to `tdd` in every item. The ID applies to the whole session batch. A task batch or an individual item cannot carry it. The server checks ownership, source and holds before writing any result. After a lost reply replay the original document, including its step ID. A retry uses a new step and key. For an invalidation after closure omit the step ID.
+
+```sh
+wip check-batch - --session-id "$session_id" --json <<'REPORT'
+{"key":"suite-A-1","revision":1,"source_revision":"base","source_digest":"A","reports":[
+  {"reporter":"Ada","name":"Build","started_at":"2026-12-27T09:00:00Z","finished_at":"2026-12-27T09:00:08Z","outcome":"passed"},
+  {"reporter":"Lin","name":"Race","started_at":"2026-12-27T09:00:09Z","finished_at":"2026-12-27T09:01:00Z","outcome":"failed","evidence":["/missing/race.log"]},
+  {"reporter":"Ada","name":"Docs","started_at":"2026-12-27T09:01:00Z","finished_at":"2026-12-27T09:01:01Z","outcome":"passed"}
+]}
+REPORT
+```
+
+This example uses session scope. For one open ordinary task, add `--task-id 3 --if-version "$version"` together. Send both selectors alongside `report` in RPC parameters. Read the version from the selected task. Each item must use an exact published check name, or a descriptive name with a valid task `criterion_id`. Distinct check names and criterion IDs each occur at most once. Keep the revision and source only at the top level. Use the same times, outcomes and optional evidence, notes and command as for a single report. Keep delivery, corrections and unrelated retries separate.
+
+The server checks the version once and accepts all items or none. It reports an invalid item by its one-based position. A valid failure is evidence. Here three events are saved, and Race remains outstanding. Each pass or failure gets a timed step. An invalidation requires a current result and gets no step. The JSON result is at most 16 KiB. It identifies the session, project and revision, with ordered `items` containing `position`, `outcome`, `event_id` and the applicable `step_id`. Task batches also return `task_id` and the final `version`.
+
+Generate a new nonblank `key` per submission within the session. Retain the document, scope and original version until you confirm the response. After a lost reply, explicitly replay the same submission with its original key and selectors. An identical replay returns the original references, even after restart or completion. Reusing the key with different content or scope returns a conflict. For a fresh Race pass use a new key and the current task version if applicable. Confirm outstanding checks with `session-context --view verify` before closing work.
+
+Use single reports before a verified checkpoint, or for unrelated checks and attempts. For a confirmed older client without the command or a service returning **Method not found**, use the existing single operations. Inspect command help when support is unknown. Surface authentication, transport, validation and malformed-response errors. Never switch write paths automatically after an uncertain response.
+
 ### Early reviews and corrections
 
-After closing a task, request an early review of its focused checks and reported source. The plan must be approved and the session unpaused. Include the risk to examine. The request returns an event ID and takes priority over ordinary implementation in `session-next`. Use `task-show` to see the request. When a source is already recorded, use its revision and digest. Even a checkpoint without a verified digest fixes the base commit for the next request. After a source change, record the new checkpoint and submit a fresh request, even if you returned to an earlier digest. A new risk or source can replace a pending request.
+Plan an early review when one decision could invalidate later work. Record the risk and the work it holds. For example, a plan producer can drop a required edge while still producing valid Markdown. Put `Early review #1` after the producer and make the consumer depend on that review. For a low-risk change explain why review can wait and proceed to final testing after implementation. See the [isolated comparison](tasks/WIP-78-early-review.md).
+
+After focused checks, self-review and a verified checkpoint, close the target. For a planned round the coordinator starts the ordinary review task as `review` before requesting `task-review` on the closed target. Send a fresh independent reviewer the approved behavior, risk, public reproduction, source, check events, held work, round, step and request IDs. Read `session-context --view review --task-id 2 --json` with the session ID when the ordinary review is task 2. Compare its claim to the handoff and inspect the target and request separately in `view.review`. On recovery use the same live attempt only for its original owner. Resolve missing evidence through [worker handoff](#worker-handoff).
+
+The plan must be approved and the session unpaused. Include the risk to examine. The request returns an event ID and takes priority over ordinary implementation in `session-next`. Use `task-show` to see the request. When a source is already recorded, use its revision and digest. Even a checkpoint without a verified digest fixes the base commit for the next request. After a source change, record the new checkpoint and submit a fresh request, even if you returned to an earlier digest. A new risk or source can replace a pending request.
 
 While the review is pending, `task-start` and `task-done` reject every later task in the current plan order, even without a dependency. A worker who already holds a claim keeps it. The error identifies the review event and task. After changes are requested, the restriction continues through the last passing correction check until the reviewer approves the fresh request for the corrected source.
 
@@ -793,7 +874,9 @@ wip correction-check --session-id "$session_id" \
 
 Report each focused check with the expected name, source and times. A failure stays pending. A pass advances the batch. The dashboard and task details show the current work. History retains the original findings, all attempts and later decisions.
 
-After early corrections, request the same review on the corrected source and obtain a fresh decision before continuing. When `session-next` asks the agent for a new request, submit the risk again and give the reviewer the new event ID. Early approval leaves final checks and final review outstanding.
+For a clear early finding, keep the ordinary claim while the linked fixes run. If scope is ambiguous, pause dependent work and obtain approval of a revised draft. After the last early fix, a fresh tester runs the complete suite in a named step and saves its result and source in the checkpoint. Submit the same risk on the corrected source when `session-next` asks for a fresh request. Add a timed repeat round and send its new request ID to a fresh reviewer. Close the ordinary claim after approval. Keep separate numbering for early and full rounds.
+
+The planned final testing task still runs fresh checks after implementation, even on the same source. When resuming an interrupted phase, retain applicable passes with matching source, scope and inputs, including when a replacement starts a new step. Only clean final approval on that source can authorize delivery.
 
 After final corrections, submit fresh reports for every required session check on the corrected source and repeat `session-review` before closing the session.
 
@@ -840,7 +923,67 @@ Use `correction-check` once per attempt. A failed check leaves its fix open. A p
 
 Timing is optional. A start moves the selected marker from **Open** to **Active** and returns a step ID. Use only one selector. The server rejects a duplicate start, an out-of-order marker and a start during a pause, blocker or pending draft. `task-show --json` and `session-next --json` show the active `review_attempt` with its `actor`, `step_id` and `started_at`. The marker has no claim. If a worker stops, use `step-finish <step_id> --outcome interrupted` with the session ID. An interruption, cancellation, failure or failed correction check keeps the work so far and returns the marker to **Open**. Use a fresh step for a retry. The actual decision or passing correction check closes its marker. A manual success is rejected. After a restart, inspect the existing attempt before retrying.
 
-`task-list` shows review and delivery time. `task-show` and `session-export` also show ordinary task time. `session-status`, `session-context` and `session-export` show the session total. JSON uses `work.elapsed_us` for completed intervals and an optional UTC `work.running_since` for live work. Add the time since this anchor to obtain the current duration. A measured zero has `elapsed_us: 0`. Missing work records leave the field absent. Older corrections count their reported check times. Untimed review decisions alone supply no duration.
+`task-list` shows review, repeat testing and delivery time. `task-show` and `session-export` also show ordinary task time. `session-status`, `session-context` and `session-export` show the session total. JSON uses `work.elapsed_us` for completed intervals and an optional UTC `work.running_since` for live work. Add the time since this anchor to obtain the current duration. A measured zero has `elapsed_us: 0`. Missing work records leave the field absent. Older corrections count their reported check times. Untimed review decisions alone supply no duration.
+
+### Repeat final testing
+
+The first final testing task belongs to the plan. After a full review requests changes, finish all linked corrections and save the corrected checkpoint. Match the approval, decision, source, findings and required checks in the review and verify views. With pending checks and a known source, `session-next` recommends `verify` and gives the decision ID for registration. With no required checks proceed directly to review. Early batches use an ordinary named step.
+
+The coordinator registers the round once. Use the decision event ID and omit other task options. The server reserves a stable ID on the approved revision and derives the summary, starting with `Final testing #2`. Numbering continues across revisions in the same session. Only registered rounds count. The round follows the fixes without changing the approved Markdown or creating a claim. Duplicate registration and competing starts fail. Check the returned `task_id`, `summary`, `revision` and `testing` object with its `round`, `review_id`, `source_revision` and `source_digest`. Hand the verified pair, decision, task and checks to the tester.
+
+```sh
+wip session-context --session-id "$session_id" --view review --json
+wip session-context --session-id "$session_id" --view verify --json
+wip task-add --session-id "$session_id" --testing-task --review-id "$decision_id" --json
+wip session-next --session-id "$session_id" --json
+```
+
+The tester matches `step-start` and the open `testing_task` before using its exact ID and summary. After starting, compare the returned ID against `testing_task.testing.attempt.step_id` and `task.testing.attempt.step_id` in the verify view. Confirm actor `tdd`, the current source, active status and an empty claim. The ordinary named-step lists exclude these attempts.
+
+```sh
+step_id=$(wip step-start "Final testing #2" --testing-task "$testing_id" --actor tdd --session-id "$session_id")
+wip session-context --session-id "$session_id" --view verify --json
+```
+
+For example, on revision 1 with base `base`, digest `B` and testing step 18, report the actual check times and result. The acknowledgement's `step_id` is the check's own step. The report's `testing_step_id` links the check to the attempt. A stale step, unrelated selector, wrong revision or mismatched source cannot supply evidence. Earlier unlinked reports stay in history.
+
+```sh
+wip session-verify --session-id "$session_id" - <<'REPORT'
+{"reporter":"tdd","revision":1,"name":"Build","outcome":"passed","started_at":"2026-01-01T10:00:00Z","finished_at":"2026-01-01T10:00:01Z","source_revision":"base","source_digest":"B","testing_step_id":18}
+REPORT
+wip session-context --session-id "$session_id" --view verify --json
+wip step-finish "$step_id" --outcome succeeded --session-id "$session_id"
+wip session-next --session-id "$session_id" --json
+```
+
+With a verified checkpoint you may submit the checks together. Each acknowledgement still identifies its own check event and step.
+
+```sh
+wip check-batch - --session-id "$session_id" --json <<'REPORT'
+{"key":"round-2-step-18","revision":1,"source_revision":"base","source_digest":"B","testing_step_id":18,"reports":[
+  {"reporter":"tdd","name":"Build","outcome":"passed","started_at":"2026-01-01T10:00:00Z","finished_at":"2026-01-01T10:00:01Z"},
+  {"reporter":"tdd","name":"Browser","outcome":"failed","started_at":"2026-01-01T10:00:02Z","finished_at":"2026-01-01T10:00:05Z"}
+]}
+REPORT
+```
+
+Here Browser remains pending. Finish this attempt as failed and use a new key and step for its retry.
+
+Use success only when every required check passes and the recommendation is `step-finish` for the same attempt. The server checks the evidence again before closing the round. The next action is `review`. For failure, cancellation or interruption finish with `failed`, `cancelled` or `interrupted`. Retry on the same task with a fresh step. Keep applicable passes from that round. Rerun missing, failed and invalidated checks. An invalidation after closure and before the next review uses the same source pair without a step ID and reopens the round. A pause, draft or checkpoint blocker suspends starts and success. Release the hold to resume the same attempt.
+
+After a restart or lost reply, match the task and attempt in the verify view, `task-show` and `session-history`. Require independent ownership evidence. If a worker stopped, confirm the exact step before releasing it as interrupted. A replacement starts a fresh attempt. A changed source, reopened plan task or replacement revision supersedes obsolete testing and interrupts any live attempt. Even a return to the original digest requires fresh evidence. When the correction batch still applies, register another round with its original decision ID. After reopening planned work, resume ordinary verification until another full review requests corrections.
+
+Task views label the round `[testing]` and expose `testing.attempt`. The export includes `testing_attempts` in step order. Activity and history record `testing-task-added`, the step events and any `testing-task-superseded`. Work includes attempts once, excluding idle gaps and holds. The first planned testing task, ordinary named steps and destination testing retain their own selectors.
+
+Check `workflow.truncated` in status and `truncated` in context. For abbreviated testing fields, read `task-show <id> --json` with the session ID and compare the full source pair before acting. If an invalidation interrupts an active review, complete the testing retry first. Resume the same review marker with a fresh step. An early review request suspends successful testing completion until approval on the same source. The testing clock and linked checks exclude this wait. Unrelated work still contributes to session time.
+
+While repeat testing is recommended or held, `session-context --view review --task-id <id>` keeps the selected task detail alongside the testing task and its attempt. The review view follows the final decision that requested corrections, including their repair order. A pending early review takes priority when the recommendation is `task-review`.
+
+During a pause, checkpoint blocker or draft question, the recommendation describes the hold and still exposes `testing_task`. An active attempt retains its step ID with a stopped clock. In `session-context` an explicit `--task-id` changes the detail selection while preserving the recommendation.
+
+The attempt bounds the time of its linked reports. A report that starts before a retry cannot add work during the preceding idle gap. History keeps the submitted times. Status may shorten both source fields to fit escaped text in the workflow budget.
+
+For older installations check both `task-add --help` and `step-start --help` for `--testing-task`. Confirm the running service's capabilities independently and verify in the session and history that no round was registered. An invalid parameter or a lost reply alone does not establish missing support. Only on a confirmed older installation use `step-start "Final testing #2"` without a selector and recover it from `view.verify.named_steps`. Report the same required checks without `testing_step_id`, finish the named step and record the fallback in the checkpoint. Resolve ambiguity before a retry.
 
 ## Decisions and evidence
 
@@ -851,12 +994,12 @@ Evaluate `session-next` using only stored records. Return the same decision unti
 1. Report a finished session or recommend `session-resume` for a paused one. For a pending question round, including a draft, recommend `answer` for the owner or `revise` for the agent after submission. Without an approved plan, request a missing plan, corrections to a rejected plan or approval of a pending question-free revision.
 2. In an approved plan, report any [checkpoint blocker](#session-checkpoints) and how to clear it before recommending work.
 3. Handle requested task reviews and their corrections first. Then skip closed and blocked tasks. Continue an eligible live claim with its holder, resume a task with a handoff or start an open task, in that order. Break ties in saved order. A named step alone has no effect on selection. A handoff does not create a block. When no task is eligible, report the blockers and direct the agent to task details.
-4. When all tasks are closed, resolve outstanding findings. Request any missing session checks for the current source, then the required final review.
+4. When all plan tasks are closed, resolve outstanding findings. For a registered round recommend `step-start`, `verify` or `step-finish` according to its attempt and checks. Otherwise request missing session checks for the current source, then the required final review.
 5. Once the review is approved, request a decision on any outstanding draft with `draft-decision`. Complete [worktree delivery](#worktree-delivery) when requested. Recommend closing any remaining open steps, then recommend `session-finish`. Preserve the final reports with the completed session.
 
 Bind approval to the plan's requirements, task definitions and acceptance criteria. Changing those requires a new approval. Updating progress leaves the approval intact.
 
-Once all tasks in an approved plan are closed and all corrections have passed, the server recommends `verify` while any required session check remains pending. It recommends `review` once they all pass or when the plan has no required session checks. Submit a review only on an unpaused session after plan approval, task completion and passing required session checks. Only a final approval for the current source and attempt allows closure. A request for changes requires at least one nonblank finding and leads to `correct`. Submit another review after corrections. Invalidating a required check returns the session to `verify` until a fresh report passes. After approval, complete any requested delivery and finish open steps before running `session-finish`. The server rechecks these conditions and records the finish time once.
+Once all tasks in an approved plan are closed and all corrections have passed, the server recommends `verify` while any required session check remains pending. It recommends `review` once they all pass and any registered repeat testing has closed, or when the plan has no required session checks. Submit a review only on an unpaused session after plan approval, task completion and passing required session checks. Only a final approval for the current source and attempt allows closure. A request for changes requires at least one nonblank finding and leads to `correct`. Submit another review after corrections. Invalidating a required check requires a fresh pass. After approval, complete any requested delivery and finish open steps before running `session-finish`. The server rechecks these conditions and records the finish time once.
 
 For `verify`, the reason names the first pending check by its position in the plan and its state on the current source. For example, `Run the final session checks. Check #2 "Firefox dashboard" (missing).` means a report for `Firefox` alone cannot satisfy that check. Long names are abbreviated. Read the [approved check names](#required-checks) for the full name.
 
@@ -881,7 +1024,7 @@ REPORT
 wip checkpoint-show --session-id "$session_id" --json
 ```
 
-Each update replaces the full report. Copy the last checkpoint event ID into `if_event_id`. If another worker saves first, read the new checkpoint and reconcile the reports before retrying. Keep the same base commit. For an unfinished task, include both its ID in the current plan and the snapshot from before editing that task. The verified pair identifies the last passing source. In this example the first checkpoint was event 4 and task 2 is unfinished.
+Each `checkpoint-set` update replaces the full report. Copy the last checkpoint event ID into `if_event_id`. If another worker saves first, read the new checkpoint and reconcile the reports before retrying. Keep the same base commit. For an unfinished task, include both its ID in the current plan and the snapshot from before editing that task. The verified pair identifies the last passing source. In this example the first checkpoint was event 4 and task 2 is unfinished.
 
 ```sh
 wip checkpoint-set --session-id "$session_id" - <<'REPORT'
@@ -905,6 +1048,25 @@ wip session-next --session-id "$session_id"
 Only the latest checkpoint of the current revision can hold work. A stale update leaves it in place. Clearing it preserves claims, dependencies and pending reviews. Use `task-block` and `task-unblock` for one task. Use `session-pause` and `session-resume` to suspend and restore session activity, including step starts and reviews. Resuming a paused session restores any outstanding checkpoint blocker.
 
 Snapshot references and check references are inert text. The server stores only supplied values. Reports accept up to 1 MiB of JSON. Supply only non-sensitive overrides using `TMPDIR`, `GOTMPDIR`, `GOCACHE`, `GOMODCACHE`, `CGO_ENABLED`, `GOOS`, `GOARCH`, `GOTOOLCHAIN`, `GOPATH`, `GOROOT`, `GOMAXPROCS`, `LANG`, `LC_ALL`, `TZ`, `TERM`, `COLORTERM`, `COLUMNS` or `LINES`.
+
+#### Partial checkpoint updates
+
+When you already hold the current event ID, use `checkpoint-patch -` (`checkpoint.patch`) to update only the fields you need. This example continues the blocked checkpoint above.
+
+```sh
+wip checkpoint-patch - --session-id "$session_id" --json <<'REPORT'
+{"reporter":"Lin","revision":1,"if_event_id":9,"blocker":null,"next_action":"Continue task 2","append_check_refs":["go test ./...","log-B","log-B"]}
+REPORT
+```
+
+Send the patch as `params.report`. It must fit 1 MiB of UTF-8 JSON including stdin whitespace. The complete compact checkpoint must also fit 1 MiB after JSON escaping. Supply the reporter, current approved revision, positive event ID and at least one change. The latest checkpoint must belong to that revision. Omitted values survive. Only `checkpoint-set` can create a checkpoint or replace the entire report.
+
+- Keep `base_commit` and `initial_snapshot` out of the patch. Replace `verified_snapshot` and `verified_digest` together with nonblank values. If a correction superseded the old pair, supply the current pair explicitly before editing metadata.
+- Supply `task_id` and `task_snapshot` together, or set both to null to clear the unfinished task.
+- Keep exactly one nonblank `next_action` or `blocker`. To switch, explicitly clear the old field with null.
+- Replace `environment` as a whole. Use an empty object to clear it. Append references in order with `append_check_refs`. Keep existing entries and skip exact repeats among old and new values. The example appends only `log-B`.
+
+The confirmation includes `session_id`, `project_id`, `revision` and the new `event_id`. Use that ID on the next patch. An action-only edit needs no extra read. On conflict, read `checkpoint-show --json`, reconcile the latest report with your intended change and use its event ID. On a lost response compare the checkpoint and history before attempting another write. For confirmed missing support, use a reconciled full replacement with `checkpoint-set`.
 
 ### Read verification results
 
@@ -973,6 +1135,12 @@ If a task reopens or the source changes, finish any stale open delivery attempt 
 
 The dashboard, task list, task details and session export show delivery after review. The dashboard updates elapsed time while an attempt is active. The JSON `delivery` object records `review_id`, `destination`, accumulated microseconds from finished attempts in `elapsed_us` and the latest attempt's actor, step ID, timestamps and outcome when available. `session-next` and `session-status` include `delivery_task` for current delivery work. `session-history` retains all attempts. The plan preview and export contain only the approved plan.
 
+#### Choose destination coverage
+
+Use [WIP-77](tasks/WIP-77-destination-verification.md) in the reserved testing step. The worker inspects the checkouts, verification inputs, current decision and all required source reports. The application stores agent reports and never inspects Git, reads the indicated paths or runs the commands. A failed transfer, source mismatch or stale decision stops delivery. Changed reviewed files require fresh source checks and independent review.
+
+Run the full suite unless the project and approved plan explicitly permit reduction, any required consent is recorded, equivalent inputs are proven and no full requirement applies. For a reduced run identify every omitted check by its exact original result and passing event. Keep the fresh rebuild, offline and isolated launch, focused regressions and all mandatory checks in the destination evidence. Recheck the identities, inputs, statuses and whitespace before recording success. On failure retain the logs, finish the attempt with the actual outcome and start a fresh attempt after diagnosis. Never submit reused results as new source passes.
+
 ## Retrospective analysis
 
 The invocation log records each authenticated call targeting a known session. Local validation and file errors with a valid session selector appear as client rejections when the server is running. Interrupted calls retain their start time and the observed recovery time. Their duration and response size remain unknown.
@@ -1023,6 +1191,35 @@ On **Projects**, the check icon approves the pending revision shown on that row.
 To remove a session in any state, choose the trash icon on **Projects** or **Delete session** in **Session details**. Check the project, issue, UUID and current state. **Cancel** returns without changing anything. **Delete permanently** removes all plan revisions, tasks, steps, checkpoints, reviews, reports, cached translations, events and command records for that UUID. Files on disk stay in place. If the session or its command log changed, review the updated confirmation before trying again. An empty project disappears from the index and `project-list`. Other open session tabs return to the index on refresh.
 
 To delete several sessions, select up to 1,454 checkboxes and choose **Delete**. Review the entire list before choosing **Delete permanently**. If a session or its command log changed, review the updated list and confirm again. If a session disappeared, return to **Projects** and make a new selection. The server deletes the entire reviewed list in one transaction. Any failure leaves every selected session intact.
+
+### Session statistics
+
+Choose **Statistics** on Session to open `/dashboard/session/{id}/stats`. Use **Back to Session** to return. Follow a stage to filter details, or an event or step ID to inspect it in Activity. Reload or choose **Refresh** for a new snapshot. A reload retains the page and stage. If the browser drops keyboard focus, use **Back to Session**. The browser shows local timestamps with exact UTC on hover. Browsing adds no invocation.
+
+```sh
+wip session-stats --session-id "$session_id"
+wip session-stats --session-id "$session_id" --stage focused_checks --page 2 --json
+```
+
+Each report uses one UTC observation instant and one read snapshot. The wall interval runs from `started_at` to `finished_at` or `observed_at`. Durations ending in `_us` are integer microseconds. The readable report rounds down to whole seconds. `active_us` evaluates the existing work timer at the observation instant. Historical reports outside the wall interval still contribute to active work. Subtract `outside_us` to find work within the wall interval. Add `non_work_us` to that value to recover `wall_us`.
+
+A missing clock yields `active_us: null` and `coverage: "missing"`. A recorded zero is numeric. Timed work with untimed review decisions has partial coverage. Otherwise recorded time is measured. An interrupted attempt keeps its observed end. A completed session keeps its wall time and work total across reloads and restarts.
+
+The same snapshot supplies the bounded [reported usage](#reported-usage) summary. Statistics omits `usage` when no samples or gaps exist. A recorded zero remains numeric. Usage can reference a registered testing task or its step in the active revision. It never advances work, approvals or check results.
+
+Each stage counts the union of qualifying intervals. Subtract `overlap_us` from the sum of stage durations to recover active work. For example, claims from 0 to 10 and 7 to 12 seconds, a check from 2 to 4, a pause from 12 to 22 and a retry from 22 to 30 give 20 seconds of implementation and 2 seconds of checks. Subtract 2 seconds of shared time for 20 seconds of work. The remaining 10 seconds are paused. Actor and source totals overlap independently. Missing actors or incomplete source pairs appear as unknown.
+
+The stage keys are `implementation`, `focused_checks`, `full_verification`, `independent_review`, `corrections`, `transfer`, `destination_testing` and `unclassified`. Claims use the task definition for their revision. A registered testing task identifies its round by task and step ID. Older workflows use exact numbered titles such as `Final testing #2` for named session steps and `Final testing #1`, `Full review #1` or `Early review #1` for planned claims. Other named steps remain unclassified.
+
+An attempt is one step, or a historical correction report with no marker step. A paired correction report and step contribute the union of both intervals to a single attempt. Requests, decisions, findings and invalidations keep their event IDs. A failed, cancelled or interrupted attempt followed by another attempt for the same activity in the same revision counts as a retry. Claims use the task ID. Checks and named steps use their scope and name. Review markers, corrections, testing rounds and delivery roles use their recorded identity. Concurrent starts and new rounds are separate attempts.
+
+A linked report keeps its individual check step and the parent `testing_step_id`. Its detail time is clipped to the active intervals of that attempt. A 40-second failed attempt and a 50-second retry separated by a 20-second gap contribute 90 seconds. A nested 10-second check adds no further work. See the [combined regression](tasks/WIP-84-integrated-workflows.md).
+
+The report assigns non-work once in priority order. It counts pauses, recorded blockers, unanswered questions, pending approval, remaining draft holds and unknown gaps. A prerequisite contributes while a step is suspended. Question and approval waits begin with publication and end at an answer, decision, replacement, discard or observation.
+
+Details appear in ascending event order, 50 per page. The stage filter changes only details and their page counts. `page.total` and `page.omitted` describe the selected events. Use `page.next` and `page.previous` for navigation. The report shows up to 24 actor groups, 24 source groups and 256 command groups. It records full group counts and flags labels clipped to 128 UTF-8 bytes. Follow the event links for full records.
+
+Command summaries group by command, outcome and disjoint scope. Workflow calls, retrospective reads, after-finish calls and retrospective reads after finish count once each. Server and client times use milliseconds. Response sizes use bytes. Unknown measurements have separate counts. A successful command can report a failed check. The statistics request is retrospective and excludes itself and later invocations from its summary. Use [command history](#retrospective-analysis) for raw rows.
 
 ### Read a plan in Russian
 

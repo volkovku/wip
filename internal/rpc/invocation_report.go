@@ -31,7 +31,7 @@ func (r ClientRejection) valid() bool {
 	if _, ok := parseStamp(r.StartedAt); !ok {
 		return false
 	}
-	if r.Retrospective && method != "session.history" {
+	if r.Retrospective && method != "session.history" && method != "session.stats" || !r.Retrospective && method == "session.stats" {
 		return false
 	}
 	if r.TaskID != nil && (*r.TaskID <= 0 || !strings.HasPrefix(method, "check.") && !strings.HasPrefix(method, "dependency.") && method != "example.add" && method != "example.list" && method != "criterion.map" && method != "criterion.add" && method != "criterion.list" && method != "requirement.add" && method != "requirement.list" && !strings.HasPrefix(method, "task.") && method != "session.history" && method != "step.start" && method != "comment.add" && method != "decision.add") {

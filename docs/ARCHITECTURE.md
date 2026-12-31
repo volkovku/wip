@@ -81,10 +81,13 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `session-list` | `session.list` | None. Optional `project_id` filter |
 | `session-start` | `session.start` | `project_id`, `issue`, `branch`, `working_tree` |
 | `session-status` | `session.status` | `session_id` |
+| `session-stats` | `session.stats` | `session_id`, optional positive integer `page` and stage key `stage` |
 | `session-export` | `session.export` | `session_id` |
 | `session-context` | `session.context` | `session_id`, optional positive integer `task_id`, optional `view` (`task`, `verify`, `review` or `delivery`) |
 | `session-next` | `session.next` | `session_id` |
 | `session-verify` | `session.verify` | `session_id`, `report` |
+| `check-batch` | `check.batch` | `session_id`, `report`, optional pair `task_id` and `if_version` |
+| `checkpoint-patch` | `checkpoint.patch` | `session_id`, `report` |
 | `checkpoint-set` | `checkpoint.set` | `session_id`, `report` |
 | `checkpoint-show` | `checkpoint.show` | `session_id` |
 | `task-list` | `task.list` | `session_id` |
@@ -111,7 +114,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `task-handoff` | `task.handoff` | `session_id`, integer `task_id`, `report`, optional `if_version` |
 | `task-check` | `task.check` | `session_id`, integer `task_id`, `report`, optional `if_version` |
 | `session-history` | `session.history` | `session_id`, optional integer `task_id` and boolean `commands` |
-| `step-start` | `step.start` | `session_id`, `name`, optional integer `task_id`, integer `delivery_task` with `actor` or integer `review_task` with `actor` |
+| `step-start` | `step.start` | `session_id`, `name`, optional integer `task_id`, integer `delivery_task` or `review_task` with `actor`, or integer `testing_task` with `actor: "tdd"` |
 | `step-finish` | `step.finish` | `session_id`, integer `step_id`, `outcome` |
 | `comment-add` | `comment.add` | `session_id`, `text`, optional integer `task_id` and `actor` |
 | `decision-add` | `decision.add` | `session_id`, `text`, optional integer `task_id`, `actor` and `reason` |
@@ -119,7 +122,7 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `session-resume` | `session.resume` | `session_id`, optional `actor` |
 | `session-review` | `session.review` | `session_id`, `report` with optional `delivery` label |
 | `session-finish` | `session.finish` | `session_id` |
-| `task-add` | `task.add` | `session_id`, `summary`, optional `details`. For a plan task, optional integer `requires`. For a review task, `review_task: true` and optional integer pair `review_id`, `finding` |
+| `task-add` | `task.add` | `session_id`, `summary`, optional `details`. For a plan task, optional integer `requires`. For a review task, `review_task: true` and optional integer pair `review_id`, `finding`. For repeat testing use only `session_id`, `testing_task: true` and integer `review_id` |
 | `task-edit` | `task.edit` | `session_id`, `task_id`, at least one of `summary` and `details` |
 | `task-delete` | `task.delete` | `session_id`, `task_id` |
 | `task-move` | `task.move` | `session_id`, `task_id`, one-based `position` |
@@ -142,6 +145,9 @@ Use the [canonical command name](WORKFLOW.md#command-names) in help, examples an
 | `example-add` | `example.add` | `session_id`, `task_id`, `text` |
 | `example-edit` | `example.edit` | `session_id`, `example_id`, `text` |
 | `example-delete` | `example.delete` | `session_id`, `example_id` |
+| `usage-add` | `usage.add` | `session_id`, bounded usage `report` |
+| `usage-summary` | `usage.summary` | `session_id` |
+| `usage-list` | `usage.list` | `session_id`, optional `offset`, `limit`, `group` or exact `worker_id` and `sample_id` |
 | `example-list` | `example.list` | `session_id`, `task_id` |
 
 For example, the CLI sends this request for a new session.
@@ -260,6 +266,14 @@ With `answers: true`, a stored submission takes precedence over later revision c
 
 Plan errors use -32006 for invalid Markdown, -32007 for no plan, -32008 for a missing revision, -32009 for duplicate IDs, -32010 for active task removal, -32011 for a retired ID, -32012 for a repeated legacy import, -32013 for oversized views and -32014 for a legacy ID conflicting with an existing task. Unknown sessions use -32001 and finished sessions reject imports with -32005.
 
+## Reported usage
+
+Schema 021 stores [usage reports](WORKFLOW.md#reported-usage) in `usage_samples`. A unique session, worker and sample key identifies a request or coverage gap. An append-only ordinal bounds each session at one million rows. A session deletion cascades to its reports.
+
+The dispatcher tracks each attempt. An immediate transaction compares normalized content, checks the active plan and any step scope, and finalizes a successful invocation with the insert or exact replay. The server checks response size before committing. A conflict returns -32070, a full session returns -32071 and a missing exact lookup returns -32072. The transaction never advances workflow state. A committed report can refresh Session.
+
+The summary and list use one read-only SQLite snapshot each. Session and Statistics each read optional usage from their existing transaction. Statistics uses the same observation instant for all work intervals and excludes its own invocation and later calls from the command summary. The query bounds each group list and selects the five largest known uncached requests. Only invocation metadata enters the command log. The workflow history, exports and compact handoffs exclude usage reports.
+
 ## Agent queries
 
 Status and next use read-only transactions. With the configured SQLite driver, the first read establishes the snapshot without reserving the writer lock. The dispatcher records the start and finish of each invocation separately. See the [concurrent snapshot regression](tasks/WIP-76-query-snapshot.md).
@@ -304,6 +318,8 @@ Step errors use -32002 for a missing task, -32003 for a missing step, -32004 for
 
 Schema 12 links each report to one `task-check` or `session-verify` event. The server stores the full [report](WORKFLOW.md#report-input) with the original name and a whitespace-normalized key. The server selects the latest event ID per session, revision, task and normalized name for ordinary checks. Criterion reports carry the optional `criterion_id` in the same JSON column and use that ID in place of the name. The existing index covers session, revision, task, name key and descending event ID. A null task ID selects the session scope. Report times describe the check. The event records the server time.
 
+Schema 22 binds a session and hashed submission key to the hash of the validated batch parameters and the compact result. The binding includes scope, original version, ordered reports and source. Transport IDs are excluded. The immediate transaction checks replay before mutable workflow state, then validates and writes each report using the existing event kinds. A fresh batch links all events to one invocation. A replay records a separate call without appending workflow events or publishing an update. Session deletion cascades to the bindings. See [batch check reports](WORKFLOW.md#batch-check-reports).
+
 In one immediate transaction the server checks the current revision, open scope and optional task version. It saves the report, any finished step and the event, advances activity and finalizes the invocation. Invalidation requires the latest result in the same scope to be a pass or failure. Missing results and repeated invalidations return -32602. A revision mismatch returns -32015. A task report's event ID supplies its new version. Only a committed change triggers a dashboard refresh.
 
 Status and next evaluate all applicable session results before shortening the status response. Task details, dashboard summaries and the completion transaction use the same report selection. For open tasks, the latest verified checkpoint in the current revision determines the base and digest. The server filters by source and task attempt before selecting the last result by name or criterion. It retains the evidence at closure for closed tasks. Switching digests can expose earlier reports, so the checkpoint transaction checks the resulting task detail sizes before committing. The overview reads both scopes in one snapshot. Activity shows the evidence recorded for individual attempts. History supplies full metadata and returns an explicit size error if the entire response cannot fit.
@@ -313,6 +329,8 @@ Status and next evaluate all applicable session results before shortening the st
 Schema 13 stores comment and decision text with the event. Schema 14 stores review reports against the exact plan revision. The history view exposes the text and findings. The command log records metadata only. A pause keeps claims, blocks and open steps intact. Invalid pause and resume transitions return -32024 and -32025 respectively.
 
 Schema 15 associates each session checkpoint with its event. The server compares `if_event_id` against the latest checkpoint in the write transaction. The base commit stays fixed. Snapshot paths, digests and explicitly supplied environment settings are agent reports. A checkpoint in imported Markdown can describe prior work but cannot create a verification result or grant approval.
+
+A [partial checkpoint update](WORKFLOW.md#partial-checkpoint-updates) loads and merges the latest report inside the same immediate transaction. It validates the complete report, including size and source guards, and writes an ordinary `checkpoint-set` event. Both new operations check the encoded reply with its echoed ID before commit.
 
 Only the latest checkpoint in the current revision supplies the session blocker. Finished, paused and unapproved states take precedence in recommendations. In approved, unpaused work a blocker sets the stage to `blocked` and prevents task starts and completion (-32019) and session completion (-32026). Reads and writes derive this state from the checkpoint within their own transactions.
 
@@ -326,9 +344,13 @@ A timed review uses the existing step and event tables. `step.start` takes one s
 
 A matching decision or correction check finishes the active attempt and records `step-finished` with the same invocation and timestamp as the report. The decision closes the round even when it requests changes. Failed checks finish the attempt and leave the correction open. A manual success cannot close a review. The round stores its source pair at start. An early round uses its request ID and source pair even before the first session checkpoint. A matching checkpoint preserves the attempt, and replacing the request interrupts it. Replacing work with another source interrupts the round even if every required check still passes. A stale round interrupted by invalidation or reopening retains its observed end. A new review attempt is necessary before the decision. No migration or backfill is required.
 
-Older clients use the original query fields. The CLI sends the HTTP header `Wip-Work-Time: 1` to request work totals and review attempts. Without it, the server omits the added fields and reports an unfinished review marker as open. Both clients read the same snapshot with one request.
+Older clients use the original query fields. The CLI sends the HTTP header `Wip-Work-Time: 1` to request work totals and review attempts. Without it, the server omits the added fields and reports an unfinished review marker as open. The testing task and its attempt remain visible without the header. Work totals are omitted from every nested summary. Both clients read the same snapshot with one request.
 
 The shared clock reads recorded steps and reported correction intervals from a single snapshot. It matches corrections by session, revision, decision and finding. The server clips the intervals to task attempts and removes holds before measuring their union. It repeats the union across tasks and session steps, excluding pauses, draft waits and session blockers. `work.elapsed_us` records completed intervals and `work.running_since` identifies the UTC start of a continuous live interval. Clients add the time since that anchor locally. Repeated reads over unchanged history return the same values. A task without recorded work omits `work`.
+
+[Repeat final testing](WORKFLOW.md#repeat-final-testing) uses the same reserved IDs and event storage. The `testing-task-added` event carries the task and revision. Its `review_activity` report records `round`, `review_id`, `source_revision` and `source_digest`. A `session-verify` report keeps session scope and links to a task attempt through `testing_step_id`. The server verifies the active attempt and source on submission. A successful finish requires all current passes from that round. Supersession appends `testing-task-superseded` and interrupts an outstanding attempt in the same transaction. The existing schema supports these records.
+
+The statistics reader uses one deferred read transaction and one UTC observation time. It keeps the original timer and records the event ID and clipped interval of each contribution. It intersects those intervals with the same unblocked windows, groups by recorded stage, actor and source, then measures each union. Its narrow event projection excludes raw report bodies, prompts, reasons and answers. The dashboard reads this projection directly under the same access checks as Session. See [session statistics](WORKFLOW.md#session-statistics).
 
 A [delivery review](WORKFLOW.md#worktree-delivery) reserves two task IDs in the decision transaction. Each `delivery-task-added` event links a task to the decision in `review_activity`. The usual steps and their events supply actor, UTC times and outcomes. Only a matching `delivery_task` can start these steps. The server checks the current source, review and ordering at start and again before a successful finish. It treats the destination as text.
 
@@ -342,6 +364,8 @@ The authenticated dispatcher records each attributable attempt, including reject
 
 The dashboard and `session.history` share the event and invocation queries. Plain history reads workflow events in event ID order. With `commands=true`, the invocation query filters both rows and totals to IDs strictly below the lookup's own invocation ID. The lookup is retrospective and appears in later logs. Calls after finish and retrospective calls count once in the separate totals.
 
+The statistics readers aggregate invocation counts, server and client milliseconds, response bytes and missing measurements by command, outcome and disjoint scope in the session snapshot. They expose no raw rows. `session.stats` is retrospective, including rejected requests. Its aggregate excludes its own invocation and later IDs. The dashboard reads the same summary without logging a call.
+
 The server records one row per invocation in a separate SQLite `command_invocations` table for [retrospective analysis](WORKFLOW.md#retrospective-analysis). Capture the successful creation of a session and every authenticated command targeting that session. Use the same dispatcher for the CLI and direct RPC clients. Exclude server lifecycle calls, discovery, dashboard browsing and requests that cannot be attributed to an existing or newly created session.
 
 | Field | Meaning |
@@ -352,7 +376,7 @@ The server records one row per invocation in a separate SQLite `command_invocati
 | `origin` | `server` for RPC handling or `client` for an input rejection reported by the CLI. |
 | `outcome`, `error_code` | `running`, `succeeded`, `rejected`, `failed` or `interrupted` and a stable error code when applicable. |
 | `response_bytes` | UTF-8 byte length of the encoded RPC result or error, excluding the envelope. Leave unknown measurements null. |
-| `retrospective`, `after_finish` | Whether the call requested the command log and whether the session was already finished when the call began. |
+| `retrospective`, `after_finish` | Whether the call requested the command log or statistics and whether the session was already finished when the call began. |
 
 For an existing session, persist the start before executing the command. Link resulting workflow events to the `invocation_id`. Finalize a successful mutation with its state and events in one transaction. Finalize reads independently and record failures after rolling back any workflow changes. Invocation writes alone never create steps, append workflow events, change session activity timestamps or trigger dashboard notifications.
 

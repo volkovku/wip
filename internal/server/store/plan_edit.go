@@ -17,6 +17,12 @@ import (
 func EditPlan(db *sql.DB, now func() time.Time) rpc.PlanEditor {
 	return func(ctx context.Context, method string, params rpc.PlanEdit, started time.Time, id json.RawMessage, invocation int64) (json.RawMessage, error) {
 		command := strings.Replace(method, ".", "-", 1)
+		if params.TestingTask {
+			return transition(ctx, db, now, started, id, params.SessionID, command, "testing-task-added", func(tx *sql.Tx, scope *transitionScope, at int64) (any, error) {
+				scope.invocation = invocation
+				return addTestingTask(ctx, tx, scope, params)
+			})
+		}
 		if params.ReviewTask {
 			return transition(ctx, db, now, started, id, params.SessionID, command, "review-task-added", func(tx *sql.Tx, scope *transitionScope, at int64) (any, error) {
 				scope.invocation = invocation

@@ -21,6 +21,9 @@ func (task *TaskSummary) omitTiming() {
 
 func (next *SessionNext) omitTiming() {
 	next.ReviewAttempt = nil
+	if next.TestingTask != nil {
+		next.TestingTask.omitTiming()
+	}
 	if next.DeliveryTask != nil {
 		next.DeliveryTask.omitTiming()
 	}
@@ -46,12 +49,18 @@ func timedResult(ctx context.Context, result any, err error) (json.RawMessage, *
 		result = value
 	case SessionStatus:
 		value.Work = nil
+		if value.Workflow.TestingTask != nil {
+			value.Workflow.TestingTask.omitTiming()
+		}
 		if value.Workflow.DeliveryTask != nil {
 			value.Workflow.DeliveryTask.omitTiming()
 		}
 		result = value
 	case SessionContext:
 		value.Work = nil
+		if value.TestingTask != nil {
+			value.TestingTask.omitTiming()
+		}
 		if value.Task != nil {
 			value.Task.omitTiming()
 		}

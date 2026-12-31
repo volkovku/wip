@@ -15,14 +15,17 @@ func (w workflow) requireReady(ctx context.Context, tx *sql.Tx, review bool) err
 		return rpc.ErrSessionPaused
 	}
 	// Recording a review does not close the session.
-	if review {
+	if review && w.testing == nil {
 		w.checkpointBlocker = ""
-	} else if w.draft != nil && w.checkpointBlocker == "" {
+	} else if !review && w.draft != nil && w.checkpointBlocker == "" {
 		return fmt.Errorf("%w. Approve or discard draft revision %d", rpc.ErrSessionPending, w.draft.Revision)
 	}
 	next, err := w.recommend(ctx, tx)
 	if err != nil {
 		return err
+	}
+	if w.testing != nil && w.testing.Status != "closed" {
+		return fmt.Errorf("%w. Complete %s before review", rpc.ErrSessionPending, w.testing.Summary)
 	}
 	if next.Action == "session-finish" || review && (next.Action == "step-finish" || next.Action == "review" || next.Action == "draft-decision") {
 		return nil

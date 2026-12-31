@@ -151,8 +151,8 @@ func TestCanonicalHelp(t *testing.T) {
 		commands = append(commands, fields[0])
 	}
 	want := []string{
-		"check-add", "check-delete", "check-edit", "check-list",
-		"checkpoint-set", "checkpoint-show", "comment-add",
+		"check-add", "check-batch", "check-delete", "check-edit", "check-list",
+		"checkpoint-patch", "checkpoint-set", "checkpoint-show", "comment-add",
 		"correction-add", "correction-check",
 		"criterion-add", "criterion-delete", "criterion-edit", "criterion-list", "criterion-map",
 		"decision-add", "dependency-add", "dependency-list", "dependency-remove",
@@ -165,10 +165,11 @@ func TestCanonicalHelp(t *testing.T) {
 		"server-start", "server-state", "server-stop",
 		"session-context", "session-export", "session-finish", "session-history", "session-list", "session-next",
 		"session-pause", "session-resume", "session-review", "session-start",
-		"session-status", "session-verify", "step-finish", "step-start",
+		"session-stats", "session-status", "session-verify", "step-finish", "step-start",
 		"task-add", "task-block", "task-check", "task-delete", "task-done",
 		"task-edit", "task-handoff", "task-list", "task-move",
 		"task-reopen", "task-review", "task-show", "task-start", "task-unblock",
+		"usage-add", "usage-list", "usage-summary",
 	}
 	if !slices.Equal(commands, want) {
 		t.Errorf("commands: %q", commands)
@@ -481,6 +482,23 @@ func TestQuestionHelp(t *testing.T) {
 		for _, phrase := range phrases {
 			if !strings.Contains(got.stdout, phrase) || got.code != 0 || len(got.calls) != 0 {
 				t.Fatalf("missing %q in %s", phrase, got.stdout)
+			}
+		}
+	}
+}
+
+func TestTestingRoundHelp(t *testing.T) {
+	for cmd, phrases := range map[string][]string{
+		"task-add":        {"--testing-task", "--review-id", "repeat final testing"},
+		"step-start":      {"--testing-task", "--actor tdd", "retry"},
+		"session-verify":  {"testing_step_id", "source_revision", "source_digest"},
+		"session-context": {"testing_task", "--view verify"},
+		"step-finish":     {"failed", "interrupted", "succeeded"},
+	} {
+		got := invoke(cmd, "--help")
+		for _, phrase := range phrases {
+			if got.code != 0 || len(got.calls) != 0 || !strings.Contains(strings.ToLower(got.stdout), phrase) {
+				t.Fatalf("%s --help missing %q in %s", cmd, phrase, got.stdout)
 			}
 		}
 	}

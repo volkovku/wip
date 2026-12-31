@@ -24,13 +24,13 @@ func (w workflow) contextVerify(ctx context.Context, tx *sql.Tx, selected *taskS
 	view.Verify = result
 	if selected != nil {
 		result.TaskID = selected.TaskID
-		if !selected.ReviewTask && selected.Delivery == nil {
+		if !selected.ReviewTask && selected.Delivery == nil && selected.Testing == nil {
 			def, err := w.view.taskDefinition(ctx, tx, selected.TaskID)
 			if err != nil {
 				return err
 			}
 			reports = map[string]rpc.ContextCheck{}
-			err = readChecks(ctx, tx, w.view.SessionID, w.view.Revision, &selected.TaskID, false, 0, func(eventID, _ int64, report rpc.CheckSummary, _ rpc.Source) {
+			err = readChecks(ctx, tx, w.view.SessionID, w.view.Revision, &selected.TaskID, false, 0, 0, func(eventID, _ int64, report rpc.CheckSummary, _ rpc.Source) {
 				if report.CriterionID == 0 {
 					reports[plan.CheckName(report.Name)] = rpc.ContextCheck{EventID: eventID, Outcome: report.Outcome}
 				}

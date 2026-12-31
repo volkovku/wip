@@ -13,10 +13,15 @@ import (
 	"github.com/volkovku/wip/internal/server/bootstrap"
 )
 
+var errTaskTestingStep = errors.New("testing_step_id is only valid for session checks")
+
 func taskCheck(ctx context.Context, op cli.Operation) error {
 	params, err := checkParams(op)
 	if err != nil {
 		return localInputError{err}
+	}
+	if params.Report.TestingStepID != 0 {
+		return localInputError{errTaskTestingStep}
 	}
 	result, err := bootstrap.CheckTask(ctx, params)
 	return writeCheck(op, result, err)

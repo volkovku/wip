@@ -42,6 +42,7 @@ func stepServerIn(t *testing.T, now func() time.Time, committed func(string), da
 	}
 	methods := rpc.SessionMethods{EditPlan: store.EditPlan(db, now), Committed: committed, CompleteTask: store.CompleteTask(db, now), Now: now, TrackQuery: store.TrackQuery(db, now), TaskShow: store.TaskShow(db), History: store.History(db), StartTask: store.StartTask(db, now), BlockTask: store.BlockTask(db, now), HandoffTask: store.HandoffTask(db, now), RecordCheck: store.RecordCheck(db, now), UnblockTask: store.UnblockTask(db, now), ApprovePlan: store.ApprovePlan(db, now), RejectPlan: store.RejectPlan(db, now), ImportPlan: store.ImportPlan(db, now), ReadPlan: store.ReadPlan(db), PlanScope: store.PlanScope(db), StartStep: store.StartStep(db, now), FinishStep: store.FinishStep(db, now), Status: store.SessionStatus(db)}
 	methods.SetCheckpoint = store.SetCheckpoint(db, now)
+	methods.AddUsage = store.AddUsage(db, now)
 	return rpc.Handler(endpoint, credential, func() {}, methods), db
 }
 

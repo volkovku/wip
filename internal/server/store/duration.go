@@ -15,17 +15,21 @@ import (
 // Each boundary adds or removes a step or a blocker. Counting active steps
 // rather than summing lengths avoids double counting concurrent checks.
 type boundary struct {
+	dependency    bool
 	at            int64
 	steps, blocks int
 }
 
 type workClock struct {
-	points   []boundary
-	attempt  []workStep
-	recorded bool
+	completed []workStep
+	capture   bool
+	points    []boundary
+	attempt   []workStep
+	recorded  bool
 }
 
 type workStep struct {
+	event int64
 	start int64
 	end   sql.NullInt64
 }
@@ -41,6 +45,10 @@ func (clock *workClock) endAttempt(closed *int64, includeRunning bool) {
 		end := step.end
 		if closed != nil && (!end.Valid || end.Int64 > *closed) {
 			end = sql.NullInt64{Int64: *closed, Valid: true}
+		}
+		if clock.capture {
+			step.end = end
+			clock.completed = append(clock.completed, step)
 		}
 		if end.Valid {
 			clock.points = append(clock.points, boundary{at: max(step.start, end.Int64), steps: -1})
@@ -86,21 +94,26 @@ func (clock workClock) elapsed(global []boundary, includeRunning bool) (int64, i
 // Emit each unblocked interval once and return the final boundary and
 // whether work continues beyond it.
 func (clock workClock) intervals(global []boundary, includeRunning bool, visit func(int64, int64)) (int64, bool) {
+	return clock.selectIntervals(global, includeRunning, false, visit)
+}
+
+func (clock workClock) selectIntervals(global []boundary, includeRunning, blocked bool, visit func(int64, int64)) (int64, bool) {
 	clock.points = slices.Clone(clock.points)
 	clock.endAttempt(nil, includeRunning)
 	points := append(clock.points, global...)
 	slices.SortFunc(points, func(a, b boundary) int { return cmp.Compare(a.at, b.at) })
 	var start int64
 	var steps, blocks int
+	active := func() bool { return steps > 0 && (blocks > 0) == blocked }
 	for i := 0; i < len(points); {
 		at := points[i].at
-		before := steps > 0 && blocks == 0
+		before := active()
 		for i < len(points) && points[i].at == at {
 			steps += points[i].steps
 			blocks += points[i].blocks
 			i++
 		}
-		after := steps > 0 && blocks == 0
+		after := active()
 		if before && !after {
 			visit(start, at)
 		}
@@ -108,7 +121,7 @@ func (clock workClock) intervals(global []boundary, includeRunning bool, visit f
 			start = at
 		}
 	}
-	return start, steps > 0 && blocks == 0
+	return start, active()
 }
 
 // Apply task-specific holds before merging. Session pauses and checkpoint
@@ -119,6 +132,12 @@ func (c *taskClocks) workTime(now time.Time, finished bool) plan.WorkTime {
 }
 
 func (c *taskClocks) sessionWork(finished bool) *rpc.WorkTime {
+	union := c.sessionUnion()
+	elapsed, last, running := union.elapsed(c.global, true)
+	return workTime(elapsed, last, running && !finished)
+}
+
+func (c *taskClocks) sessionUnion() workClock {
 	var union workClock
 	for _, clock := range c.clocks {
 		last, running := clock.intervals(nil, true, func(start, end int64) {
@@ -130,19 +149,19 @@ func (c *taskClocks) sessionWork(finished bool) *rpc.WorkTime {
 			union.points = append(union.points, boundary{at: last, steps: 1})
 		}
 	}
-	elapsed, last, running := union.elapsed(c.global, true)
-	return workTime(elapsed, last, running && !finished)
+	return union
 }
 
 type taskClocks struct {
-	clocks map[int64]*workClock
-	global []boundary
-	closed map[int64]bool
+	capture bool
+	clocks  map[int64]*workClock
+	global  []boundary
+	closed  map[int64]bool
 }
 
 func (c *taskClocks) clock(id int64) *workClock {
 	if c.clocks[id] == nil {
-		c.clocks[id] = new(workClock)
+		c.clocks[id] = &workClock{capture: c.capture}
 	}
 	return c.clocks[id]
 }
@@ -150,7 +169,11 @@ func (c *taskClocks) clock(id int64) *workClock {
 // Read all task intervals independently of the selected history tab, filter
 // and page. Event IDs delimit attempts even when recorded timestamps tie.
 func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClocks, error) {
-	clocks := &taskClocks{clocks: make(map[int64]*workClock), closed: make(map[int64]bool)}
+	return readClocks(ctx, tx, session, false)
+}
+
+func readClocks(ctx context.Context, tx *sql.Tx, session string, capture bool) (*taskClocks, error) {
+	clocks := &taskClocks{capture: capture, clocks: make(map[int64]*workClock), closed: make(map[int64]bool)}
 	// A non-draft revision takes effect on its first event, even before
 	// approval. Drafts take effect only at approval. Only a change of
 	// effective revision clears the previous checkpoint blocker.
@@ -173,9 +196,15 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
  SELECT CASE WHEN json_extract(a.report,'$.decision')='approved' THEN 'review-approved' ELSE 'review-requested' END,
         e.event_id, e.recorded_at, e.task_id, NULL, NULL, 0, 0, 0,
         CASE WHEN json_extract(a.report,'$.risk') IS NOT NULL THEN (
-          SELECT json_group_array(json_extract(t.value,'$.ID') ORDER BY t.key)
-          FROM plans p, json_each(p.definition,'$.Tasks') t
-          WHERE p.session_id=e.session_id AND p.revision=e.revision
+          SELECT json_group_array(task_id ORDER BY phase, position) FROM (
+            SELECT json_extract(t.value,'$.ID') AS task_id, 0 AS phase, t.key AS position
+            FROM plans p, json_each(p.definition,'$.Tasks') t
+            WHERE p.session_id=e.session_id AND p.revision=e.revision
+            UNION ALL
+            SELECT m.task_id, 1, m.event_id FROM events m
+            WHERE m.session_id=e.session_id AND m.revision=e.revision
+            AND m.kind='testing-task-added' AND m.event_id<e.event_id
+          )
         ) END
  FROM events e JOIN review_activity a USING(event_id)
  WHERE e.session_id=?1 AND e.kind='task-review'
@@ -185,23 +214,25 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
  WHERE marker.kind='review-task-added' AND m.session_id=e.session_id AND m.revision=e.revision
  AND json_extract(m.report,'$.review_id')=json_extract(a.report,'$.review_id')
  AND json_extract(m.report,'$.finding')=json_extract(a.report,'$.finding')
- ),0),NULL,NULL,0,0,0,a.report
+ ),0),NULL,NULL,0,0,0,json_object('started_at',json_extract(a.report,'$.started_at'),'finished_at',json_extract(a.report,'$.finished_at'))
  FROM events e JOIN review_activity a USING(event_id)
  WHERE e.session_id=?1 AND e.kind='correction-check'
  UNION ALL
  SELECT CASE WHEN e.kind IN ('plan-approved','plan-discarded') THEN e.kind ELSE 'draft-opened' END,e.event_id,e.recorded_at,0,NULL,NULL,0,0,0,NULL
  FROM events e JOIN plan_drafts draft USING(session_id,revision)
- WHERE e.session_id=?1 AND e.kind NOT IN ('plan-rejected','review-task-added','delivery-task-added')
+ WHERE e.session_id=?1 AND e.kind NOT IN ('plan-rejected','review-task-added','delivery-task-added','testing-task-added','testing-task-superseded')
  AND (e.kind IN ('plan-approved','plan-discarded') OR e.event_id=(SELECT min(event_id) FROM events WHERE session_id=e.session_id AND revision=e.revision))
  UNION ALL
  SELECT e.kind, e.event_id, e.recorded_at, coalesce(e.task_id,0), s.started_at, s.finished_at, 0, 0,
         coalesce(json_extract(cp.report,'$.blocker'),'')<>'', NULL
  FROM events e
  LEFT JOIN steps s USING(session_id,step_id)
+ LEFT JOIN check_reports report ON e.kind='session-verify' AND report.event_id=e.event_id
  LEFT JOIN checkpoints cp ON cp.event_id=e.event_id
  WHERE e.session_id=?1 AND e.kind IN
  ('step-started','task-check','session-verify','task-blocked','task-unblocked','task-completed','task-reopened',
  'session-paused','session-resumed','checkpoint-set')
+ AND json_extract(report.report,'$.testing_step_id') IS NULL
  ORDER BY 2`, session)
 	if err != nil {
 		return nil, err
@@ -210,16 +241,17 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 	var activation int64
 	var held, awaitingDraft bool
 	dependents := map[int64][]int64{}
-	hold := func(id, at int64, delta int) {
+	hold := func(id, at int64, delta int, dependency bool) {
 		c := clocks.clock(id)
-		c.points = append(c.points, boundary{at: at, blocks: delta})
+		c.points = append(c.points, boundary{at: at, blocks: delta, dependency: dependency})
 	}
-	// A pending review blocks all later tasks in that revision, even if a
-	// claim predates the request. Replacements and corrections share one hold.
+	// A pending review blocks later plan tasks and repeat testing in the
+	// same revision. A linked check contributes only within its owning attempt.
+	// The attempt already covers that interval, including all of its holds.
 	reviews := map[int64][]int64{}
 	releaseReview := func(id, at int64) {
 		for _, later := range reviews[id] {
-			hold(later, at, -1)
+			hold(later, at, -1, false)
 		}
 		delete(reviews, id)
 	}
@@ -240,7 +272,7 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 			if start.Valid {
 				c := clocks.clock(id)
 				c.recorded = true
-				c.attempt = append(c.attempt, workStep{start.Int64, end})
+				c.attempt = append(c.attempt, workStep{event, start.Int64, end})
 			}
 		case "correction-check":
 			// Old checks without a marker contribute only to the session.
@@ -253,7 +285,7 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 			}
 			clock := clocks.clock(id)
 			clock.recorded = true
-			clock.attempt = append(clock.attempt, workStep{interval.Start.UnixMicro(), sql.NullInt64{Int64: interval.End.UnixMicro(), Valid: true}})
+			clock.attempt = append(clock.attempt, workStep{event, interval.Start.UnixMicro(), sql.NullInt64{Int64: interval.End.UnixMicro(), Valid: true}})
 		case "draft-opened":
 			if !awaitingDraft {
 				awaitingDraft = true
@@ -269,9 +301,9 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 		case "session-resumed":
 			clocks.global = append(clocks.global, boundary{at: at, blocks: -1})
 		case "task-blocked":
-			hold(id, at, 1)
+			hold(id, at, 1, false)
 		case "task-unblocked":
-			hold(id, at, -1)
+			hold(id, at, -1, false)
 		case "review-requested":
 			if _, pending := reviews[id]; pending || details == nil {
 				continue
@@ -283,7 +315,7 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 			if i := slices.Index(tasks, id); i >= 0 {
 				reviews[id] = tasks[i+1:]
 				for _, later := range reviews[id] {
-					hold(later, at, 1)
+					hold(later, at, 1, false)
 				}
 			}
 		case "review-approved":
@@ -297,7 +329,7 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 			}
 			clocks.closed[id] = kind == "task-completed"
 			for _, dep := range dependents[id] {
-				hold(dep, at, delta)
+				hold(dep, at, delta, true)
 			}
 		case "revision-activated":
 			// Only an activated revision changes the prerequisite graph.
@@ -308,7 +340,7 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 				for prior, successors := range dependents {
 					if !clocks.closed[prior] {
 						for _, dep := range successors {
-							hold(dep, at, -1)
+							hold(dep, at, -1, true)
 						}
 					}
 				}
@@ -318,7 +350,7 @@ func readTaskClocks(ctx context.Context, tx *sql.Tx, session string) (*taskClock
 			if dependent != 0 {
 				dependents[prerequisite] = append(dependents[prerequisite], dependent)
 				if !clocks.closed[prerequisite] {
-					hold(dependent, at, 1)
+					hold(dependent, at, 1, true)
 				}
 			}
 		}

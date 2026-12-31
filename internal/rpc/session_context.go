@@ -8,8 +8,9 @@ import (
 )
 
 type SessionContext struct {
-	View *ContextView `json:"view,omitempty"`
-	Work *WorkTime    `json:"work,omitempty"`
+	TestingTask *TaskSummary `json:"testing_task,omitempty"`
+	View        *ContextView `json:"view,omitempty"`
+	Work        *WorkTime    `json:"work,omitempty"`
 	QueryIdentity
 	State           string             `json:"state"`
 	Branch          string             `json:"branch"`
@@ -135,7 +136,7 @@ func (result SessionContext) validContext(raw json.RawMessage, id string, task *
 	if !result.Work.valid() || !result.valid(id) || result.Goal == "" || result.Branch == "" || result.WorkingTree == "" || result.Reason == "" || !ValidActor(result.Actor) || result.Completed < 0 || result.Total < result.Completed || result.Blocked < 0 || result.Blocked > result.Total-result.Completed {
 		return false
 	}
-	if !validDraft(fields, result.Draft, result.Revision, result.Approval) || !validReviewTaskID(fields, result.ReviewTaskID, result.Action, result.Completed, result.Total) || !validDeliveryTask(fields, result.DeliveryTask, result.Action, result.Completed, result.Total) || !validDecision(result.Revision, result.Approval, result.Draft, result.Action, result.Total, result.Completed, result.ReviewTaskID, result.DeliveryTask) {
+	if !validDraft(fields, result.Draft, result.Revision, result.Approval) || !validTestingTask(fields, result.TestingTask, result.Action, result.Completed, result.Total) || !validReviewTaskID(fields, result.ReviewTaskID, result.Action, result.Completed, result.Total) || !validDeliveryTask(fields, result.DeliveryTask, result.Action, result.Completed, result.Total) || !validDecision(result.Revision, result.Approval, result.Draft, result.Action, result.Total, result.Completed, result.ReviewTaskID, result.DeliveryTask, result.TestingTask) {
 		return false
 	}
 	switch result.State {
@@ -163,6 +164,8 @@ func (result SessionContext) validContext(raw json.RawMessage, id string, task *
 			task = &result.ReviewTaskID
 		} else if result.DeliveryTask != nil {
 			task = &result.DeliveryTask.TaskID
+		} else if result.TestingTask != nil {
+			task = &result.TestingTask.TaskID
 		}
 	}
 	if task != nil && (result.Task == nil || result.Task.TaskID != *task) {
@@ -205,7 +208,7 @@ func (task ContextTask) validContextTask(raw json.RawMessage) bool {
 	if !task.TaskSummary.valid() || task.Version <= 0 || task.UnmetPrerequisites == nil || len(task.UnmetPrerequisites) > 3 || task.OmittedPrerequisites < 0 || task.OmittedPrerequisites > 0 && len(task.UnmetPrerequisites) != 3 || fields["claim"] == nil || fields["block_reason"] == nil {
 		return false
 	}
-	if task.Claim != nil && !task.Claim.validContextClaim() || task.ReviewTask && task.Claim != nil || task.Status == "active" && !task.ReviewTask && task.Claim == nil || task.Status == "open" && task.Claim != nil {
+	if task.Claim != nil && !task.Claim.validContextClaim() || !task.validClaim(task.Claim) {
 		return false
 	}
 	if task.Status == "blocked" && task.BlockReason == nil && len(task.UnmetPrerequisites) == 0 {

@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"reflect"
@@ -88,6 +89,10 @@ func TestReleaseWorkflow(t *testing.T) {
 	call("task-show", "1")
 	call("task-start", "1")
 	call("session-pause", "--reason", "Break")
+	reportsUsage := strings.Replace(usageSample, `"revision":1,"task_id":6,"step_id":1`, `"revision":21,"task_id":1`, 1)
+	call("usage-add", reportsUsage)
+	call("usage-summary")
+	call("usage-list")
 	call("session-resume")
 	call("task-block", "1", "--reason", "Input")
 	call("task-unblock", "1")
@@ -150,6 +155,16 @@ func TestReleaseWorkflow(t *testing.T) {
 	}
 	request = event("task-review", "1", `{"reporter":"Ada","revision":21,"source_revision":"base","source_digest":"B","risk":"Check <resize> selection"}`)
 	call("task-review", "1", strings.Replace(reviewReply(request, "B", "approved", "[]"), `"revision":1`, `"revision":21`, 1))
+	var checkpoint rpc.CheckpointResult
+	if err := json.Unmarshal([]byte(call("checkpoint-show", "--json")), &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	patch := session("checkpoint-patch", "-")
+	patch.Stdin = strings.NewReader(fmt.Sprintf(`{"reporter":"Ada","revision":21,"if_event_id":%d,"verified_snapshot":"/missing/B","verified_digest":"B"}`, checkpoint.EventID))
+	output(t, patch)
+	batch := session("check-batch", "-")
+	batch.Stdin = strings.NewReader(`{"key":"build-B","revision":21,"source_revision":"base","source_digest":"B","reports":[` + batchPass + `]}`)
+	output(t, batch)
 	reports(bindSnapshot(check, "B"), "session-verify")
 	reports(`{"reporter":"Bo","revision":21,"decision":"approved","findings":[],"source_revision":"base","source_digest":"B"}`, "session-review")
 	call("session-finish")
@@ -165,6 +180,16 @@ func TestReleaseWorkflow(t *testing.T) {
 			t.Fatal(got)
 		}
 		return []string{call("session-status", "--json"), call("session-context", "--json"), call("session-export", "--json"), call("plan-export", "--revision", "1"), call("plan-export"), call("session-history", "--json")}
+	}
+	var stats rpc.SessionStats
+	if err := json.Unmarshal([]byte(call("session-stats", "--json")), &stats); err != nil || stats.FinishedAt == nil || stats.Work == nil || stats.ActiveUS == nil || stats.OutsideUS == 0 || stats.Coverage != "partial" {
+		t.Fatal(stats, err)
+	}
+	if len(stats.Commands.Scopes) != 4 || stats.Commands.Scopes[3].Count != 0 {
+		t.Fatal(stats.Commands)
+	}
+	if got := call("session-stats"); !strings.Contains(got, "Active work") || !strings.Contains(got, "Outside wall") || strings.Contains(got, "/absent/log") {
+		t.Fatal(got)
 	}
 	before := verify()
 	dashboardPage(t, strings.TrimSuffix(endpoint, "/rpc")+"/dashboard/session/"+id, 200, "1 of 1 complete")
@@ -222,6 +247,13 @@ func TestReleaseWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	run("server-start")
+	var restoredStats rpc.SessionStats
+	if err := json.Unmarshal([]byte(call("session-stats", "--json")), &restoredStats); err != nil || restoredStats.WallUS != stats.WallUS || !reflect.DeepEqual(restoredStats.ActiveUS, stats.ActiveUS) || restoredStats.OutsideUS != stats.OutsideUS {
+		t.Fatal(restoredStats, err)
+	}
+	if restoredStats.Commands.Scopes[3].Count != 3 || !reflect.DeepEqual(restoredStats.Counts, stats.Counts) {
+		t.Fatal(restoredStats.Commands, restoredStats.Counts)
+	}
 	if after := verify(); !slices.Equal(before, after) {
 		t.Fatal("restore changed session identity, revisions, history or evidence")
 	}

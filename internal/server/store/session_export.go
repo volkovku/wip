@@ -60,9 +60,14 @@ func ExportSession(db *sql.DB) rpc.SessionExporter {
 			}
 		}
 		report.ActiveCorrections = append(report.ActiveCorrections, w.finalFindings.items...)
+		attempts, err := w.testingAttempts(ctx, tx)
+		if err != nil {
+			return report, err
+		}
 		for _, state := range w.tasks {
 			report.ActiveCorrections = append(report.ActiveCorrections, state.corrections.items...)
 			task := rpc.ExportTask{TaskSummary: state.TaskSummary, BlockReason: state.blockReason, UnmetPrerequisites: state.unmet, Handoff: handoffs[state.TaskID]}
+			task.TestingAttempts = attempts[state.TaskID]
 			if state.stepID.Valid {
 				task.Claim = &rpc.Claim{Actor: state.holder, StepID: state.stepID.Int64}
 			}
@@ -98,7 +103,7 @@ func (w workflow) currentEvidence(ctx context.Context, tx *sql.Tx) (map[int64]bo
 			current[task.review.EventID] = true
 		}
 	}
-	err := readChecks(ctx, tx, w.view.SessionID, w.view.Revision, nil, true, 0, func(event, task int64, _ rpc.CheckSummary, _ rpc.Source) {
+	err := readChecks(ctx, tx, w.view.SessionID, w.view.Revision, nil, true, 0, 0, func(event, task int64, _ rpc.CheckSummary, _ rpc.Source) {
 		if tasks[task] {
 			current[event] = true
 		}

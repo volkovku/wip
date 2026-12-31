@@ -31,6 +31,8 @@ func (task taskState) eligible() bool {
 }
 
 type workflow struct {
+	markers           []taskState
+	testing           *taskState
 	clocks            *taskClocks
 	delivery          []taskState
 	draft             *rpc.PlanDraft
@@ -146,9 +148,16 @@ WHERE item.type='object' AND (?=0 OR json_extract(item.value,'$.ID')=? OR ?) ORD
 		if err != nil {
 			return w, err
 		}
-		marked, err := view.hasReviewTasks(ctx, tx)
+		w.markers, err = reviewTasks(ctx, tx, view)
 		if err != nil {
 			return w, err
+		}
+		marked := len(w.markers) > 0
+		if !marked {
+			marked, err = view.hasReviewTasks(ctx, tx)
+			if err != nil {
+				return w, err
+			}
 		}
 		// Marked rounds require fresh final evidence after early fixes too,
 		// even when the reported source stays the same.
@@ -158,9 +167,17 @@ WHERE item.type='object' AND (?=0 OR json_extract(item.value,'$.ID')=? OR ?) ORD
 		if err != nil {
 			return w, err
 		}
+		var testingTask int64
+		for i := range w.markers {
+			marker := &w.markers[i]
+			if marker.Testing != nil && !marker.Testing.Superseded && marker.Testing.ReviewID == w.finalFindings.reviewID && w.source != nil && marker.Testing.Source == *w.source {
+				w.testing = marker
+				testingTask = marker.TaskID
+			}
+		}
 		// Choose the latest report per name only after discarding late events.
 		seen := map[string]bool{}
-		err = readChecks(ctx, tx, id, view.Revision, nil, false, w.sourceBoundary, func(eventID, _ int64, summary rpc.CheckSummary, source rpc.Source) {
+		err = readChecks(ctx, tx, id, view.Revision, nil, false, w.sourceBoundary, testingTask, func(eventID, _ int64, summary rpc.CheckSummary, source rpc.Source) {
 			name := plan.CheckName(summary.Name)
 			if eventID <= lastCorrection || excluded[eventID] || seen[name] {
 				return
@@ -187,6 +204,19 @@ WHERE item.type='object' AND (?=0 OR json_extract(item.value,'$.ID')=? OR ?) ORD
 			return w, err
 		}
 		w.reviewEvent = event
+		if w.testing != nil {
+			if w.reviewEvent != w.testing.Testing.ReviewID {
+				w.testing = nil
+			} else if w.testing.Status == "closed" {
+				checks, err := w.sessionChecks(ctx, tx)
+				if err != nil {
+					return w, err
+				}
+				if checks.Pending > 0 {
+					w.testing.Status = "open"
+				}
+			}
+		}
 		w.reviewCurrent = w.review != nil && !excluded[event] && event > w.sourceBoundary && matchesSource(w.review, w.source)
 		// The first marked round can follow a legacy approval. Keep the report
 		// in history but apply the same completion rules as for new decisions.
@@ -264,11 +294,17 @@ func (w workflow) recommend(ctx context.Context, tx *sql.Tx) (rpc.SessionNext, e
 			if err != nil {
 				return result, err
 			}
+			if w.recommendTesting(&result, checks) {
+				return result, nil
+			}
 			result.Action = "review"
 			result.Reason = "Review the completed work"
 			if first := checks.First; first != nil {
 				result.Action = "verify"
 				result.Reason = fmt.Sprintf("Run the final session checks. Check #%d %q (%s).", first.Position, excerpt(first.Name, 256), first.Outcome)
+				if w.testing == nil && w.draft == nil && w.source != nil && w.reviewEvent != 0 && w.reviewEvent == w.finalFindings.reviewID {
+					result.Reason += fmt.Sprintf(" Register repeat testing with task-add --testing-task --review-id %d.", w.reviewEvent)
+				}
 			} else if w.reviewCurrent && w.review.Decision == "approved" {
 				if w.draft != nil {
 					result.Action = "draft-decision"

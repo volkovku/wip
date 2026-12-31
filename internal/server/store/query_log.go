@@ -55,3 +55,8 @@ SELECT session_id,?,
 		}}, nil
 	}
 }
+
+func completeInvocation(ctx context.Context, tx *sql.Tx, session string, invocation int64, task, step any, started, end time.Time, size int) error {
+	var updated int64
+	return tx.QueryRowContext(ctx, `UPDATE command_invocations SET task_id=?,step_id=?,finished_at=?,duration_ms=?,outcome='succeeded',response_bytes=? WHERE session_id=? AND invocation_id=? AND outcome='running' RETURNING invocation_id`, task, step, max(end.UnixMicro(), started.UnixMicro()), max(0, end.Sub(started).Milliseconds()), size, session, invocation).Scan(&updated)
+}
