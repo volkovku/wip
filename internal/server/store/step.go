@@ -11,8 +11,9 @@ import (
 )
 
 // An immediate transaction serializes the scope check, change and history with competing writers.
-func transition(ctx context.Context, db *sql.DB, now func() time.Time, started time.Time, id json.RawMessage, session, command, kind string, change func(*sql.Tx, *transitionScope, int64) (any, error)) (json.RawMessage, error) {
-	tx, err := db.BeginTx(ctx, nil)
+func transition(ctx context.Context, db *sql.DB, now func() time.Time, started time.Time, id json.RawMessage, session, command, kind string, change func(*sql.Tx, *transitionScope, int64) (any, error)) (response json.RawMessage, err error) {
+	defer observeQuery(ctx, "transition", &err)()
+	tx, err := beginQueryTransaction(ctx, db, nil)
 	if err != nil {
 		return nil, err
 	}

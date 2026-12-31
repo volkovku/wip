@@ -191,3 +191,5 @@ Require `--session-id` and test the CLI and authenticated RPC methods with isola
 
 - [x] [WIP-75 — Compare parcel handoffs across integrated versions](tasks/WIP-75-parcel-handoffs.md)
   - The revised recovery guide yielded 21 of 21 correct actions in the follow-up. Median uncached input fell from 11,636 to 8,703 tokens and median wall time rose from 19,329 to 19,741 ms.
+
+- [x] [WIP-76 — Read session snapshots while recording writes](tasks/WIP-76-query-snapshot.md)

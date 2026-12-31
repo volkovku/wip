@@ -11,8 +11,10 @@ import (
 )
 
 func SessionStatus(db *sql.DB) func(context.Context, string) (rpc.SessionStatus, error) {
-	return func(ctx context.Context, id string) (rpc.SessionStatus, error) {
-		tx, err := db.BeginTx(ctx, nil)
+	return func(ctx context.Context, id string) (result rpc.SessionStatus, err error) {
+		defer observeQuery(ctx, "read", &err)()
+		// ReadOnly selects deferred BEGIN with this driver's immediate write mode.
+		tx, err := beginQueryTransaction(ctx, db, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
 			return rpc.SessionStatus{}, err
 		}

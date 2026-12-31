@@ -262,6 +262,8 @@ Plan errors use -32006 for invalid Markdown, -32007 for no plan, -32008 for a mi
 
 ## Agent queries
 
+Status and next use read-only transactions. With the configured SQLite driver, the first read establishes the snapshot without reserving the writer lock. The dispatcher records the start and finish of each invocation separately. See the [concurrent snapshot regression](tasks/WIP-76-query-snapshot.md).
+
 The four [agent queries](WORKFLOW.md#agent-workflow) use one SQLite snapshot each. The server reads current membership and order from the active plan and joins task states and live claims by session and task ID. Status and next include the outstanding `draft` when present. A pause overrides plan decisions. A finish record takes precedence over a pause. A block or an incomplete prerequisite excludes a task from selection without releasing its claim. The server counts each blocked task once.
 
 The [session context views](WORKFLOW.md#session-context) extend the compact result only when requested. The server projects the active definition, workflow recommendation and current reports inside the same read transaction. The task view uses the selected definition and revision-scoped dependencies. The verify view uses applicable reports and preserves the first position of a repeated name. Review and delivery use the stored decision, marker and attempt identities. The extra encoded JSON includes its key and omission metadata in the 16 KiB limit. Full evidence remains available through the existing queries.

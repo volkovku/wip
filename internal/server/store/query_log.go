@@ -10,10 +10,11 @@ import (
 )
 
 func TrackQuery(db *sql.DB, now func() time.Time) rpc.QueryTracker {
-	return func(ctx context.Context, session, command string, task *int64, actor *string, retrospective bool, started time.Time) (rpc.Invocation, error) {
+	return func(ctx context.Context, session, command string, task *int64, actor *string, retrospective bool, started time.Time) (invocation rpc.Invocation, err error) {
+		defer observeQuery(ctx, "tracking-start", &err)()
 		var id int64
 		step := rpc.InvocationStep(ctx)
-		err := db.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,command,task_id,step_id,actor_id,retrospective,started_at,origin,outcome,after_finish)
+		err = db.QueryRowContext(ctx, `INSERT INTO command_invocations(session_id,command,task_id,step_id,actor_id,retrospective,started_at,origin,outcome,after_finish)
 SELECT session_id,?,
   coalesce(?,(SELECT task_id FROM steps WHERE session_id=sessions.session_id AND step_id=?)),
   (SELECT step_id FROM steps WHERE session_id=sessions.session_id AND step_id=?),
@@ -25,7 +26,8 @@ SELECT session_id,?,
 		if err != nil {
 			return rpc.Invocation{}, err
 		}
-		return rpc.Invocation{ID: id, Finish: func(ctx context.Context, rejection *rpc.Error, size int) error {
+		return rpc.Invocation{ID: id, Finish: func(ctx context.Context, rejection *rpc.Error, size int) (err error) {
+			defer observeQuery(ctx, "tracking-finish", &err)()
 			end := now()
 			outcome := "succeeded"
 			var code any

@@ -47,8 +47,12 @@ func stepServerIn(t *testing.T, now func() time.Time, committed func(string), da
 
 func sendStep(handler http.Handler, method, params string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, signed(`{"jsonrpc":"2.0","id":9,"method":"`+method+`","params":`+params+`}`))
+	handler.ServeHTTP(rec, stepRequest(method, params))
 	return rec
+}
+
+func stepRequest(method, params string) *http.Request {
+	return signed(`{"jsonrpc":"2.0","id":9,"method":"` + method + `","params":` + params + `}`)
 }
 
 func TestStepClock(t *testing.T) {

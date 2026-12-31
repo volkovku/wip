@@ -29,6 +29,8 @@ Wait for the same process and check its exit status. For a failure, inspect the 
 
 ## Compare runs
 
+For `TestQuerySnapshot`, use the [signed RPC diagnostics and matched-load comparison](WIP-76-query-snapshot.md). Check the transaction attempt, tracking phase and pool waits independently. Verify the 96 finished invocations on a successful run.
+
 Use the same focused filters in both revisions and record command-level resources, package and individual test elapsed times. Compare `-parallel 4` and `-parallel 8` with `-shuffle=on -count=2`. Independent CLI fixtures share one build and get a unique private scope each. Environment-changing tests remain serial. The pending approval and HTTP streaming checks wait past their real deadlines. The export stability check crosses a whole second.
 
 

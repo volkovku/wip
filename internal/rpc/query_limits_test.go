@@ -124,6 +124,7 @@ func TestQuerySnapshot(t *testing.T) {
 	t.Parallel()
 	writes, db := stepServer(t, time.Now)
 	reads := queryServer(db)
+	before := db.Stats()
 	start := make(chan struct{})
 	done := make(chan string, 1)
 	go func() {
@@ -134,21 +135,27 @@ func TestQuerySnapshot(t *testing.T) {
 			if i%2 == 0 {
 				doc = strings.Replace(planThree, "Goal", "Even", 1)
 			}
-			if got := sendStep(writes, "plan.import", doc).Body.String(); !strings.Contains(got, `"approval":"pending"`) {
-				done <- got
+			reply, diagnostic := snapshotCall(writes, db, i, "plan.import", doc)
+			var result struct{ Result rpc.PlanRevision }
+			if json.Unmarshal(reply.Body.Bytes(), &result) != nil || result.Result.Revision != int64(i) ||
+				result.Result.ActiveRevision != int64(i-1) || !strings.Contains(reply.Body.String(), `"approval":"pending"`) {
+				done <- diagnostic
 				return
 			}
 			params, _ := json.Marshal(rpc.PlanDecisionParams{SessionID: stepSession, Revision: int64(i)})
-			if got := sendStep(writes, "plan.approve", string(params)).Body.String(); !strings.Contains(got, `"approval":"approved"`) {
-				done <- got
+			reply, diagnostic = snapshotCall(writes, db, i, "plan.approve", string(params))
+			result.Result = rpc.PlanRevision{}
+			if json.Unmarshal(reply.Body.Bytes(), &result) != nil || result.Result.Revision != int64(i) ||
+				result.Result.ActiveRevision != 0 || !strings.Contains(reply.Body.String(), `"approval":"approved"`) {
+				done <- diagnostic
 				return
 			}
 		}
 	}()
 	close(start)
-	for range 32 {
+	for i := 1; i <= 32; i++ {
 		for _, method := range []string{"session.status", "session.next"} {
-			reply := sendStep(reads, method, querySession)
+			reply, diagnostic := snapshotCall(reads, db, i, method, querySession)
 			var result struct {
 				Result struct {
 					rpc.SessionNext
@@ -156,27 +163,52 @@ func TestQuerySnapshot(t *testing.T) {
 				}
 			}
 			if err := json.Unmarshal(reply.Body.Bytes(), &result); err != nil {
-				t.Fatal(err)
+				t.Fatal(diagnostic)
 			}
 			next := result.Result.SessionNext
 			if method == "session.status" {
 				w := result.Result.Workflow
 				next.Revision, next.Approval, next.Total, next.Action = w.Revision, w.Approval, w.Total, w.Stage
+				next.Draft = w.Draft
+			}
+			// Status reports the original issue goal. Next uses the active plan
+			// when there is one, even while the following draft is pending.
+			goal := "goal"
+			if method == "session.next" && next.Revision != nil {
+				goal = "Even"
+				if *next.Revision%2 == 1 {
+					goal = "Odd"
+				}
+			}
+			if next.Goal != goal {
+				t.Fatal(diagnostic)
 			}
 			if next.Revision == nil {
-				if next.Action != "import" || next.Total != 0 {
-					t.Fatal(reply.Body.String())
+				if next.Action != "import" || next.Total != 0 || next.Approval != nil || next.Draft != nil {
+					t.Fatal(diagnostic)
 				}
 				continue
 			}
-			if next.Approval == nil || next.Total != 2 || method == "session.next" && (next.Goal == "Odd") != (*next.Revision%2 == 1) || *next.Approval == "approved" && next.Action != "start" || *next.Approval == "pending" && next.Action != "approve" {
-				t.Fatal(reply.Body.String())
+			revision := *next.Revision
+			if revision < 1 || revision > 16 || next.Approval == nil || next.Total != 2 ||
+				*next.Approval == "approved" && next.Action != "start" ||
+				*next.Approval == "pending" && next.Action != "approve" ||
+				*next.Approval != "pending" && *next.Approval != "approved" {
+				t.Fatal(diagnostic)
+			}
+			if draft := next.Draft; draft != nil && (*next.Approval != "approved" || draft.Approval != "pending" || draft.Revision != revision+1 || draft.Revision > 16) {
+				t.Fatal(diagnostic)
 			}
 		}
 	}
 	if got := <-done; got != "" {
 		t.Fatal(got)
 	}
+	if err := snapshotInvocations(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	after := db.Stats()
+	t.Logf("96 finished invocations, pool_waits=%d pool_wait=%s", after.WaitCount-before.WaitCount, after.WaitDuration-before.WaitDuration)
 }
 
 func TestLongTaskRecommendation(t *testing.T) {

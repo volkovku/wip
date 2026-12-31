@@ -8,8 +8,9 @@ import (
 )
 
 func SessionNext(db *sql.DB) func(context.Context, string) (rpc.SessionNext, error) {
-	return func(ctx context.Context, id string) (rpc.SessionNext, error) {
-		tx, err := db.BeginTx(ctx, nil)
+	return func(ctx context.Context, id string) (result rpc.SessionNext, err error) {
+		defer observeQuery(ctx, "read", &err)()
+		tx, err := beginQueryTransaction(ctx, db, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
 			return rpc.SessionNext{}, err
 		}
